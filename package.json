@@ -1,0 +1,12 @@
+{
+  "name": "turnip-bottom",
+  "version": "0.1.0",
+  "description": "Turnip Bottom: a cozy block-building and farming game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/world.test.mjs && node build.mjs --test && python3 tests/play.py"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "tailwindcss": "^4.1.0" }
+}

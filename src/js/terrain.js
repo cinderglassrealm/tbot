@@ -1,0 +1,153 @@
+// Draws the block world around the player: makes chunks as they come into view, remakes the ones that change,
+// and skips the ones the camera can't see.
+import { CHUNK, WORLD_LIMIT } from './world.js';
+import { buildChunkMesh } from './mesher.js';
+
+const HIGH = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+
+const VS = `precision highp float;
+  attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
+  uniform mat4 uVP; uniform vec3 uBase; uniform float uTime;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater;
+  void main() {
+    vec3 pos = uBase + aA.xyz;
+    float s = aA.w, corner = aB.y, flags = floor(corner / 4.0);
+    corner -= flags * 4.0;
+    vNormal = s < 0.5 ? vec3(0., 1., 0.) : s < 1.5 ? vec3(0., -1., 0.) : s < 2.5 ? vec3(1., 0., 0.) : s < 3.5 ? vec3(-1., 0., 0.) : s < 4.5 ? vec3(0., 0., 1.) : vec3(0., 0., -1.);
+    vWater = step(0.5, flags);
+    float right = mod(corner, 2.0), bottom = step(1.5, corner);
+    if (flags > 2.5 && (s < 0.5 || (s > 1.5 && bottom < 0.5))) pos.y += -0.2 + sin(uTime * 1.9 + pos.x * 1.3 + pos.z * 1.1) * 0.03;
+    vec2 tile = vec2(mod(aB.x, 8.0), floor(aB.x / 8.0));
+    vUv = (tile + 0.25 + vec2(right, bottom) * 0.5) / 8.0;
+    vColor = aC; vLight = aB.zw / 255.0; vPos = pos;
+    gl_Position = uVP * vec4(pos, 1.0); vDist = gl_Position.w;
+  }`;
+
+const FS = HIGH + `
+  uniform sampler2D uAtlas; uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunWarmth; uniform vec3 uShadowTint; uniform vec3 uEyePos; uniform vec3 uHand;
+  uniform float uDaylight; uniform float uTime; uniform vec2 uFog;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater;
+  void main() {
+    vec4 tex = texture2D(uAtlas, vUv); if (tex.a < 0.14) discard;
+    vec3 N = normalize(vNormal), L = normalize(uSunDir), base = tex.rgb * vColor.rgb;
+    float alpha = tex.a, ndl = dot(N, L);
+    if (vWater > 0.5) {
+      float w1 = sin(vPos.x * 3.6 + uTime * 2.3 + cos(vPos.z * 2.8)) * 0.5 + 0.5, w2 = sin(vPos.z * 4.4 - uTime * 1.9 + vPos.x * 2.1) * 0.5 + 0.5;
+      vec3 V = normalize(uEyePos - vPos);
+      base = mix(base, vec3(0.88, 0.98, 1.0), smoothstep(0.75, 0.95, w1 * w2) * 0.40) + pow(max(0.0, dot(N, normalize(L + V))), 30.0) * 0.5 * vLight.x;
+      alpha = 0.78;
+    } else {
+      base *= 0.97 + 0.05 * sin(vPos.x * 1.7 + sin(vPos.z * 1.3) * 1.4) * cos(vPos.z * 1.1 + vPos.y);
+    }
+    vec3 lightCol = mix(mix(uShadowTint * 0.62, uShadowTint * 0.94, N.y * 0.5 + 0.5), uSunWarmth * 1.05, smoothstep(-0.35, 0.85, ndl));
+    float sky = vLight.x * vLight.x * (1.6 - 0.6 * vLight.x), lamp = vLight.y;
+    vec3 day = lightCol * max(0.34, uDaylight) * sky;
+    vec3 glow = vec3(1.12, 0.84, 0.54) * (lamp * lamp * 0.5 + lamp * 1.0) * (0.97 + 0.03 * sin(uTime * 6.5 + vPos.x * 2.5)) * (1.0 - 0.55 * sky * uDaylight);
+    // You always carry a small light, so caves are dim rather than black
+    float near = max(0.0, 1.0 - distance(uHand, vPos) / 11.0);
+    vec3 own = vec3(1.0, 0.86, 0.66) * near * 1.15 * (1.0 - sky) * (1.0 - lamp);
+    vec3 lit = base * vColor.a * (max(day, vec3(0.27, 0.28, 0.34)) + glow + own);
+    float fog = clamp((vDist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+    gl_FragColor = vec4(mix(lit, uFogColor, fog * fog), alpha);
+  }`;
+
+export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
+  const prog = createProgram(VS, FS), u = {}, a = {};
+  for (const n of ['uVP', 'uBase', 'uTime', 'uAtlas', 'uFogColor', 'uSunDir', 'uSunWarmth', 'uShadowTint', 'uEyePos', 'uDaylight', 'uFog', 'uHand']) u[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['aA', 'aB', 'aC']) a[n] = gl.getAttribLocation(prog, n);
+
+  const idx = new Uint16Array(16383 * 6);
+  for (let q = 0; q < 16383; q++) { const v = q * 4, i = q * 6; idx[i] = v; idx[i + 1] = v + 1; idx[i + 2] = v + 2; idx[i + 3] = v; idx[i + 4] = v + 2; idx[i + 5] = v + 3; }
+  const quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, quadBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+  const meshes = new Map(), urgent = new Set(), lazy = new Set();
+  const keyOf = (cx, cz) => cx + ',' + cz;
+  const edge = WORLD_LIMIT / CHUNK;
+  let radius = 5, ring = [], visible = [];
+
+  function setRadius(r) {
+    radius = r; ring = [];
+    for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) if (x * x + z * z <= (r + 0.4) * (r + 0.4)) ring.push([x, z, x * x + z * z]);
+    ring.sort((p, q) => p[2] - q[2]);
+  }
+  setRadius(radius);
+
+  function drop(k, m) { for (const b of ['solid', 'clear', 'decor', 'shadow']) if (m[b]) gl.deleteBuffer(m[b]); meshes.delete(k); }
+  const upload = (buf, data) => { const b = buf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+
+  function decorate(m) {
+    const d = buildDecor(m.cx, m.cz), op = new Float32Array(d.op), sh = new Float32Array(d.sh);
+    m.decor = upload(m.decor, op); m.decorCount = op.length / 13; m.shadow = upload(m.shadow, sh); m.shadowCount = sh.length / 13; m.extras = d;
+    m.decorOld = false;
+  }
+  function build(cx, cz) {
+    const k = keyOf(cx, cz), r = buildChunkMesh(world, cx, cz, tiles), m = meshes.get(k) || { cx, cz };
+    m.solid = upload(m.solid, r.solid); m.solidQuads = r.solidQuads; m.clear = upload(m.clear, r.clear); m.clearQuads = r.clearQuads; m.yLo = r.yLo; m.yHi = r.yHi + 7;
+    meshes.set(k, m); urgent.delete(k); lazy.delete(k); decorate(m);
+  }
+
+  // A block changed: redraw its chunk now, touching neighbours now, and nearby ones (their light may change) soon
+  function changed(x, y, z) {
+    const cx = x >> 4, cz = z >> 4, lx = x & 15, lz = z & 15;
+    for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) {
+      const k = keyOf(cx + gx, cz + gz); if (!meshes.has(k)) continue;
+      const farX = gx < 0 ? lx : gx > 0 ? 15 - lx : 0, farZ = gz < 0 ? lz : gz > 0 ? 15 - lz : 0;
+      if (farX < 1 && farZ < 1) urgent.add(k); else if (farX < 8 && farZ < 8) lazy.add(k);
+    }
+  }
+  function decorChanged(x, z) { const m = meshes.get(keyOf(x >> 4, z >> 4)); if (m) m.decorOld = true; }
+
+  function update(px, pz, budgetMs) {
+    const t0 = performance.now(), cx = Math.floor(px) >> 4, cz = Math.floor(pz) >> 4;
+    for (const k of [...urgent]) { const m = meshes.get(k); if (m) build(m.cx, m.cz); else urgent.delete(k); }
+    for (const m of meshes.values()) if (m.decorOld && performance.now() - t0 < budgetMs) decorate(m);
+    for (const k of [...lazy]) { if (performance.now() - t0 > budgetMs) break; const m = meshes.get(k); if (m) build(m.cx, m.cz); else lazy.delete(k); }
+    let missing = 0;
+    for (const [dx, dz] of ring) {
+      const x = cx + dx, z = cz + dz;
+      if (x < -edge || x >= edge || z < -edge || z >= edge || meshes.has(keyOf(x, z))) continue;
+      if (performance.now() - t0 > budgetMs) { missing++; continue; }
+      build(x, z);
+    }
+    for (const [k, m] of meshes) if (Math.abs(m.cx - cx) > radius + 2 || Math.abs(m.cz - cz) > radius + 2) drop(k, m);
+    if (world.chunks.size > (radius * 2 + 9) ** 2) for (const c of [...world.chunks.values()]) if (Math.abs(c.cx - cx) > radius + 4 || Math.abs(c.cz - cz) > radius + 4) world.forget(c.cx, c.cz);
+    return missing;
+  }
+
+  function cull(vp, eye) {
+    const planes = [];
+    for (let i = 0; i < 3; i++) for (const s of [1, -1]) planes.push([vp[3] + s * vp[i], vp[7] + s * vp[4 + i], vp[11] + s * vp[8 + i], vp[15] + s * vp[12 + i]]);
+    visible = [];
+    for (const m of meshes.values()) {
+      const x0 = m.cx * 16 - 2, z0 = m.cz * 16 - 2;
+      if (planes.every(([a1, b, c, d]) => a1 * (a1 > 0 ? x0 + 20 : x0) + b * (b > 0 ? m.yHi : m.yLo) + c * (c > 0 ? z0 + 20 : z0) + d >= 0)) { m.far = Math.hypot(m.cx * 16 + 8 - eye[0], m.cz * 16 + 8 - eye[2]); visible.push(m); }
+    }
+    visible.sort((p, q) => p.far - q.far);
+    return visible;
+  }
+
+  function begin(f) {
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(u.uVP, false, f.vp); gl.uniform1f(u.uTime, f.time); gl.uniform1i(u.uAtlas, 0); gl.uniform3fv(u.uFogColor, f.fogColor); gl.uniform2fv(u.uFog, f.fog);
+    gl.uniform3fv(u.uSunDir, f.sunDir); gl.uniform3fv(u.uSunWarmth, f.sunWarmth); gl.uniform3fv(u.uShadowTint, f.shadowTint); gl.uniform3fv(u.uEyePos, f.eye); gl.uniform3fv(u.uHand, f.hand); gl.uniform1f(u.uDaylight, f.daylight);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, quadBuf);
+    for (const n in a) gl.enableVertexAttribArray(a[n]);
+  }
+  function part(m, buf, quads) {
+    if (!quads) return;
+    gl.uniform3f(u.uBase, m.cx * 16, -32, m.cz * 16); gl.bindBuffer(gl.ARRAY_BUFFER, m[buf]);
+    gl.vertexAttribPointer(a.aA, 4, gl.UNSIGNED_BYTE, false, 12, 0); gl.vertexAttribPointer(a.aB, 4, gl.UNSIGNED_BYTE, false, 12, 4); gl.vertexAttribPointer(a.aC, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+    gl.drawElements(gl.TRIANGLES, quads * 6, gl.UNSIGNED_SHORT, 0);
+  }
+  const end = () => { for (const n in a) gl.disableVertexAttribArray(a[n]); };
+
+  return {
+    setRadius, update, changed, decorChanged, cull, meshes,
+    get radius() { return radius; },
+    get visible() { return visible; },
+    allDecorChanged() { for (const m of meshes.values()) m.decorOld = true; },
+    clear() { for (const [k, m] of [...meshes]) drop(k, m); urgent.clear(); lazy.clear(); },
+    drawSolid(f) { begin(f); for (const m of visible) part(m, 'solid', m.solidQuads); end(); },
+    drawClear(f) { begin(f); for (let i = visible.length - 1; i >= 0; i--) part(visible[i], 'clear', visible[i].clearQuads); end(); }
+  };
+}

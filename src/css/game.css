@@ -1,0 +1,54 @@
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; user-select: none; -webkit-user-select: none;
+  touch-action: none; background: #233346;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+#game-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.hud-glass {
+  background: rgba(24, 21, 28, 0.75);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 244, 224, 0.18);
+  color: #fdfbf7;
+  box-shadow: 0 6px 22px rgba(15, 18, 28, 0.28);
+}
+.hotbar-slot {
+  transition: transform 0.12s cubic-bezier(.2,.8,.2,1), border-color 0.12s ease, background-color 0.12s ease;
+}
+.hotbar-slot.active {
+  transform: translateY(-4px) scale(1.06);
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.26);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.44);
+}
+.floating-label {
+  position: absolute; transform: translate(-50%, -100%);
+  pointer-events: none; white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
+}
+@keyframes popFade {
+  0% { opacity: 0; transform: translate(0, 6px) scale(0.92); }
+  16% { opacity: 1; transform: translate(0, 0) scale(1); }
+  82% { opacity: 1; transform: translate(0, -8px) scale(1); }
+  100% { opacity: 0; transform: translate(0, -20px) scale(0.96); }
+}
+.toast-anim { animation: popFade 2.5s ease forwards; }
+.joy-base {
+  touch-action: none; background: rgba(24, 22, 28, 0.46);
+  border: 2px solid rgba(255, 244, 224, 0.26);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.joy-knob {
+  background: linear-gradient(145deg, #fde68a, #f59e0b);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.38); will-change: transform;
+}
+.mine-active {
+  border-color: #f59e0b !important; background: rgba(245, 158, 11, 0.36) !important;
+  color: #fef3c7 !important; box-shadow: 0 0 14px rgba(245, 158, 11, 0.45);
+}
+@keyframes pulseRing {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6); }
+  50% { transform: scale(1.05); box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
+}
+.bite-pulse { animation: pulseRing 0.7s infinite; }
