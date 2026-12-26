@@ -1000,7 +1000,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "cdfd6941c0", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "b979c5472f", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1261,7 +1261,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "cdfd6941c0", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "b979c5472f", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");

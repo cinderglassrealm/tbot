@@ -4,7 +4,9 @@
 //   nudge x, y, z, painted | which way it faces x, y, z, dirt
 //
 // Natural land is drawn smooth. Corners of gentle hills all move to one rolling surface; cliffs, caves and holes
-// just get their edges rounded. `painted` corners use red, green, blue as amounts of grass, sand and snow.
+// just get their edges rounded. Built blocks get softer edges too, and blocks stacked like stairs become a slope (a roof).
+// `painted` is 127 for land, 100 for built things (then red = which edges are open, green = which edges meet land,
+// blue = what land, dirt = what it's made of), 0 for a plain texture. `painted` land use red, green, blue as amounts of grass, sand and snow.
 // Only the picture changes: the blocks underneath, and everything you can stand on, stay where they are.
 import { B, CHUNK, Y_MIN, HEIGHT, IS_CUBE, NATURAL, BLOCKS_LIGHT, LIGHT_SOURCE, SEA_LEVEL, hash3 } from './world.js';
 
@@ -14,7 +16,7 @@ const tops = new Uint8Array(AREA), queue = new Int32Array(AREA * HEIGHT * 2);
 const at = (x, y, z) => x + z * W + y * AREA;      // padded coordinates; y counts up from the bottom
 
 const MAX_QUADS = 16383, QUAD = 80;
-const solidOut = new Uint8Array(MAX_QUADS * QUAD), clearOut = new Uint8Array(MAX_QUADS * QUAD), solidS = new Int8Array(solidOut.buffer);
+const solidOut = new Uint8Array(MAX_QUADS * QUAD), clearOut = new Uint8Array(MAX_QUADS * QUAD), solidS = new Int8Array(solidOut.buffer), clearS = new Int8Array(clearOut.buffer);
 
 // For each side: direction, then its four corners in drawing order (same order as the texture corners)
 const SIDES = [
@@ -27,7 +29,8 @@ const SIDES = [
 ];
 for (const s of SIDES) {
   s.step = s.d[0] + s.d[2] * W + s.d[1] * AREA;
-  // The three neighbours that touch each corner, for soft corner shading
+  // Steps along the face, then the three neighbours that touch each corner, for soft corner shading
+  s.right = (s.c[1][0] - s.c[0][0]) + (s.c[1][2] - s.c[0][2]) * W + (s.c[1][1] - s.c[0][1]) * AREA; s.up = (s.c[3][0] - s.c[0][0]) + (s.c[3][2] - s.c[0][2]) * W + (s.c[3][1] - s.c[0][1]) * AREA;
   s.near = s.c.map(([x, y, z]) => {
     const off = [x * 2 - 1, y * 2 - 1, z * 2 - 1], axes = [0, 1, 2].filter(a => s.d[a] === 0), unit = [1, AREA, W];
     const a = off[axes[0]] * unit[axes[0]], b = off[axes[1]] * unit[axes[1]];
@@ -113,6 +116,35 @@ function round8(i) {                                  // i = the cell on the hig
   for (let k = 0; k < 3; k++) nudge[k] /= m;
   return true;
 }
+// The same for planks and paving, but gently, unless they climb like stairs: then the steps become one slope
+const BUILT = new Uint8Array(256); BUILT[B.PLANKS] = 1; BUILT[B.COBBLE] = 2; BUILT[B.TILLED] = 3; BUILT[B.WET_TILLED] = 4; BUILT[B.GLASS] = 5;
+const isBuilt = (i) => BUILT[cells[i]] === 1 || BUILT[cells[i]] === 2;
+function roundBuilt(i) {
+  let n = 0; nudge.fill(0);
+  for (let k = 0; k < 8; k++) {
+    const c = i - (k & 1 ? 0 : 1) - (k & 2 ? 0 : AREA) - (k & 4 ? 0 : W);
+    if (isBuilt(c)) { around[k] = 1; n++; } else if (cells[c] === B.AIR || cells[c] === B.WATER) around[k] = 0; else return false;
+  }
+  if (n === 0 || n === 8) return false;
+  let m = 0, stair = false;
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? .5 : -.5, y = k & 2 ? .5 : -.5, z = k & 4 ? .5 : -.5;
+    if (!(k & 1) && around[k] !== around[k | 1]) { nudge[1] += y; nudge[2] += z; m++; }
+    if (!(k & 2) && around[k] !== around[k | 2]) { nudge[0] += x; nudge[2] += z; m++; }
+    if (!(k & 4) && around[k] !== around[k | 4]) { nudge[0] += x; nudge[1] += y; m++; }
+    if (!around[k]) { nudge[3] += x; nudge[4] += y; nudge[5] += z; }
+  }
+  for (let a = 0; a < 2 && !stair; a++) for (let far = 0; far < 2; far++) for (let q = 0; q < 2; q++) {
+    // `inn` = the step's side, `out` = the open side; low and high = the layers just under and over the corner
+    const step = a ? W : 1, side = a ? 1 : W, corner = i - (q ? side : 0), inn = far ? corner : corner - step, out = far ? corner - step : corner, away = far ? step : -step;
+    const lowIn = isBuilt(inn - AREA), lowOut = isBuilt(out - AREA), highIn = isBuilt(inn), highOut = isBuilt(out);
+    if (highOut || !lowIn) continue;
+    if (!lowOut && !highIn && ((isBuilt(inn + away) && !isBuilt(inn + away + AREA)) || (i >= AREA * 2 && isBuilt(out - AREA * 2)))) stair = true;
+    if (lowOut && highIn && !isBuilt(out - away - AREA) && !isBuilt(inn + AREA)) stair = true;
+  }
+  const by = (stair ? 1 : 0.42) / m; for (let k = 0; k < 3; k++) nudge[k] *= by;
+  return true;
+}
 const PAINT = new Uint8Array(256); PAINT[B.GRASS] = 1; PAINT[B.SAND] = 2; PAINT[B.SNOW] = 3; PAINT[B.DIRT] = 4; PAINT[B.STONE] = 5; PAINT[B.DEEPSTONE] = 6;
 
 function spread(light, tail, ceiling) {
@@ -182,11 +214,23 @@ export function buildChunkMesh(world, cx, cz, tiles) {
       const t = tiles[id], tile = s === 0 ? t[0] : s === 1 ? t[2] : t[1], flags = water ? 4 | ((cells[i + AREA] !== B.WATER) ? 8 : 0) : 0;
       const out = cube ? solidOut : clearOut; let o = (cube ? ns++ : nc++) * QUAD;
       // Split the square along its brighter diagonal so shading stays smooth
+      // Which edges of this face are open, and which run into land lying level with it
+      const made = BUILT[id]; let open = 0, meets = 0, kind = 0;
+      if (made) [i - side.right, i + side.right, i + side.up, i - side.up].forEach((c, e) => {
+        const o2 = cells[c]; if (made === 5 ? o2 !== B.GLASS : !IS_CUBE[o2]) open |= 1 << e;
+        if (s === 0 && NATURAL[o2] && !IS_CUBE[cells[c + AREA]]) { meets |= 1 << e; kind = o2 === B.SAND ? 1 : o2 === B.SNOW ? 2 : o2 === B.GRASS ? 0 : 3; }
+      });
       const turn = shade[0] + shade[2] < shade[1] + shade[3] ? 1 : 0;
       for (let q = 0; q < 4; q++) {
         const v = (q + turn) & 3, p = side.c[v];
         out[o++] = x + p[0]; out[o++] = y + p[1]; out[o++] = z + p[2]; out[o++] = s;
         out[o++] = tile; out[o++] = CORNER_UV[v] | flags; out[o++] = suns[v] * 17; out[o++] = lamps[v] * 17;
+        if (made) {
+          let dx = 0, dy = 0, dz = 0, nx = side.d[0], ny = side.d[1], nz = side.d[2]; const Y = y + p[1];
+          if (made < 3 && Y > 1 && Y < HEIGHT - 1 && roundBuilt(at(x + p[0] + M, Y, z + p[2] + M))) { dx = nudge[0]; dy = nudge[1]; dz = nudge[2]; nx = nx * 1.7 + nudge[3]; ny = ny * 1.7 + nudge[4]; nz = nz * 1.7 + nudge[5]; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
+          const S = cube ? solidS : clearS; out[o++] = open * 17; out[o++] = meets * 17; out[o++] = kind * 85; out[o++] = 150 + shade[v] * 35;
+          S[o++] = Math.round(dx * 127); S[o++] = Math.round(dy * 127); S[o++] = Math.round(dz * 127); S[o++] = 100; S[o++] = Math.round(nx * 127); S[o++] = Math.round(ny * 127); S[o++] = Math.round(nz * 127); S[o++] = made * 20; continue;
+        }
         if (!wild) { out[o++] = 246 * vary; out[o++] = 246 * vary; out[o++] = 243 * vary; out[o++] = 132 + shade[v] * 41; for (let k = 0; k < 8; k++) out[o++] = 0; continue; }
 
         const X = x + p[0], Y = y + p[1], Z = z + p[2], j = X + Z * 17, hill = soft.on[j] && Y >= soft.lo[j] && Y <= soft.hi[j];

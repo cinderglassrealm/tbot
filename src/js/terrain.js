@@ -8,7 +8,7 @@ const HIGH = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\n
 const VS = `precision highp float;
   attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; attribute vec4 aD; attribute vec4 aE;
   uniform mat4 uVP; uniform vec3 uBase; uniform float uTime;
-  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint; varying vec2 vSpot;
   void main() {
     vec3 pos = uBase + aA.xyz + aD.xyz;
     float s = aA.w, corner = aB.y, flags = floor(corner / 4.0);
@@ -21,23 +21,24 @@ const VS = `precision highp float;
     if (flags > 2.5 && (s < 0.5 || (s > 1.5 && bottom < 0.5))) pos.y += -0.2 + sin(uTime * 1.9 + pos.x * 1.3 + pos.z * 1.1) * 0.03;
     vec2 tile = vec2(mod(aB.x, 8.0), floor(aB.x / 8.0));
     vUv = (tile + 0.25 + vec2(right, bottom) * 0.5) / 8.0;
-    vColor = aC; vLight = aB.zw / 255.0; vPos = pos;
+    vSpot = vec2(right, 1.0 - bottom); vColor = aC; vLight = aB.zw / 255.0; vPos = pos;
     gl_Position = uVP * vec4(pos, 1.0); vDist = gl_Position.w;
   }`;
 
 const FS = HIGH + `
   uniform sampler2D uAtlas; uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunWarmth; uniform vec3 uShadowTint; uniform vec3 uEyePos; uniform vec3 uHand;
   uniform float uDaylight; uniform float uTime; uniform vec2 uFog;
-  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint; varying vec2 vSpot;
   uniform vec3 uGrass; uniform vec3 uGrassDeep; uniform vec3 uSand;
   float dot2(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 47.0); }
   float cloud(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(dot2(i), dot2(i + vec2(1., 0.)), f.x), mix(dot2(i + vec2(0., 1.)), dot2(i + 1.0), f.x), f.y); }
+  vec3 grassy(float wash, float dab, float fade) { return mix(uGrassDeep, uGrass * 1.05, smoothstep(0.15, 0.8, wash * 0.65 + dab * 0.35)) + (smoothstep(0.62, 0.70, dab) * 0.045 - smoothstep(0.30, 0.22, dab) * 0.035) * fade; }
   // Ground painted by hand rather than tiled: broad washes of colour with small brush dabs on top
   vec3 painted(vec3 N) {
     vec2 g = vPos.xz + 700.0; float wash = cloud(g * 0.13), dab = cloud(g * vec2(1.9, 2.3) + wash * 3.0), fade = clamp(1.0 - vDist / 46.0, 0.0, 1.0);
     vec2 wall = vec2(vPos.x + vPos.z + 700.0, vPos.y * 2.2 + 90.0); float up = smoothstep(0.55, 0.8, abs(N.y));
     float strata = mix(cloud(wall * vec2(0.55, 0.9)), cloud(g * 0.6 + 40.0), up), chip = mix(cloud(wall * vec2(1.7, 1.5)), cloud(g * 1.6), up);
-    vec3 grass = mix(uGrassDeep, uGrass * 1.05, smoothstep(0.15, 0.8, wash * 0.65 + dab * 0.35)); grass += (smoothstep(0.62, 0.70, dab) * 0.045 - smoothstep(0.30, 0.22, dab) * 0.035) * fade;
+    vec3 grass = grassy(wash, dab, fade);
     vec3 sand = uSand * (0.97 + 0.09 * wash + 0.05 * sin(g.x * 1.1 + g.y * 2.6 + wash * 9.0) * fade);
     vec3 snow = vec3(0.93, 0.955, 0.985) + 0.04 * wash;
     vec3 dirt = vec3(0.60, 0.435, 0.30) * (0.86 + 0.22 * strata + smoothstep(0.66, 0.72, chip) * 0.16 * fade);
@@ -49,6 +50,45 @@ const FS = HIGH + `
     float steep = smoothstep(0.80, 0.66, N.y + (dab - 0.5) * 0.12) * g1 * 0.75; g1 -= steep; d1 += steep;
     return (grass * g1 + sand * s1 + snow * n1 + dirt * d1 + rock * r1) / max(0.05, g1 + s1 + n1 + d1 + r1);
   }
+  // Things people build. Boards and stones run on from block to block, so a wall reads as one wall.
+  float bit(float v, float n) { return step(0.5, fract(floor(v / n) * 0.5)); }
+  vec4 built(vec3 N) {
+    float what = floor(vPaint.y * 127.0 / 20.0 + 0.5), open = floor(vColor.r * 15.0 + 0.5), meets = floor(vColor.g * 15.0 + 0.5), fade = clamp(1.0 - vDist / 40.0, 0.0, 1.0);
+    vec3 A = abs(N); bool flatWay = A.y > max(A.x, A.z) * 0.98;
+    vec2 g = flatWay ? vec2(vPos.x, vPos.z) : A.x > A.z ? vec2(vPos.z, vPos.y) : vec2(vPos.x, vPos.y); g += 700.0;
+    vec4 edge = vec4(vSpot.x, 1.0 - vSpot.x, 1.0 - vSpot.y, vSpot.y), isOpen = vec4(bit(open, 1.0), bit(open, 2.0), bit(open, 4.0), bit(open, 8.0)), isLand = vec4(bit(meets, 1.0), bit(meets, 2.0), bit(meets, 4.0), bit(meets, 8.0));
+    vec3 c; float a = 1.0;
+    if (what < 1.5) {                                   // boards of uneven length
+      float row = floor(g.y * 3.0), along = g.x + dot2(vec2(row, 7.0)) * 2.6, id = floor(along / 2.6), f = fract(g.y * 3.0), e = fract(along / 2.6);
+      float tone = dot2(vec2(id, row) + 3.0), grain = cloud(vec2(along * 1.3, g.y * 21.0 + tone * 40.0));
+      c = mix(vec3(0.70, 0.49, 0.30), vec3(0.87, 0.67, 0.44), tone * 0.65 + grain * 0.35 * fade + 0.10);
+      float gap = min(min(f, 1.0 - f) / 3.0, min(e, 1.0 - e) * 2.6); c *= 1.0 - 0.45 * (1.0 - smoothstep(0.008, 0.030, gap)) * fade; c *= 0.95 + 0.09 * f;
+      c = mix(c, vec3(0.36, 0.25, 0.17), (1.0 - smoothstep(0.018, 0.030, length(vec2(abs(e - 0.5) * 2.6 - 1.17, (f - 0.5) / 3.0)))) * 0.7 * fade);
+    } else if (what < 2.5) {                            // fieldstones, each its own shape
+      vec2 p = g * 1.75, i = floor(p), q = p - i; float d1 = 9.0, d2 = 9.0; vec2 who = i;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), h = i + o; vec2 r = o + 0.18 + 0.64 * vec2(dot2(h), dot2(h + 31.0)) - q; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; who = h; } else if (d < d2) d2 = d; }
+      float seam = sqrt(d2) - sqrt(d1), tone = dot2(who + 11.0);
+      vec3 stone = mix(vec3(0.68, 0.65, 0.61), vec3(0.86, 0.82, 0.75), tone) * (0.93 + 0.12 * cloud(g * 5.0) * fade) * (1.04 - d1 * 0.22);
+      c = mix(vec3(0.53, 0.49, 0.43), stone, smoothstep(0.05, 0.17, seam) * mix(0.75, 1.0, fade) + (1.0 - fade) * 0.12);
+    } else if (what < 4.5) {                            // dug soil in soft, uneven rows
+      float w = cloud(g * 1.1), r = sin((g.y + (w - 0.5) * 0.16) * 6.2832 * 3.0) * 0.5 + 0.5, crumb = cloud(g * 7.0);
+      c = mix(vec3(0.42, 0.28, 0.18), vec3(0.66, 0.46, 0.31), r * 0.75 + 0.2 * w) * (0.92 + 0.16 * crumb * fade); if (what > 3.5) c *= vec3(0.50, 0.50, 0.54);
+    } else {                                            // glass: one pane, framed only round the outside
+      float rim = 1.0; for (int k = 0; k < 4; k++) { float near = k == 0 ? edge.x : k == 1 ? edge.y : k == 2 ? edge.z : edge.w, on = k == 0 ? isOpen.x : k == 1 ? isOpen.y : k == 2 ? isOpen.z : isOpen.w; if (on > 0.5) rim = min(rim, near); }
+      float frame = 1.0 - smoothstep(0.075, 0.095, rim), shine = smoothstep(0.80, 0.86, sin((g.x + g.y) * 2.1)) * 0.16;
+      c = mix(vec3(0.80, 0.94, 0.98), vec3(0.96, 0.93, 0.86), frame); a = mix(0.24 + shine, 1.0, frame);
+    }
+    // Where it lies level with the land, grass creeps over the edge so beds and paths aren't squares
+    vec4 reach = vec4(9.0); if (isLand.x > 0.5) reach.x = edge.x; if (isLand.y > 0.5) reach.y = edge.y; if (isLand.z > 0.5) reach.z = edge.z; if (isLand.w > 0.5) reach.w = edge.w;
+    float in1 = min(min(reach.x, reach.y), min(reach.z, reach.w)), round1 = min(reach.x, reach.y), round2 = min(reach.z, reach.w);
+    if (round1 < 0.45 && round2 < 0.45) in1 = min(in1, 0.45 - length(vec2(0.45 - round1, 0.45 - round2)));
+    if (in1 < 1.0) {
+      vec2 l = vPos.xz + 700.0; float wash = cloud(l * 0.13), dab = cloud(l * vec2(1.9, 2.3) + wash * 3.0), kind = floor(vColor.b * 3.0 + 0.5);
+      vec3 land = kind < 0.5 ? grassy(wash, dab, clamp(1.0 - vDist / 46.0, 0.0, 1.0)) : kind < 1.5 ? uSand : kind < 2.5 ? vec3(0.94, 0.96, 0.99) : vec3(0.60, 0.435, 0.30);
+      c = mix(land, c, smoothstep(0.0, 0.05, in1 - 0.03 - 0.24 * cloud(l * 3.4)));
+    }
+    return vec4(c, a);
+  }
   void main() {
     vec4 tex = texture2D(uAtlas, vUv); if (tex.a < 0.14) discard;
     vec3 N = normalize(vNormal), L = normalize(uSunDir), base = tex.rgb * vColor.rgb;
@@ -58,8 +98,10 @@ const FS = HIGH + `
       vec3 V = normalize(uEyePos - vPos);
       base = mix(base, vec3(0.88, 0.98, 1.0), smoothstep(0.75, 0.95, w1 * w2) * 0.40) + pow(max(0.0, dot(N, normalize(L + V))), 30.0) * 0.5 * vLight.x;
       alpha = 0.78;
-    } else if (vPaint.x > 0.5) {
+    } else if (vPaint.x > 0.9) {
       base = painted(N);
+    } else if (vPaint.x > 0.5) {
+      vec4 b = built(N); base = b.rgb; alpha = b.a;
     } else {
       base *= 0.97 + 0.05 * sin(vPos.x * 1.7 + sin(vPos.z * 1.3) * 1.4) * cos(vPos.z * 1.1 + vPos.y);
     }

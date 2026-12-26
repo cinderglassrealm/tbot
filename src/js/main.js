@@ -190,7 +190,7 @@ function createDefaultState() {
   const st = {
     gold: 200, energy: 100, maxEnergy: 100,
     waterLevel: 14, maxWater: 14,
-    selectedSlot: 0, selectedId: 'hoe', thirdPerson: true, modalOpen: false,
+    selectedSlot: 0, selectedId: 'hoe', modalOpen: false,
     indoor: false,
     festivalEnteredToday: false,
     festivalTreatToday: false,
@@ -251,6 +251,7 @@ function createDefaultState() {
     ]
   };
   for (const [k, from] of Object.entries(FROM_VALLEY)) Object.defineProperty(st, k, { get: () => valley[from], set: (v) => { valley[from] = v; } });
+  Object.defineProperty(st, 'thirdPerson', { get: () => thirdView, set: (v) => { thirdView = !!v; cameraLabels(); } });
   return st;
 }
 
@@ -2009,7 +2010,11 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-function toggleCamera() { state.thirdPerson = !state.thirdPerson; const lbl = state.thirdPerson ? '3rd Person' : '1st Person'; document.getElementById('cam-label').textContent = lbl; const ml = document.getElementById('m-cam-label'); if (ml) ml.textContent = lbl; }
+// The view is a choice for this device, so it stays the same from valley to valley. The button names the view you'd switch to.
+let thirdView = true; try { thirdView = localStorage.getItem('tb_view') !== '1'; } catch (_) {}
+function toggleCamera() { thirdView = !thirdView; try { localStorage.setItem('tb_view', thirdView ? '3' : '1'); } catch (_) {} cameraLabels(); }
+function cameraLabels() { const to = thirdView ? '1st person' : '3rd person'; document.getElementById('cam-label').textContent = `To ${to}`; document.getElementById('m-cam-label').textContent = `Switch to ${to}`; }
+cameraLabels();
 function toggleMute() { muted = !muted; document.getElementById('btn-mute').textContent = muted ? '🔇' : '🔊'; const mi = document.getElementById('m-mute-icon'), ml = document.getElementById('m-mute-label'); if (mi) mi.textContent = muted ? '🔇' : '🔊'; if (ml) ml.textContent = muted ? 'Sound: OFF' : 'Sound: ON'; }
 function syncTouchVisibility() {
   const autoTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 768;

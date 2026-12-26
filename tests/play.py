@@ -81,6 +81,10 @@ async def main():
         seed = await G('return w.seed'); await pg.click('#btn-pack'); await pg.click('text=Reset Valley'); await pg.wait_for_timeout(900)
         check('reset makes a new valley', await G('return w.seed') != seed and await G('return w.edits.size') == 0 and not await G('return g.collidesPlayer(P.x,P.y,P.z)'))
 
+        # the camera button names the view it gives you, and your choice sticks
+        t = await pg.evaluate('()=>document.getElementById("cam-label").textContent'); await pg.evaluate('()=>document.getElementById("btn-cam").click()'); ok = '1st' in t and not await G('return s.thirdPerson') and '3rd' in await pg.evaluate('()=>document.getElementById("cam-label").textContent')
+        await pg.reload(); await pg.wait_for_timeout(1000); check('camera button and view agree', ok and not await G('return s.thirdPerson') and 'Switch to 3rd' in await pg.evaluate('()=>document.getElementById("m-cam-label").textContent'))
+
         # phone: drag to look, hold to dig
         pg = await fresh(390, 780, True); s = await pg.evaluate('()=>[document.documentElement.scrollWidth,document.getElementById("touch-controls").classList.contains("hidden")]'); check('phone layout', s == [390, False], s)
         await b.close()

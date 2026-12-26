@@ -21,7 +21,7 @@
   <!-- Top HUD Container -->
   <div class="fixed top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
     <!-- Top-Left: Season, Day, Time, Gold, Energy -->
-    <div class="flex flex-col gap-1.5 min-w-[156px] max-w-[220px] sm:max-w-[276px] pointer-events-auto">
+    <div class="flex flex-col gap-1.5 min-w-[156px] max-w-[220px] sm:min-w-[222px] sm:max-w-[276px] pointer-events-auto">
       <div class="hud-glass rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2.5">
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1 font-semibold text-xs sm:text-sm whitespace-nowrap">
@@ -76,7 +76,7 @@
     </div>
 
     <!-- Top-Right: Menu & Controls -->
-    <div class="relative flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 pointer-events-auto shrink-0 max-w-[calc(100vw-180px)] sm:max-w-none">
+    <div class="relative flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 pointer-events-auto shrink-0 sm:shrink max-w-[calc(100vw-180px)] sm:max-w-none">
       <button id="btn-friends" class="hidden hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Friends, invite code and your shirt">
         <span>👥</span><span class="hidden sm:inline">Friends</span>
         <span id="friends-count" class="bg-sky-300 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">1</span>
@@ -93,7 +93,7 @@
         <span id="quest-badge" class="bg-amber-400 text-slate-900 font-bold rounded-full px-1.5 text-[10px]">0/12</span>
       </button>
       <button id="btn-cam" class="hidden sm:flex hud-glass hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-medium items-center gap-1 cursor-pointer" title="Toggle 3rd / 1st Person (V)">
-        <span>🎥</span><span id="cam-label">3rd Person</span>
+        <span>🎥</span><span id="cam-label">To 1st person</span>
       </button>
       <button id="btn-mute" class="hidden sm:inline-flex hud-glass hover:bg-white/20 px-2 py-1.5 rounded-xl text-xs cursor-pointer" title="Toggle sound">🔊</button>
       <button id="btn-help" class="hidden sm:inline-flex hud-glass hover:bg-white/20 px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer" title="Controls &amp; Guide">?</button>
@@ -102,7 +102,7 @@
       <!-- Mobile Popover Menu -->
       <div id="mobile-menu" class="hidden absolute top-10 right-0 hud-glass rounded-2xl p-1.5 flex flex-col gap-1 min-w-[154px] z-30">
         <button id="m-btn-cam" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
-          <span>🎥</span><span id="m-cam-label">3rd Person</span>
+          <span>🎥</span><span id="m-cam-label">Switch to 1st person</span>
         </button>
         <button id="m-btn-touch" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
           <span>🕹️</span><span id="m-touch-label">Touch Pad: ON</span>
