@@ -109,7 +109,8 @@ async function api(req, env, ctx, path) {
     return room(env, id).fetch(new Request('https://room/ws', { headers: h }));
   }
 
-  if (path === '/api/me') return json({ user: me.name, id: me.id });
+  const isAdmin = async () => { const names = String(env.ADMIN || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean); return names.length ? names.includes(me.name.toLowerCase()) : (await db.prepare('SELECT MIN(id) AS id FROM users').first()).id === me.id; };
+  if (path === '/api/me') return json({ user: me.name, id: me.id, admin: await isAdmin() });
   if (path === '/api/logout' && M === 'POST') { await db.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256(token)).run(); return json({ ok: true }); }
   if (path === '/api/recovery' && M === 'POST') return json({ recovery: await setRecovery(db, me.id) });
   if (path === '/api/account/delete' && M === 'POST') {
@@ -123,7 +124,7 @@ async function api(req, env, ctx, path) {
 
   if (path === '/api/valleys' && M === 'GET') {
     const r = await db.prepare('SELECT v.id,v.name,m.role,o.name AS owner,(SELECT COUNT(*) FROM members q WHERE q.valley=v.id) AS people FROM members m JOIN valleys v ON v.id=m.valley JOIN users o ON o.id=v.owner WHERE m.user_id=? ORDER BY m.seen DESC,v.id DESC').bind(me.id).all();
-    return json({ valleys: r.results, canMake: r.results.filter(v => v.role === 2).length < MAX_VALLEYS });
+    return json({ admin: await isAdmin(), valleys: r.results, canMake: r.results.filter(v => v.role === 2).length < MAX_VALLEYS });
   }
   if (path === '/api/valleys' && M === 'POST') {
     const b = await body(req), name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 24) || `${me.name}'s Valley`;
@@ -168,9 +169,8 @@ async function api(req, env, ctx, path) {
     await db.prepare('INSERT INTO reports(at,reporter,who,t) VALUES(?,?,?,?)').bind(now, me.name, who, text).run(); return json({ ok: true });
   }
   if (path.startsWith('/api/admin/')) {
-    const names = String(env.ADMIN || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-    const boss = names.length ? names.includes(me.name.toLowerCase()) : (await db.prepare('SELECT MIN(id) AS id FROM users').first()).id === me.id; if (!boss) return fail('Not allowed.', 403);
-    if (path === '/api/admin/usage') return json({ days: (await db.prepare('SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60').all()).results, free: { req: 100000, dor: 100000, dos: 13000 } });
+    if (!await isAdmin()) return fail('Not allowed.', 403);
+    if (path === '/api/admin/usage') return json({ days: (await db.prepare('SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60').all()).results, free: { req: 100000, dor: 100000, dos: 13000 }, players: (await db.prepare('SELECT COUNT(*) AS n FROM users').first()).n, valleys: (await db.prepare('SELECT COUNT(*) AS n FROM valleys').first()).n, played: (await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM members WHERE seen>?').bind(Date.now() - 864e5).first()).n });
     if (path === '/api/admin/reports') return json({ reports: (await db.prepare('SELECT at,reporter,who,t FROM reports ORDER BY id DESC LIMIT 200').all()).results });
   }
   return fail('Not found.', 404);

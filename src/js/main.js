@@ -1,7 +1,8 @@
 // Turnip Bottom: the game itself (screens, tools, villagers, controls, drawing).
-import { B, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
+import { B, NATURAL, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
 import { Valley, BUILDS, PACK_KEYS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
 import { createTerrain } from './terrain.js';
+import { groundAt, cornerLift, underGround } from './mesher.js';
 import { createOnline, lookColor, whyText, esc } from './online.js';
 
 // =========================================================================
@@ -295,7 +296,7 @@ function loadThings(st) {
 }
 function freshPlayer() {
   state = createDefaultState(); previewSeason = null;
-  Object.assign(player, { x: 11.5, y: 9.001, z: 26.2, vx: 0, vy: 0, vz: 0, yaw: -0.24, pitch: -0.24, onGround: true, camY: null });
+  Object.assign(player, { x: 11.5, y: 9.001, z: 26.2, vx: 0, vy: 0, vz: 0, yaw: -0.24, pitch: -0.24, onGround: true, camY: null, seen: null });
 }
 
 // Saving is quick but not free, so changes are gathered up and written together a moment later.
@@ -697,8 +698,8 @@ function pushCylinder(arr, cx, y0, cz, rBot, rTop, h, r, g, bCol, segs = 10, glo
   }
 }
 function pushShadowDisc(shArr, x, y, z, rad) {
-  const sy = y + 0.025;
-  pushQuad(shArr, [x-rad,sy,z+rad], [x+rad,sy,z+rad], [x+rad,sy,z-rad], [x-rad,sy,z-rad], T.SHADOW, 1, 1, 1, 0, 3, [0,1,0]);
+  const at = (px, pz) => [px, (state.indoor ? y : y + Math.max(-0.7, Math.min(0.7, groundAt(world, px, y, pz) - groundAt(world, x, y, z)))) + 0.035, pz];      // lies along the slope
+  pushQuad(shArr, at(x-rad, z+rad), at(x+rad, z+rad), at(x+rad, z-rad), at(x-rad, z-rad), T.SHADOW, 1, 1, 1, 0, 3, [0,1,0]);
 }
 
 // Build Enterable 3D Farmhouse Interior Room (8x8 cozy cottage with Bed, Cooking Stove, Fireplace, Rug & Exit Door!)
@@ -920,7 +921,8 @@ function buildDecor(cx, cz) {
   const out = { op: [], sh: [], sprinklers: [], hives: [], trees: [] }, { op, sh } = out, s = SEASONS[viewSeasonIdx()], c = world.chunk(cx, cz), x0 = cx * 16, z0 = cz * 16;
   for (const t of c.trees) {
     if (getBlock(t.x, t.y, t.z) !== B.WOOD) continue;
-    out.trees.push(t); pushShadowDisc(sh, t.x + 0.5, t.y, t.z + 0.5, t.kind > 3 ? 1.3 : 1.75);
+    const y = groundAt(world, t.x + 0.5, t.y, t.z + 0.5) - 0.08;
+    out.trees.push({ ...t, y }); pushShadowDisc(sh, t.x + 0.5, y, t.z + 0.5, t.kind > 3 ? 1.3 : 1.75);
   }
   for (let i = 0; i < c.data.length; i++) {
     const b = c.data[i]; if (!FARM_OBJECTS.has(b)) continue;
@@ -930,7 +932,7 @@ function buildDecor(cx, cz) {
   }
   for (const f of c.flora) {
     const x = Math.floor(f.x), z = Math.floor(f.z);
-    if (getBlock(x, f.y - 1, z) === B.GRASS && getBlock(x, f.y, z) === B.AIR) pushFlower(op, { x: f.x, y: f.y, z: f.z, kind: f.kind, colorIdx: f.color, scale: f.size }, s);
+    if (getBlock(x, f.y - 1, z) === B.GRASS && getBlock(x, f.y, z) === B.AIR) pushFlower(op, { x: f.x, y: groundAt(world, f.x, f.y, f.z), z: f.z, kind: f.kind, colorIdx: f.color, scale: f.size }, s);
   }
   for (const [key, crop] of crops) {
     const [x, y, z] = key.split(',').map(Number);
@@ -1141,6 +1143,16 @@ function castRay(o, d, maxT, stopAtWater) {
   return null;
 }
 
+// Taps land on the rolling ground you see, not on the hidden square blocks under it
+function groundHit(o, d, maxT, hit) {
+  const square = hit && NATURAL[hit.block] && [0, 1].some(a => [0, 1].some(c => Math.abs(cornerLift(world, hit.x + a, hit.y + 1, hit.z + c)) > 0.02)), end = !hit ? maxT : square ? Math.min(maxT, hit.t + 3) : hit.t;
+  for (let t = 0.4; t < end; t += 0.1) {
+    const x = o[0] + d[0] * t, z = o[2] + d[2] * t, top = underGround(world, x, o[1] + d[1] * t, z);
+    if (top !== null) { const bx = Math.floor(x), bz = Math.floor(z); return { x: bx, y: top - 1, z: bz, nx: 0, ny: 1, nz: 0, t, block: getBlock(bx, top - 1, bz) }; }
+  }
+  return hit;
+}
+
 function pickTarget(sx, sy) {
   if (state.indoor) return pickIndoorTarget(sx, sy);
   const ray = screenToRay(sx, sy), maxDist = state.thirdPerson ? 15.5 : 8.5;
@@ -1160,7 +1172,7 @@ function pickTarget(sx, sy) {
   checkSphereEntity(state.animals, 'animal', 0.45, 0.62);
   checkSphereEntity(state.slimes, 'slime', 0.42, 0.68);
 
-  const hit = castRay(ray.origin, ray.dir, bestDist, toolWantsWater());
+  const hit = groundHit(ray.origin, ray.dir, bestDist, castRay(ray.origin, ray.dir, bestDist, toolWantsWater()));
   if (hit) {
     const { x, y, z } = hit;
     if (Math.hypot(x + 0.5 - player.x, y + 0.5 - (player.y + 0.9), z + 0.5 - player.z) > REACH) return null;
@@ -1218,7 +1230,7 @@ function enterFarmhouse() {
 
 function goHome() {
   stopFishing(); state.indoor = false;
-  Object.assign(player, { x: 12.2, y: 9.001, z: 16.5, vx: 0, vy: 0, vz: 0, yaw: 1.55, pitch: -0.2, camY: null });
+  Object.assign(player, { x: 12.2, y: 9.001, z: 16.5, vx: 0, vy: 0, vz: 0, yaw: 1.55, pitch: -0.2, camY: null, seen: null });
   freePlayer(); terrain.update(player.x, player.z, 250); playSfx('sleep'); showToast('🏠 Home sweet home!', 'good'); updateHUD(); saveGame();
 }
 
@@ -2055,7 +2067,7 @@ btnTouchMine.addEventListener('click', (e) => { e.stopPropagation(); touchMineMo
 
 const mobileMenu = document.getElementById('mobile-menu');
 function closeMobileMenu() { mobileMenu.classList.add('hidden'); }
-document.getElementById('btn-more').addEventListener('click', (e) => { e.stopPropagation(); mobileMenu.classList.toggle('hidden'); });
+document.getElementById('btn-more').addEventListener('click', (e) => { e.stopPropagation(); online.menu(); mobileMenu.classList.toggle('hidden'); });
 document.getElementById('m-btn-cam').addEventListener('click', () => { toggleCamera(); closeMobileMenu(); });
 document.getElementById('m-btn-touch').addEventListener('click', () => { touchOverride = document.getElementById('touch-controls').classList.contains('hidden'); syncTouchVisibility(); closeMobileMenu(); });
 document.getElementById('m-btn-mute').addEventListener('click', () => { toggleMute(); closeMobileMenu(); });
@@ -2117,8 +2129,17 @@ function wander(who, id, t, turn, hx, hz, rx, rz, speed) {
   const v = Math.min(speed, d * 4); who.vx = dx / d * v; who.vz = dz / d * v; who.yaw = Math.atan2(-who.vx, -who.vz);
 }
 
+// Where your feet are drawn: on the rolling ground while walking, moving with your jumps while in the air
+function seenHeight(dt) {
+  const y = player.y; if (player.seen == null || state.indoor || Math.abs(player.seen - y) > 1.6) { player.seen = player.lastY = y; }
+  if (state.indoor) return;
+  if (player.onGround) player.seen += (groundAt(world, player.x, y, player.z) - player.seen) * Math.min(1, dt * 18);
+  else player.seen += y - player.lastY + (y - player.seen) * Math.min(1, dt * 2.5);
+  player.lastY = y;
+}
+
 function updateSimulation(dt) {
-  if (player.camY == null) player.camY = player.y;
+  if (player.camY == null) player.camY = player.y; if (player.seen == null) player.seen = player.y;
   if (paused) { for (const cl of clouds) cl.x += cl.speed * dt; return; }
   if (link) state.timeMinutes = (clock.m + (Date.now() - clock.at) / 1000 * MINUTES_PER_SECOND) % 1440;   // friends share one clock, menus or not
   else { if (state.modalOpen) return; state.timeMinutes = (state.timeMinutes + dt * MINUTES_PER_SECOND) % 1440; }
@@ -2171,8 +2192,9 @@ function updateSimulation(dt) {
       if (deep > state.stats.deepest) state.stats.deepest = deep;
     }
     // The camera glides over steps instead of jumping
-    if (player.camY == null || Math.abs(player.camY - player.y) > 2.5) player.camY = player.y;
-    player.camY += (player.y - player.camY) * Math.min(1, dt * 16);
+    seenHeight(dt);
+    if (player.camY == null || Math.abs(player.camY - player.seen) > 2.5) player.camY = player.seen;
+    player.camY += (player.seen - player.camY) * Math.min(1, dt * 16);
   }
   updateDigging(dt);
 
@@ -2195,7 +2217,7 @@ function updateSimulation(dt) {
     const h = SLIMES[i % 2]; sl.color = h.color; sl.phase = (t * 3.4 + i * 2.1) % 6283.2;
     sl.x = h.x + Math.sin(sl.phase * 0.45) * 1.1; sl.z = h.z + Math.cos(sl.phase * 0.35) * 0.8; sl.y = 3.0 + Math.abs(Math.sin(sl.phase)) * 0.45;
   });
-  if (link) link.tick([player.x, player.y, player.z, player.yaw, (state.indoor ? 1 : 0) | (player.swingTimer > 0 ? 2 : 0)], dt);
+  if (link) link.tick([player.x, state.indoor ? player.y : player.seen ?? player.y, player.z, player.yaw, (state.indoor ? 1 : 0) | (player.swingTimer > 0 ? 2 : 0)], dt);
   for (let i = burstParticles.length - 1; i >= 0; i--) { const p = burstParticles[i]; p.life -= dt; if (p.life <= 0) { burstParticles.splice(i, 1); continue; } p.vy -= 9.8*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt; }
   const fallSpeed = viewSeasonIdx() === 3 ? 1.45 : 0.65;
   for (const p of ambientParticles) {
@@ -2323,6 +2345,7 @@ function drawWorldBuffer(buf, vertCount) {
 const BOX_EDGES = [0,0,0,1,0,0, 1,0,0,1,0,1, 1,0,1,0,0,1, 0,0,1,0,0,0, 0,1,0,1,1,0, 1,1,0,1,1,1, 1,1,1,0,1,1, 0,1,1,0,1,0, 0,0,0,0,1,0, 1,0,0,1,1,0, 1,0,1,1,1,1, 0,0,1,0,1,1];
 function drawBlockOutline(x, y, z, color) {
   const g = 0.012, at = [x, y, z], verts = new Float32Array(BOX_EDGES.map((v, i) => at[i % 3] + (v ? 1 + g : -g)));
+  for (let i = 0; i < verts.length; i += 3) verts[i + 1] += cornerLift(world, x + BOX_EDGES[i], y + BOX_EDGES[i + 1], z + BOX_EDGES[i + 2]);      // follows the drawn ground
   gl.useProgram(progLine); gl.uniformMatrix4fv(locLine.uVP, false, lastVP); gl.uniform4fv(locLine.uColor, color);
   gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(locLine.aPos); gl.vertexAttribPointer(locLine.aPos, 3, gl.FLOAT, false, 0, 0);
@@ -2445,7 +2468,7 @@ function renderFrame(now) {
 
     const frame = {
       vp: lastVP, time: tSec, eye, sunDir: atm.sunDir, sunWarmth: s.sunWarmth, shadowTint: s.shadowTint, daylight: atm.daylight,
-      fogColor: atm.horizon.map(inCave), hand: [player.x, player.y + 1.1, player.z], fog: [12 + (reach * 0.45 - 12) * skyView, 52 + (reach * 0.94 - 52) * skyView]
+      fogColor: atm.horizon.map(inCave), grass: s.grassTop, grassDeep: s.grassHill, sand: s.bankCol, hand: [player.x, player.y + 1.1, player.z], fog: [12 + (reach * 0.45 - 12) * skyView, 52 + (reach * 0.94 - 52) * skyView]
     };
     terrain.cull(lastVP, eye);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
@@ -2463,6 +2486,7 @@ function renderFrame(now) {
     const nearby = terrain.visible.filter(m => m.far < 62), activeSprinklers = [], activeBeehives = [];
     for (const m of nearby) { drawWorldBuffer(m.decor, m.decorCount); activeSprinklers.push(...m.extras.sprinklers); activeBeehives.push(...m.extras.hives); }
     for (const m of terrain.visible) for (const t of m.extras.trees) {
+      if (state.thirdPerson && Math.hypot(t.x + 0.5 - eye[0], t.z + 0.5 - eye[2]) < 2.1 * t.size && eye[1] > t.y + 1.2) continue;     // the camera is inside this one
       const shape = treeShapes[t.kind + (Math.hypot(t.x - eye[0], t.z - eye[2]) > 30 ? 8 : 0)];
       placeAt(t.x + 0.5, t.y, t.z + 0.5, t.size); drawWorldBuffer(shape.buf, shape.count);
     }
@@ -2471,14 +2495,14 @@ function renderFrame(now) {
     placeAt(0, 0, 0, 1);
 
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
-    if (nearHome) for (const npc of state.npcs) { if (!close(npc, 55)) continue; const from = dyn.length; pushChibiCharacter(dyn, dynAlpha, npc.x, npc.y, npc.z, npc.yaw, Math.hypot(npc.vx,npc.vz)>0.05 ? now*0.008 : 0, npc, false, Math.sin(tSec*2.5+npc.x)*0.015); shadeFrom(dyn, from, npc.x, npc.y + 1, npc.z); }
+    if (nearHome) for (const npc of state.npcs) { if (!close(npc, 55)) continue; const from = dyn.length; pushChibiCharacter(dyn, dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, Math.hypot(npc.vx,npc.vz)>0.05 ? now*0.008 : 0, npc, false, Math.sin(tSec*2.5+npc.x)*0.015); shadeFrom(dyn, from, npc.x, npc.y + 1, npc.z); }
     drawFriends(dyn, dynAlpha, tSec);
     if (state.thirdPerson && camGap > 1.1) {
       const from = dyn.length;
-      pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
+      pushChibiCharacter(dyn, dynAlpha, player.x, player.seen, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
-    if (nearHome) for (const ani of state.animals) if (close(ani, 50)) pushFarmAnimal(dyn, dynAlpha, ani, tSec);
+    if (nearHome) for (const ani of state.animals) if (close(ani, 50)) pushFarmAnimal(dyn, dynAlpha, { ...ani, y: groundAt(world, ani.x, ani.y, ani.z) }, tSec);
     if (nearHome) for (const sl of state.slimes) { if (!sl.alive || !close(sl, 26)) continue; pushShadowDisc(dynAlpha, sl.x, 3.0, sl.z, 0.48); const sq = 1+Math.sin(sl.phase*2)*0.08; pushSphere(dyn, sl.x, sl.y+0.32, sl.z, 0.40*sq, 0.32/sq, 0.40*sq, sl.color[0], sl.color[1], sl.color[2], 6, 9, 0.45); }
     if (close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
     for (const sp of activeSprinklers) { const a = tSec*4.5+sp.x; pushSphere(dyn, sp.x+0.5+Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5+Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); pushSphere(dyn, sp.x+0.5-Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5-Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); }
@@ -2587,7 +2611,7 @@ function landChanged() {
 
 // What online.js may do to the game
 const online = createOnline({
-  toast: showToast, modal: openModal, closeModal, keep, refresh() { updateHUD(); redrawChest(); }, stuff: ownThings,
+  toast: showToast, modal: openModal, closeModal, closeMenu: closeMobileMenu, save: saveNow, keep, refresh() { updateHUD(); redrawChest(); }, stuff: ownThings,
   look(i) { if (i != null) state.look = i; return state.look; },
   pause(on) { paused = on; document.body.classList.toggle('at-door', on); if (on) { stopFishing(); resetJoystick(); closeModal(); } },
 
@@ -2630,4 +2654,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: PACK_ITEMS };
+if (__TEST__) window.__game = { groundAt, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: PACK_ITEMS };

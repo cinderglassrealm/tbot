@@ -69,6 +69,7 @@ var table = (ids) => {
 };
 var IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
 var BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
+var NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 var LIGHT_SOURCE = new Uint8Array(256);
 LIGHT_SOURCE[B.TORCH] = 14;
 LIGHT_SOURCE[B.FURNACE] = 14;
@@ -303,7 +304,7 @@ var World = class {
   }
   generate(cx, cz, key) {
     const seed = this.seed, data = new Uint8Array(CHUNK_CELLS), x0 = cx * 16, z0 = cz * 16;
-    const c = { cx, cz, data, tops: new Uint8Array(256), trees: [], flora: [], light: null };
+    const c = { cx, cz, data, tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null };
     const rng = makeRng(Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663) ^ Math.imul(seed, 83492791));
     const cols = new Array(256);
     const gy = HEIGHT / 4 + 1, tunA = new Float32Array(25 * gy), tunB = new Float32Array(25 * gy), hall = new Float32Array(25 * gy);
@@ -382,6 +383,11 @@ var World = class {
       if (r > 0.86 && data[cellIndex(lx, y, lz)] === B.GRASS && data[cellIndex(lx, y + 1, lz)] === B.AIR) {
         c.flora.push({ x: x + 0.2 + hash3(x, 4, z, seed) * 0.6, y: y + 1, z: z + 0.2 + hash3(x, 5, z, seed) * 0.6, kind: r > 0.93 ? "flower" : r > 0.915 ? "pebble" : "tuft", color: Math.floor(hash3(x, 6, z, seed) * 3), size: 0.75 + hash3(x, 8, z, seed) * 0.55 });
       }
+    }
+    for (let i = 0; i < 256; i++) {
+      let y = HEIGHT - 1;
+      while (y > 0 && !NATURAL[data[i + y * 256]]) y--;
+      c.land[i] = y + 1;
     }
     const e = this.edits.get(key);
     if (e) for (const [i, id] of e.cells) data[i] = id;
@@ -994,7 +1000,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "9bcb1a7715", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "cdfd6941c0", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1255,7 +1261,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "9bcb1a7715", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "cdfd6941c0", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");
@@ -1313,7 +1319,11 @@ async function api(req, env, ctx, path) {
     h.set("x-seed", m.seed);
     return room(env, id).fetch(new Request("https://room/ws", { headers: h }));
   }
-  if (path === "/api/me") return json({ user: me.name, id: me.id });
+  const isAdmin = async () => {
+    const names = String(env.ADMIN || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+    return names.length ? names.includes(me.name.toLowerCase()) : (await db.prepare("SELECT MIN(id) AS id FROM users").first()).id === me.id;
+  };
+  if (path === "/api/me") return json({ user: me.name, id: me.id, admin: await isAdmin() });
   if (path === "/api/logout" && M === "POST") {
     await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
     return json({ ok: true });
@@ -1334,7 +1344,7 @@ async function api(req, env, ctx, path) {
   }
   if (path === "/api/valleys" && M === "GET") {
     const r = await db.prepare("SELECT v.id,v.name,m.role,o.name AS owner,(SELECT COUNT(*) FROM members q WHERE q.valley=v.id) AS people FROM members m JOIN valleys v ON v.id=m.valley JOIN users o ON o.id=v.owner WHERE m.user_id=? ORDER BY m.seen DESC,v.id DESC").bind(me.id).all();
-    return json({ valleys: r.results, canMake: r.results.filter((v) => v.role === 2).length < MAX_VALLEYS });
+    return json({ admin: await isAdmin(), valleys: r.results, canMake: r.results.filter((v) => v.role === 2).length < MAX_VALLEYS });
   }
   if (path === "/api/valleys" && M === "POST") {
     const b = await body(req), name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 24) || `${me.name}'s Valley`;
@@ -1396,10 +1406,8 @@ async function api(req, env, ctx, path) {
     return json({ ok: true });
   }
   if (path.startsWith("/api/admin/")) {
-    const names = String(env.ADMIN || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-    const boss = names.length ? names.includes(me.name.toLowerCase()) : (await db.prepare("SELECT MIN(id) AS id FROM users").first()).id === me.id;
-    if (!boss) return fail("Not allowed.", 403);
-    if (path === "/api/admin/usage") return json({ days: (await db.prepare("SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60").all()).results, free: { req: 1e5, dor: 1e5, dos: 13e3 } });
+    if (!await isAdmin()) return fail("Not allowed.", 403);
+    if (path === "/api/admin/usage") return json({ days: (await db.prepare("SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60").all()).results, free: { req: 1e5, dor: 1e5, dos: 13e3 }, players: (await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n, valleys: (await db.prepare("SELECT COUNT(*) AS n FROM valleys").first()).n, played: (await db.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM members WHERE seen>?").bind(Date.now() - 864e5).first()).n });
     if (path === "/api/admin/reports") return json({ reports: (await db.prepare("SELECT at,reporter,who,t FROM reports ORDER BY id DESC LIMIT 200").all()).results });
   }
   return fail("Not found.", 404);

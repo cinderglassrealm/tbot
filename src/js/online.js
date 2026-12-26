@@ -74,11 +74,12 @@ export function createOnline(game) {
   }
 
   async function valleys() {
-    const { valleys: list, canMake } = await api('/valleys');
-    show(`${title(`Hi, ${esc(user)}!`, list.length ? 'Where to today?' : 'Start a valley of your own, or join a friend\'s.')}
+    const { valleys: list, canMake, admin } = await api('/valleys');
+    show(`${title(`Hi, ${esc(user)}!`, admin ? 'You\'re the admin here.' : list.length ? 'Where to today?' : 'Start a valley of your own, or join a friend\'s.')}
       <div class="space-y-2 mb-3">${list.map(v => `<button data-id="${v.id}" class="v-go w-full flex items-center justify-between gap-2 text-left bg-white/10 hover:bg-white/20 border border-white/15 rounded-2xl px-4 py-3 cursor-pointer"><span><b class="text-white text-sm">${esc(v.name)}</b><br><span class="text-[11px] text-white/65">${v.role === 2 ? 'Your valley' : `${esc(v.owner)}'s valley`}${v.people > 1 ? ` · ${v.people} people` : ''}</span></span><span class="text-amber-300 font-bold text-sm">Play</span></button>`).join('')}</div>
       <div class="space-y-2">${canMake ? `<button id="v-new" class="${list.length ? SOFT : GO}">Start a new valley</button>` : ''}<button id="v-join" class="${SOFT}">Join with a code</button></div>${errorBox}
-      <div class="flex justify-between mt-2"><button id="v-solo" class="${LINK}">Play alone</button><button id="v-acct" class="${LINK}">Account</button></div>`);
+      <div class="flex justify-between mt-2"><button id="v-solo" class="${LINK}">Play alone</button>${admin ? `<button id="v-admin" class="${LINK}">Admin</button>` : ''}<button id="v-acct" class="${LINK}">Account</button><button id="v-out" class="${LINK}">Sign out</button></div>`);
+    on('v-admin', adminPage); job('v-out', signOut);
     card.querySelectorAll('.v-go').forEach(b => b.addEventListener('click', () => enter(+b.dataset.id, list.find(v => v.id === +b.dataset.id).name)));
     on('v-new', () => ask('Name your valley', `${user}'s Valley`, 24, 'Start it', async (name) => { const v = await api('/valleys', 'POST', { name }); enter(v.id, v.name); }));
     on('v-join', () => ask('Enter the code', '', 8, 'Join', async (code) => { const v = await api('/join', 'POST', { code }); enter(v.id, v.name); }, 'Your friend can find it by tapping Friends in their valley.'));
@@ -90,10 +91,29 @@ export function createOnline(game) {
     show(`${title(head, hint)}<div class="space-y-2"><input id="q-in" class="${FIELD} text-center" value="${esc(value)}" maxlength="${max}" aria-label="${head}" autocomplete="off"${max === 8 ? ' autocapitalize="characters"' : ''}><button id="q-go" class="${GO}">${button}</button></div>${errorBox}<div class="mt-2"><button id="q-back" class="${LINK}">Back</button></div>`);
     job('q-go', () => fn($('q-in').value)); enterRuns(['q-in'], 'q-go'); on('q-back', toValleys); $('q-in').focus(); $('q-in').select();
   }
+  async function signOut() { if (live) { live.stop(); live = null; game.leftShared(); } game.closeModal(); await api('/logout', 'POST').catch(() => {}); signedOut(); welcome(); }
+
+  // For the owner of the game: how busy it is, how close to Cloudflare's free limits, and reported chat
+  async function adminPage() {
+    show(`${title('Admin')}<div class="text-xs text-white/70 text-center">Counting turnips...</div>${errorBox}`);
+    let u, r; try { [u, r] = await Promise.all([api('/admin/usage'), api('/admin/reports')]); } catch (e) { await valleys(); error(e); return; }
+    const day = new Date().toISOString().slice(0, 10), today = (k) => (u.days.find(d => d.day === day && d.k === k) || { n: 0 }).n;
+    const bar = (label, k) => { const p = Math.min(100, today(k) / u.free[k] * 100), few = p > 0 && p < 1; return `<div class="text-xs"><div class="flex justify-between mb-1"><span class="text-white/85">${label}</span><b class="${p > 80 ? 'text-rose-300' : 'text-emerald-300'}">${few ? 'under 1' : Math.round(p)}%</b></div><div class="h-2 rounded-full bg-white/15 overflow-hidden"><div class="h-full ${p > 80 ? 'bg-rose-400' : 'bg-emerald-400'}" style="width:${Math.max(p, p ? 1.5 : 0)}%"></div></div></div>`; };
+    const box = (n, t) => `<div class="bg-white/8 rounded-2xl py-3 text-center"><b class="text-xl text-white">${n}</b><div class="text-[11px] text-white/70">${t}</div></div>`;
+    show(`${title('Admin')}
+      <div class="grid grid-cols-3 gap-2 mb-4">${box(u.players, 'players')}${box(u.valleys, 'valleys')}${box(u.played, 'played today')}</div>
+      <div class="text-xs font-semibold text-amber-200 mb-2">Used of today's free Cloudflare allowance</div>
+      <div class="space-y-2.5 mb-4">${bar('Page and sign-in requests', 'req')}${bar('Live play messages', 'dor')}${bar('Live play time', 'dos')}</div>
+      <div class="text-xs font-semibold text-amber-200 mb-2">Reported chat</div>
+      <div class="space-y-1.5 text-xs mb-4 max-h-48 overflow-y-auto">${r.reports.length ? r.reports.map(q => `<div class="bg-white/5 rounded-xl px-3 py-2"><b>${esc(q.who)}:</b> ${esc(q.t)}<div class="text-[11px] text-white/60">${new Date(q.at).toLocaleString()} · from ${esc(q.reporter)}</div></div>`).join('') : '<div class="text-white/70">None. Everyone is being nice.</div>'}</div>
+      <button id="ad-back" class="${SOFT}">Back</button>`);
+    on('ad-back', toValleys);
+  }
+
   function manage() {
     show(`${title(esc(user), 'Your account')}<div class="space-y-2"><button id="m-code" class="${SOFT}">Get a new recovery code</button><button id="m-out" class="${SOFT}">Sign out</button></div>${errorBox}
       <div class="flex justify-between mt-2"><button id="m-back" class="${LINK}">Back</button><button id="m-del" class="${LINK} text-rose-300">Delete account</button></div>`);
-    job('m-code', async () => recovery((await api('/recovery', 'POST')).recovery, toValleys)); job('m-out', async () => { await api('/logout', 'POST').catch(() => {}); signedOut(); welcome(); }); on('m-back', toValleys); on('m-del', () => {
+    job('m-code', async () => recovery((await api('/recovery', 'POST')).recovery, toValleys)); job('m-out', signOut); on('m-back', toValleys); on('m-del', () => {
       show(`${title('Delete your account?', 'This deletes your account and every valley you own, for everyone in them. It can\'t be undone.')}<input id="d-pass" class="${FIELD} mb-2" type="password" placeholder="Your password" aria-label="Your password" autocomplete="current-password"><button id="d-go" class="${BIG} bg-rose-500 text-white">Delete everything</button>${errorBox}<div class="mt-2"><button id="d-back" class="${LINK}">Keep my account</button></div>`);
       job('d-go', async () => { await api('/account/delete', 'POST', { pass: $('d-pass').value }); signedOut(); welcome(); }); on('d-back', manage);
     });
@@ -107,7 +127,7 @@ export function createOnline(game) {
   }
 
   function connect(id, name) {
-    const me = { id, name, uid: 0, role: 0, ready: false, asleep: false, people: new Map(), beds: { n: 0, of: 1 }, act, bed, tick, saveStuff, stop, say, panel, get online() { return !!ws && ws.readyState === 1 && me.ready; } };
+    const me = { id, name, uid: 0, role: 0, ready: false, asleep: false, people: new Map(), beds: { n: 0, of: 1 }, act, bed, tick, saveStuff, stop, say, panel, leave, get online() { return !!ws && ws.readyState === 1 && me.ready; } };
     let ws = null, stopped = false, tries = 0, serial = 0, waiting = new Map(), hello = null, land = [], lastSent = '', sentAt = 0, lastStuff = '', stuffAt = 0, joinedOnce = false, heard = 0;
     const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
@@ -182,6 +202,7 @@ export function createOnline(game) {
       (me.log || (me.log = [])).push(l); if (me.log.length > 40) me.log.shift();
     }
 
+    function leave() { game.closeModal(); stop(); live = null; game.leftShared(); toValleys(); }
     // The friends panel: who's here, the invite code, and who may build
     async function panel() {
       let v; try { v = await api('/valleys/' + id); } catch (e) { game.toast(e.message, 'warn'); return; }
@@ -191,14 +212,14 @@ export function createOnline(game) {
         <div class="space-y-1.5 mb-3">${v.people.map(p => `<div class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs flex-wrap"><span><span class="inline-block w-2 h-2 rounded-full mr-1 ${here.has(p.id) ? 'bg-emerald-400' : 'bg-white/25'}"></span><b class="text-white">${esc(p.name)}</b> <span class="text-white/60">${p.role === 2 ? 'owner' : p.role ? 'can build' : 'visiting'}</span></span>${owner && p.role < 2 ? `<span class="flex gap-1"><button data-u="${p.id}" data-r="${p.role ? 0 : 1}" class="p-role ${small}${p.role ? 'bg-white/12 text-white' : 'bg-emerald-500 text-slate-950'}">${p.role ? 'Stop building' : 'Let them build'}</button><button data-u="${p.id}" data-r="" class="p-role ${small}bg-white/12 text-rose-300">Remove</button></span>` : ''}</div>`).join('')}</div>
         <div class="text-xs font-semibold text-white/80 mb-1.5">Your shirt</div><div class="flex gap-1.5 mb-3 flex-wrap">${LOOKS.map(([n, c], i) => `<button data-i="${i}" aria-label="${n}" class="p-look w-8 h-8 rounded-full border-2 cursor-pointer ${game.look() === i ? 'border-white' : 'border-white/20'}" style="background:${c}"></button>`).join('')}</div>
         ${me.log && me.log.some(l => l.u !== me.uid) ? `<details class="text-xs text-white/75 mb-3"><summary class="cursor-pointer py-1">Recent chat</summary><div class="space-y-1 mt-1">${me.log.slice(-12).map((l, i) => `<div class="flex justify-between gap-2"><span><b>${esc(l.n)}:</b> ${esc(l.m)}</span>${l.u !== me.uid ? `<button data-w="${esc(l.n)}" data-m="${esc(l.m)}" class="p-report text-rose-300 underline cursor-pointer shrink-0">Report</button>` : ''}</div>`).join('')}</div></details>` : ''}
-        <div class="flex justify-between pt-2 border-t border-white/10"><button id="p-leave" class="${LINK}">Back to my valleys</button>${owner ? `<button id="p-del" class="${LINK} text-rose-300">Delete valley</button>` : `<button id="p-quit" class="${LINK} text-rose-300">Leave for good</button>`}</div>`);
+        <div class="flex justify-between pt-2 border-t border-white/10"><button id="p-leave" class="${LINK}">My valleys</button><button id="p-out" class="${LINK}">Sign out</button>${owner ? `<button id="p-del" class="${LINK} text-rose-300">Delete valley</button>` : `<button id="p-quit" class="${LINK} text-rose-300">Leave for good</button>`}</div>`);
       const go = (el, fn) => el && el.addEventListener('click', async () => { try { await fn(); } catch (e) { game.toast(e.message, 'warn'); } }), q = (s) => document.querySelectorAll('#modal-card ' + s);
       go($('p-x'), () => game.closeModal()); go($('p-new'), async () => { await api(`/valleys/${id}/code`, 'POST'); panel(); });
       go($('p-copy'), async () => { const text = `Come play Turnip Bottom with me! ${location.origin} Tap "Join with a code" and enter ${v.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); game.toast('Invite copied!', 'good'); } } catch (_) {} });
       q('.p-role').forEach(b => go(b, async () => { if (b.dataset.r === '' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really?'; return; } await api(`/valleys/${id}/role`, 'POST', { user: +b.dataset.u, role: b.dataset.r === '' ? null : +b.dataset.r }); panel(); }));
       q('.p-look').forEach(b => go(b, async () => { game.look(+b.dataset.i); saveStuff(true); q('.p-look').forEach(o => { o.classList.toggle('border-white', o === b); o.classList.toggle('border-white/20', o !== b); }); }));
       q('.p-report').forEach(b => go(b, async () => { await api('/report', 'POST', { who: b.dataset.w, text: b.dataset.m }); b.textContent = 'Sent'; b.disabled = true; }));
-      go($('p-leave'), () => { game.closeModal(); stop(); live = null; game.leftShared(); toValleys(); });
+      go($('p-leave'), leave); go($('p-out'), signOut);
       const sure = (b, fn) => go(b, async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really? This can\'t be undone'; return; } await fn(); game.closeModal(); stop(); live = null; game.leftShared(); toValleys(); });
       if ($('p-del')) sure($('p-del'), () => api('/valleys/' + id, 'DELETE')); if ($('p-quit')) sure($('p-quit'), () => api(`/valleys/${id}/leave`, 'POST'));
     }
@@ -224,7 +245,14 @@ export function createOnline(game) {
   input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') chat(false); });
   input.addEventListener('blur', () => setTimeout(() => { if (!input.value) chat(false); }, 150));
 
+  // The ☰ menu
+  const leave = () => { if (live) live.leave(); else if (server) { game.save(); if (token) toValleys(); else welcome(); } };
+  $('m-btn-home').addEventListener('click', () => { game.closeMenu(); leave(); });
+  $('m-btn-out').addEventListener('click', () => { game.closeMenu(); signOut(); });
+  const menu = () => { $('m-btn-home').classList.toggle('hidden', !server); $('m-btn-out').classList.toggle('hidden', !(server && token)); $('m-out-label').textContent = `Sign out${user ? ` (${user})` : ''}`; };
+
   return {
+    menu,
     get server() { return server; },
     openChat: () => live && chat(true),
     // Shows the front door if this copy of the game has a server behind it; otherwise just plays alone

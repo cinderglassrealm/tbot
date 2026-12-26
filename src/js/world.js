@@ -30,6 +30,8 @@ const table = (ids) => { const t = new Uint8Array(256); ids.forEach(i => { t[i] 
 // Drawn as whole cubes that hide what is behind them
 export const IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
 export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
+// Land as nature made it. It is drawn as smooth ground; things people build stay square.
+export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
 LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15;
 
@@ -233,7 +235,7 @@ export class World {
 
   generate(cx, cz, key) {
     const seed = this.seed, data = new Uint8Array(CHUNK_CELLS), x0 = cx * 16, z0 = cz * 16;
-    const c = { cx, cz, data, tops: new Uint8Array(256), trees: [], flora: [], light: null };
+    const c = { cx, cz, data, tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null };
     const rng = makeRng(Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663) ^ Math.imul(seed, 83492791));
     const cols = new Array(256);
 
@@ -310,6 +312,8 @@ export class World {
       }
     }
 
+    // How high the untouched ground is, so the smooth hills don't move when somebody digs
+    for (let i = 0; i < 256; i++) { let y = HEIGHT - 1; while (y > 0 && !NATURAL[data[i + y * 256]]) y--; c.land[i] = y + 1; }
     const e = this.edits.get(key);
     if (e) for (const [i, id] of e.cells) data[i] = id;
     for (let i = 0; i < CHUNK_CELLS; i++) if (IS_TRACKED[data[i]]) this.tracked.get(data[i]).add(`${x0 + (i & 15)},${Y_MIN + (i >> 8)},${z0 + ((i >> 4) & 15)}`);

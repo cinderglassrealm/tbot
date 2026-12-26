@@ -6,14 +6,16 @@ import { buildChunkMesh } from './mesher.js';
 const HIGH = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
 
 const VS = `precision highp float;
-  attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
+  attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; attribute vec4 aD; attribute vec4 aE;
   uniform mat4 uVP; uniform vec3 uBase; uniform float uTime;
-  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint;
   void main() {
-    vec3 pos = uBase + aA.xyz;
+    vec3 pos = uBase + aA.xyz + aD.xyz;
     float s = aA.w, corner = aB.y, flags = floor(corner / 4.0);
     corner -= flags * 4.0;
     vNormal = s < 0.5 ? vec3(0., 1., 0.) : s < 1.5 ? vec3(0., -1., 0.) : s < 2.5 ? vec3(1., 0., 0.) : s < 3.5 ? vec3(-1., 0., 0.) : s < 4.5 ? vec3(0., 0., 1.) : vec3(0., 0., -1.);
+    if (dot(aE.xyz, aE.xyz) > 0.2) vNormal = aE.xyz;
+    vPaint = vec2(aD.w, aE.w);
     vWater = step(0.5, flags);
     float right = mod(corner, 2.0), bottom = step(1.5, corner);
     if (flags > 2.5 && (s < 0.5 || (s > 1.5 && bottom < 0.5))) pos.y += -0.2 + sin(uTime * 1.9 + pos.x * 1.3 + pos.z * 1.1) * 0.03;
@@ -26,7 +28,27 @@ const VS = `precision highp float;
 const FS = HIGH + `
   uniform sampler2D uAtlas; uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunWarmth; uniform vec3 uShadowTint; uniform vec3 uEyePos; uniform vec3 uHand;
   uniform float uDaylight; uniform float uTime; uniform vec2 uFog;
-  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater;
+  varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint;
+  uniform vec3 uGrass; uniform vec3 uGrassDeep; uniform vec3 uSand;
+  float dot2(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 47.0); }
+  float cloud(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(dot2(i), dot2(i + vec2(1., 0.)), f.x), mix(dot2(i + vec2(0., 1.)), dot2(i + 1.0), f.x), f.y); }
+  // Ground painted by hand rather than tiled: broad washes of colour with small brush dabs on top
+  vec3 painted(vec3 N) {
+    vec2 g = vPos.xz + 700.0; float wash = cloud(g * 0.13), dab = cloud(g * vec2(1.9, 2.3) + wash * 3.0), fade = clamp(1.0 - vDist / 46.0, 0.0, 1.0);
+    vec2 wall = vec2(vPos.x + vPos.z + 700.0, vPos.y * 2.2 + 90.0); float up = smoothstep(0.55, 0.8, abs(N.y));
+    float strata = mix(cloud(wall * vec2(0.55, 0.9)), cloud(g * 0.6 + 40.0), up), chip = mix(cloud(wall * vec2(1.7, 1.5)), cloud(g * 1.6), up);
+    vec3 grass = mix(uGrassDeep, uGrass * 1.05, smoothstep(0.15, 0.8, wash * 0.65 + dab * 0.35)); grass += (smoothstep(0.62, 0.70, dab) * 0.045 - smoothstep(0.30, 0.22, dab) * 0.035) * fade;
+    vec3 sand = uSand * (0.97 + 0.09 * wash + 0.05 * sin(g.x * 1.1 + g.y * 2.6 + wash * 9.0) * fade);
+    vec3 snow = vec3(0.93, 0.955, 0.985) + 0.04 * wash;
+    vec3 dirt = vec3(0.60, 0.435, 0.30) * (0.86 + 0.22 * strata + smoothstep(0.66, 0.72, chip) * 0.16 * fade);
+    vec3 rock = mix(vec3(0.50, 0.52, 0.56), vec3(0.67, 0.68, 0.69), strata) * (0.95 + smoothstep(0.55, 0.62, chip) * 0.10 * fade - smoothstep(0.34, 0.28, chip) * 0.09 * fade);
+    float g1 = vColor.r, s1 = vColor.g, n1 = vColor.b, d1 = vPaint.y, r1 = max(0.0, 1.0 - g1 - s1 - n1 - d1);
+    // A little wobble, so one kind of ground doesn't meet the next in a straight line
+    float edge = (dab - 0.5) * 1.1; g1 = smoothstep(0.18, 0.82, g1 + edge * g1 * (1.0 - g1) * 3.0); s1 = smoothstep(0.18, 0.82, s1 - edge * s1 * (1.0 - s1) * 2.0); n1 = smoothstep(0.18, 0.82, n1); d1 = smoothstep(0.12, 0.88, d1); r1 = smoothstep(0.12, 0.88, r1);
+    // Grass gives way to earth where it gets steep
+    float steep = smoothstep(0.80, 0.66, N.y + (dab - 0.5) * 0.12) * g1 * 0.75; g1 -= steep; d1 += steep;
+    return (grass * g1 + sand * s1 + snow * n1 + dirt * d1 + rock * r1) / max(0.05, g1 + s1 + n1 + d1 + r1);
+  }
   void main() {
     vec4 tex = texture2D(uAtlas, vUv); if (tex.a < 0.14) discard;
     vec3 N = normalize(vNormal), L = normalize(uSunDir), base = tex.rgb * vColor.rgb;
@@ -36,6 +58,8 @@ const FS = HIGH + `
       vec3 V = normalize(uEyePos - vPos);
       base = mix(base, vec3(0.88, 0.98, 1.0), smoothstep(0.75, 0.95, w1 * w2) * 0.40) + pow(max(0.0, dot(N, normalize(L + V))), 30.0) * 0.5 * vLight.x;
       alpha = 0.78;
+    } else if (vPaint.x > 0.5) {
+      base = painted(N);
     } else {
       base *= 0.97 + 0.05 * sin(vPos.x * 1.7 + sin(vPos.z * 1.3) * 1.4) * cos(vPos.z * 1.1 + vPos.y);
     }
@@ -53,8 +77,8 @@ const FS = HIGH + `
 
 export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
   const prog = createProgram(VS, FS), u = {}, a = {};
-  for (const n of ['uVP', 'uBase', 'uTime', 'uAtlas', 'uFogColor', 'uSunDir', 'uSunWarmth', 'uShadowTint', 'uEyePos', 'uDaylight', 'uFog', 'uHand']) u[n] = gl.getUniformLocation(prog, n);
-  for (const n of ['aA', 'aB', 'aC']) a[n] = gl.getAttribLocation(prog, n);
+  for (const n of ['uVP', 'uBase', 'uTime', 'uAtlas', 'uFogColor', 'uSunDir', 'uSunWarmth', 'uShadowTint', 'uEyePos', 'uDaylight', 'uFog', 'uHand', 'uGrass', 'uGrassDeep', 'uSand']) u[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['aA', 'aB', 'aC', 'aD', 'aE']) a[n] = gl.getAttribLocation(prog, n);
 
   const idx = new Uint16Array(16383 * 6);
   for (let q = 0; q < 16383; q++) { const v = q * 4, i = q * 6; idx[i] = v; idx[i + 1] = v + 1; idx[i + 2] = v + 2; idx[i + 3] = v; idx[i + 4] = v + 2; idx[i + 5] = v + 3; }
@@ -130,13 +154,15 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
     gl.useProgram(prog);
     gl.uniformMatrix4fv(u.uVP, false, f.vp); gl.uniform1f(u.uTime, f.time); gl.uniform1i(u.uAtlas, 0); gl.uniform3fv(u.uFogColor, f.fogColor); gl.uniform2fv(u.uFog, f.fog);
     gl.uniform3fv(u.uSunDir, f.sunDir); gl.uniform3fv(u.uSunWarmth, f.sunWarmth); gl.uniform3fv(u.uShadowTint, f.shadowTint); gl.uniform3fv(u.uEyePos, f.eye); gl.uniform3fv(u.uHand, f.hand); gl.uniform1f(u.uDaylight, f.daylight);
+    gl.uniform3fv(u.uGrass, f.grass); gl.uniform3fv(u.uGrassDeep, f.grassDeep); gl.uniform3fv(u.uSand, f.sand);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, quadBuf);
     for (const n in a) gl.enableVertexAttribArray(a[n]);
   }
   function part(m, buf, quads) {
     if (!quads) return;
     gl.uniform3f(u.uBase, m.cx * 16, -32, m.cz * 16); gl.bindBuffer(gl.ARRAY_BUFFER, m[buf]);
-    gl.vertexAttribPointer(a.aA, 4, gl.UNSIGNED_BYTE, false, 12, 0); gl.vertexAttribPointer(a.aB, 4, gl.UNSIGNED_BYTE, false, 12, 4); gl.vertexAttribPointer(a.aC, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+    gl.vertexAttribPointer(a.aA, 4, gl.UNSIGNED_BYTE, false, 20, 0); gl.vertexAttribPointer(a.aB, 4, gl.UNSIGNED_BYTE, false, 20, 4); gl.vertexAttribPointer(a.aC, 4, gl.UNSIGNED_BYTE, true, 20, 8);
+    gl.vertexAttribPointer(a.aD, 4, gl.BYTE, true, 20, 12); gl.vertexAttribPointer(a.aE, 4, gl.BYTE, true, 20, 16);
     gl.drawElements(gl.TRIANGLES, quads * 6, gl.UNSIGNED_SHORT, 0);
   }
   const end = () => { for (const n in a) gl.disableVertexAttribArray(a[n]); };

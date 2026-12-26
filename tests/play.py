@@ -61,6 +61,15 @@ async def main():
         check('save and load', a == c and await G('return w.getBlock(152,a,-60)===B.COBBLE&&w.getBlock(13,8,31)===B.AIR&&s.timeMinutes>=700&&s.timeMinutes<720', y), (a, c))
         await pg.click('#home-pill'); await pg.wait_for_timeout(500); q = await G('return [P.x,P.y,P.z]'); check('home button', abs(q[0] - 12.2) < 1 and 8.5 < q[1] < 11, q)
 
+        # hills are drawn smooth: feet follow the drawn ground, and taps hit it
+        q = await G('''const hills=[];for(let r=45;r<170&&hills.length<25;r+=3)for(let a=0;a<6.2;a+=.4){const x=Math.round(18+Math.cos(a)*r),z=Math.round(18+Math.sin(a)*r),y=w.topAt(x,z)+1;if(w.getBlock(x,y-1,z)===B.GRASS&&w.getBlock(x,y,z)===B.AIR&&Math.abs(w.topAt(x+1,z)+1-y)===1)hills.push([x,y,z])}
+          const [x,y,z]=hills[0];Object.assign(P,{x:x+.5,y:y+.001,z:z+.5,vy:0,yaw:Math.PI/2*3,camY:null,seen:null});return hills.length''')
+        await pg.wait_for_timeout(1500); await pg.keyboard.down('w'); worst = 0
+        for i in range(12): await pg.wait_for_timeout(120); worst = max(worst, await G('return P.onGround?Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z)):0'))
+        await pg.keyboard.up('w'); await pg.wait_for_timeout(500); check('feet stay on the hills', q > 3 and worst < 0.5 and await G('return Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z))<.05'), (q, worst))
+        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const s=g.projectToScreen(g.vp,h.x+.5,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+.5,c.clientWidth,c.clientHeight);off=Math.max(off,Math.hypot(s.x-sx,s.y-sy))}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 95, q)
+        await pg.click('#home-pill') if await G('return !document.getElementById("home-pill").classList.contains("hidden")') else await G('g.goHome()'); await pg.wait_for_timeout(400)
+
         # indoors, festival, night's sleep, reset
         await G('g.interactTarget({type:"block",x:10,y:9,z:16,nx:1,ny:0,nz:0,block:B.DOOR})'); check('go indoors', await G('return s.indoor'))
         await pg.click('#indoor-exit-btn'); await pg.wait_for_timeout(300); check('come back out', await G('return !s.indoor&&!g.collidesPlayer(P.x,P.y,P.z)'))

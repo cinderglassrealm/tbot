@@ -80,6 +80,9 @@ async def main():
             pc = await device(1100, 650, False); await pc.click('#s-in'); await pc.fill('#a-user', 'Ann'); await pc.fill('#a-pass', 'Ann-password'); await pc.press('#a-pass', 'Enter'); await pc.click('.v-go'); check('sign in on a computer', await until(pc, 'link&&link.online'))
             await ann.wait_for_selector('#o-ok'); check('the phone steps aside', 'another device' in await ann.inner_text('#screen-card')); await pc.wait_for_timeout(1200); await pic(pc, 'computer')
             await pc.keyboard.press('Enter'); await pc.keyboard.type('wasd n'); await pc.wait_for_timeout(200); check('typing doesn\'t move or sleep', await G(pc, 'return !link.asleep') and await pc.input_value('#chat-input') == 'wasd n'); await pc.keyboard.press('Escape')
+            # the admin screen, and signing out from the menu
+            await pc.click('#btn-more'); await pc.click('#m-btn-home'); await pc.click('#v-admin'); await pc.wait_for_selector('#ad-back'); await pic(pc, 'admin'); check('admin screen for the first account', '2\nplayers' in await pc.inner_text('#screen-card')); await pc.click('#ad-back')
+            await bob.reload(); await bob.wait_for_selector('.v-go'); check('no admin button for others', await bob.locator('#v-admin').count() == 0); await bob.click('.v-go'); await until(bob, 'link&&link.online'); await bob.click('#btn-more'); await bob.wait_for_timeout(200); await pic(bob, 'menu'); await bob.click('#m-btn-out'); await bob.wait_for_selector('#s-in'); await bob.reload(); await bob.wait_for_selector('#s-in'); check('sign out sticks', True)
             await b.close()
     finally: srv.kill()
     print('\nAll good' if not fails else f'\n{len(fails)} failed: {fails}'); sys.exit(bool(fails))
