@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#233346" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🥬</text></svg>" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Turnip Bottom</title>
   <meta name="claude:search" content="Turnip Bottom is a cozy 3D block-building and farming game played in the browser on a phone or computer. The player digs and builds anywhere in a large world of forests, rivers, dunes, mountains and caves, and also grows crops, keeps animals, fishes, cooks and befriends villagers. It looks bright and blocky with soft lighting, like Minecraft mixed with Stardew Valley." />
   <!-- STYLES -->
@@ -74,6 +77,10 @@
 
     <!-- Top-Right: Menu & Controls -->
     <div class="relative flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 pointer-events-auto shrink-0 max-w-[calc(100vw-180px)] sm:max-w-none">
+      <button id="btn-friends" class="hidden hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Friends, invite code and your shirt">
+        <span>👥</span><span class="hidden sm:inline">Friends</span>
+        <span id="friends-count" class="bg-sky-300 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">1</span>
+      </button>
       <button id="btn-pack" class="hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="View Pack & Eat Meals">
         <span>🎒</span><span class="hidden sm:inline">Pack</span>
         <span id="pack-badge" class="bg-emerald-400 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">2</span>
@@ -142,6 +149,27 @@
     <button id="btn-touch-jump" class="hud-glass w-14 h-14 rounded-full text-xs font-bold flex items-center justify-center active:bg-white/30 active:scale-95 transition shadow-xl cursor-pointer" style="touch-action:none">
       JUMP
     </button>
+  </div>
+
+  <!-- Playing with friends: chat, who's in bed, lost connection -->
+  <div id="chat-box" class="hidden fixed left-3 bottom-[216px] sm:bottom-[220px] z-20 flex flex-col gap-1 w-[min(78vw,300px)] pointer-events-none">
+    <div id="chat-lines" class="flex flex-col gap-1" aria-live="polite"></div>
+    <button id="btn-chat" class="hud-glass self-start px-3 py-2 rounded-xl text-xs font-bold cursor-pointer pointer-events-auto" title="Chat (Enter)">💬 Chat</button>
+    <form id="chat-form" class="hidden flex gap-1 pointer-events-auto">
+      <input id="chat-input" class="hud-glass flex-1 min-w-0 px-3 py-2 rounded-xl text-base outline-none" maxlength="140" placeholder="Say something" aria-label="Say something" autocomplete="off" enterkeyhint="send">
+      <button class="bg-amber-400 text-slate-950 font-bold rounded-xl px-3 text-xs cursor-pointer">Send</button>
+    </form>
+  </div>
+  <div id="bed-banner" class="hidden fixed top-1/3 left-1/2 -translate-x-1/2 z-30 hud-glass rounded-2xl px-4 py-3 flex flex-col items-center gap-2 text-center text-sm w-[min(86vw,320px)]">
+    <span id="bed-text">💤 Sleeping...</span>
+    <button id="bed-up" class="bg-white/15 hover:bg-white/25 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer">Get up</button>
+  </div>
+  <div id="net-banner" role="status" class="hidden fixed top-1/4 left-1/2 -translate-x-1/2 z-30 hud-glass rounded-2xl px-4 py-2 text-xs font-semibold text-amber-200 whitespace-nowrap">Lost the connection. Getting you back in...</div>
+  <button id="update-banner" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-30 rounded-2xl px-4 py-2.5 text-xs font-bold bg-amber-400 text-slate-950 whitespace-nowrap cursor-pointer">The game was updated. Tap to reload</button>
+
+  <!-- The front door: sign in, pick a valley -->
+  <div id="screen" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35">
+    <div id="screen-card" class="hud-glass rounded-3xl w-full max-w-sm max-h-[92vh] overflow-y-auto p-5"></div>
   </div>
 
   <!-- Modal Backdrop -->

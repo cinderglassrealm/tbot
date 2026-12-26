@@ -1,0 +1,9 @@
+{
+  "name": "Turnip Bottom", "short_name": "Turnip Bottom", "description": "Dig, build and farm with friends.",
+  "start_url": "/", "display": "fullscreen", "background_color": "#233346", "theme_color": "#233346",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

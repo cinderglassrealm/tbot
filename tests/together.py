@@ -1,0 +1,86 @@
+"""Two phones and a computer play in one valley, through the real screens. Run: node build.mjs --test && python3 tests/together.py [folder for pictures]"""
+import asyncio, os, subprocess, sys
+from playwright.async_api import async_playwright
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); PORT = 8793; URL = f'http://localhost:{PORT}'; PICS = sys.argv[1] if len(sys.argv) > 1 else None
+fails = []
+def check(name, ok, info=''):
+    print(('ok   ' if ok else 'FAIL ') + name, info if not ok else '', flush=True)
+    if not ok: fails.append(name)
+
+async def main():
+    srv = subprocess.Popen(['node', '--no-warnings', 'tests/fake-cloudflare.mjs', 'dist-test', str(PORT)], cwd=ROOT, stdout=subprocess.PIPE); srv.stdout.readline()
+    try:
+        async with async_playwright() as p:
+            b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+            async def device(w, h, phone):
+                c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=phone, is_mobile=phone); pg = await c.new_page(); pg.set_default_timeout(15000)
+                pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(URL); return pg
+            G = lambda pg, js, a=None: pg.evaluate('(a)=>{const g=__game,s=g.state,w=g.world,B=g.B,P=g.player,link=g.link;' + js + '}', a)
+            async def until(pg, js, a=None, ms=8000):
+                for _ in range(ms // 100):
+                    if await G(pg, 'return !!(' + js + ')', a): return True
+                    await pg.wait_for_timeout(100)
+                return False
+            async def pic(pg, name):
+                if PICS: await pg.screenshot(path=f'{PICS}/{name}.png')
+            async def sign_up(pg, name):
+                await pg.click('#s-up'); await pg.fill('#a-user', name); await pg.fill('#a-pass', name + '-password'); await pic(pg, 'signup'); await pg.click('#a-go'); await pg.wait_for_selector('#r-code'); await pic(pg, 'recovery'); await pg.click('#r-go'); await pg.wait_for_selector('#v-join')
+
+            ann = await device(390, 780, True); await ann.wait_for_selector('#s-up'); await ann.wait_for_timeout(1500); await pic(ann, 'door'); await sign_up(ann, 'Ann'); await pic(ann, 'valleys0')
+            await ann.click('#v-new'); await ann.fill('#q-in', 'Test Hollow'); await ann.click('#q-go'); check('start a valley', await until(ann, 'link&&link.online'))
+            await ann.click('#btn-friends'); await ann.wait_for_selector('#p-copy'); code = (await ann.inner_text('#modal-card .font-mono')).strip(); await ann.click('#p-x')
+
+            bob = await device(390, 780, True); await bob.wait_for_selector('#s-up'); await sign_up(bob, 'Bob'); await bob.click('#v-join'); await bob.fill('#q-in', code.lower()); await bob.click('#q-go')
+            check('join with a code', await until(bob, 'link&&link.online')); check('they see each other', await until(ann, 'link.people.size===1') and await until(bob, 'link.people.size===1'))
+            check('same land', await G(ann, 'return w.seed') == await G(bob, 'return w.seed'))
+
+            # a visitor can look but not dig; then the owner lets them build
+            await G(bob, 'Object.assign(P,{x:13.5,y:9.001,z:29.5,vy:0})'); await bob.wait_for_timeout(400)
+            await G(bob, 'g.digBlock(13,8,31,w.getBlock(13,8,31))'); check('visitors can\'t dig', await G(bob, 'return w.getBlock(13,8,31)!==B.AIR&&s.inv.dirt===0'))
+            await ann.click('#btn-friends'); await ann.click('.p-role[data-r="1"]'); await ann.wait_for_timeout(300); await pic(ann, 'friends'); await ann.click('#p-x'); check('now they can build', await until(bob, 'link.role===1'))
+            await G(bob, 'g.digBlock(13,8,31,w.getBlock(13,8,31))'); check('dig, and the owner sees it', await until(ann, 'w.getBlock(13,8,31)===B.AIR') and await until(bob, 's.inv.dirt===1'))
+            await G(bob, 'g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==="chest"));g.interactTarget({type:"block",x:13,y:8,z:32,nx:0,ny:1,nz:0,block:w.getBlock(13,8,32)})'); check('place a chest', await until(ann, 'w.getBlock(13,9,32)===B.CHEST'))
+
+            # sharing through the chest, with both looking at it
+            await G(ann, 'Object.assign(P,{x:11.8,y:9.001,z:30.5,vy:0,yaw:-2.6});g.selectSlot(0)'); await G(bob, 'g.selectSlot(0)'); await ann.wait_for_timeout(500)
+            for pg in (ann, bob): await G(pg, 'g.interactTarget({type:"block",x:13,y:9,z:32,nx:0,ny:1,nz:0,block:B.CHEST})')
+            await ann.click('[onclick="window._chest(\'put\',\'planks\',16)"]'); await bob.wait_for_selector('[onclick="window._chest(\'take\',\'planks\',16)"]'); await pic(bob, 'chest'); await bob.click('[onclick="window._chest(\'take\',\'planks\',16)"]')
+            check('hand over planks', await until(bob, 's.inv.planks===32') and await G(ann, 'return s.inv.planks') == 0); await ann.click('#modal-card [aria-label="Close"]'); await bob.click('#modal-card [aria-label="Close"]')
+
+            # both grab one ripe turnip at the same moment
+            await G(ann, 'Object.assign(P,{x:11.5,y:9.001,z:23.5})'); await G(bob, 'Object.assign(P,{x:11.5,y:9.001,z:21.5})'); await ann.wait_for_timeout(500)
+            t0 = await G(ann, 'return s.inv.pack.turnip') + await G(bob, 'return s.inv.pack.turnip')
+            await asyncio.gather(*[G(pg, 'g.interactTarget({type:"crop",x:9,y:9,z:22,nx:0,ny:1,nz:0,block:0})') for pg in (ann, bob)]); await ann.wait_for_timeout(600)
+            check('one turnip, one owner', await G(ann, 'return s.inv.pack.turnip') + await G(bob, 'return s.inv.pack.turnip') == t0 + 1 and not await G(ann, 'return g.crops.has("9,9,22")'))
+
+            # chat, walking and what it looks like
+            await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:3.0,pitch:-0.15,vy:0})'); await G(bob, 'Object.assign(P,{x:12.6,y:9.001,z:32.5,yaw:0.3,vy:0})')
+            await bob.click('#btn-friends'); await bob.click('.p-look[data-i="5"]'); await bob.click('#p-x'); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
+            check('chat arrives as plain text', await until(ann, 'document.getElementById("chat-lines").textContent.includes("Nice turnips <b>friend</b>!")')); await ann.wait_for_timeout(900); await pic(ann, 'together')
+            await bob.keyboard.down('w'); await bob.wait_for_timeout(900); await bob.keyboard.up('w'); q = await G(bob, 'return [P.x,P.y,P.z]'); check('friends move', await until(ann, 'Math.hypot([...link.people.values()][0].at[0]-a[0],[...link.people.values()][0].at[2]-a[2])<0.3', q))
+            a1, a2 = await asyncio.gather(*[G(pg, 'return s.npcs.map(n=>[n.x,n.z]).concat(s.animals.map(n=>[n.x,n.z]))') for pg in (ann, bob)]); far = max(abs(x[0]-y[0]) + abs(x[1]-y[1]) for x, y in zip(a1, a2)); check('villagers and animals in the same spots', far < 0.9, far)
+            check('same clock', abs(await G(ann, 'return s.timeMinutes') - await G(bob, 'return s.timeMinutes')) < 2)
+
+            # night: it takes both
+            await ann.click('#btn-sleep'); check('waiting for the other', await until(ann, 'document.getElementById("bed-text").textContent.includes("1 of 2")')); await ann.wait_for_timeout(300); await pic(ann, 'bed'); check('still today', await G(ann, 'return s.day') == 1)
+            await bob.click('#btn-sleep'); check('morning for both', await until(ann, 's.day===2') and await until(bob, 's.day===2') and await G(ann, 'return s.energy===100&&!link.asleep'))
+
+            # losing the connection: the server restarts, a phone drops off
+            await bob.evaluate('()=>fetch("/__sleep",{method:"POST"})'); await G(ann, 'g.act({t:"animal",kind:"sheep"})'); check('server naps are not noticed', await until(bob, 's.animals.length===3'))
+            await bob.context.set_offline(True); await bob.evaluate('()=>{}'); await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5});'); await ann.wait_for_timeout(300); await G(ann, 'g.digBlock(14,8,31,w.getBlock(14,8,31))'); await bob.context.set_offline(False)
+            await until(ann, 's.inv.dirt>0'); gold = await G(bob, 's.gold=4321;return s.gold'); await G(bob, 'g.saveNow()'); await bob.wait_for_timeout(300)
+            await bob.reload(); await bob.click('.v-go'); check('come back to the same things', await until(bob, 'link&&link.online&&s.gold===4321&&w.getBlock(14,8,31)===B.AIR&&s.inv.planks===32&&s.look===5'))
+
+            # alone on this device is still its own separate game
+            await bob.click('#btn-friends'); await bob.click('#p-leave'); await bob.wait_for_selector('#v-solo'); await pic(bob, 'valleys'); check('gone for the others', await until(ann, 'link.people.size===0'))
+            await bob.click('#v-solo'); await bob.wait_for_timeout(600); check('play alone separately', await G(bob, 'return !link&&s.gold===200&&w.getBlock(13,9,32)===B.AIR&&s.day===1')); await G(bob, 's.gold=55;g.saveNow()'); await bob.reload(); await bob.wait_for_selector('#v-solo'); await bob.click('#v-solo'); check('and it saves here', await until(bob, '!link&&s.gold===55'))
+            check('no sideways scroll', await ann.evaluate('()=>document.documentElement.scrollWidth') == 390)
+
+            # a computer, same valley, same account elsewhere
+            pc = await device(1100, 650, False); await pc.click('#s-in'); await pc.fill('#a-user', 'Ann'); await pc.fill('#a-pass', 'Ann-password'); await pc.press('#a-pass', 'Enter'); await pc.click('.v-go'); check('sign in on a computer', await until(pc, 'link&&link.online'))
+            await ann.wait_for_selector('#o-ok'); check('the phone steps aside', 'another device' in await ann.inner_text('#screen-card')); await pc.wait_for_timeout(1200); await pic(pc, 'computer')
+            await pc.keyboard.press('Enter'); await pc.keyboard.type('wasd n'); await pc.wait_for_timeout(200); check('typing doesn\'t move or sleep', await G(pc, 'return !link.asleep') and await pc.input_value('#chat-input') == 'wasd n'); await pc.keyboard.press('Escape')
+            await b.close()
+    finally: srv.kill()
+    print('\nAll good' if not fails else f'\n{len(fails)} failed: {fails}'); sys.exit(bool(fails))
+asyncio.run(main())

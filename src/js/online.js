@@ -1,0 +1,239 @@
+// Playing together: signing in, choosing a valley, the live connection, other players, chat and the friends panel.
+// `game` is the small set of things main.js lets this file do.
+const LOOKS = [['Blue', '#478fd6'], ['Red', '#d65a4f'], ['Green', '#58ad5c'], ['Purple', '#9168cf'], ['Orange', '#e8953f'], ['Pink', '#e07fae'], ['Teal', '#3fa9a5'], ['Yellow', '#e2c044']];
+export const lookColor = (i) => { const h = (LOOKS[i] || LOOKS[0])[1]; return [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255); };
+export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const WHY = {
+  guest: 'You\'re visiting. Ask the owner to let you build here.', far: 'That\'s too far away.', gone: 'Somebody beat you to it!', fixture: 'Keep the village standing!',
+  bottom: 'That\'s the very bottom of Turnip Bottom!', chestfull: 'Empty the chest before you pick it up.', full: 'There\'s no room for more.', offline: 'Lost the connection. Trying again...',
+  taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
+};
+export const whyText = (why) => WHY[why] || 'That didn\'t work.';
+
+const $ = (id) => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {} } };
+const BIG = 'w-full py-3 rounded-2xl font-bold text-sm cursor-pointer ', GO = BIG + 'bg-amber-400 hover:bg-amber-300 text-slate-950', SOFT = BIG + 'bg-white/12 hover:bg-white/22 text-white', LINK = 'text-xs text-white/70 underline cursor-pointer px-2 py-2';
+const FIELD = 'w-full px-3 py-3 rounded-xl bg-white/10 border border-white/20 text-white text-base outline-none focus:border-amber-300';
+
+export function createOnline(game) {
+  let token = store.get('tb_token'), user = store.get('tb_user'), live = null, server = false;
+  const screen = $('screen'), card = $('screen-card');
+
+  async function api(path, method = 'GET', data) {
+    let r; try { r = await fetch('/api' + path, { method, headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(data ? { 'content-type': 'application/json' } : {}) }, body: data ? JSON.stringify(data) : undefined }); } catch (_) { throw new Error('Can\'t reach the server. Check your connection.'); }
+    const o = await r.json().catch(() => ({}));
+    if (r.status === 401 && token && path !== '/login') { signedOut(); throw new Error('Please sign in again.'); }
+    if (!r.ok) throw new Error(o.error || 'Something went wrong. Try again.');
+    return o;
+  }
+  function signedIn(o) { token = o.token; user = o.user; store.set('tb_token', token); store.set('tb_user', user); }
+  function signedOut() { token = null; store.set('tb_token', null); }
+
+  // ---------------------------------------------------------------- screens before the game starts
+  const show = (html) => { card.innerHTML = html; screen.classList.remove('hidden'); game.pause(true); };
+  const hide = () => { screen.classList.add('hidden'); game.pause(false); };
+  const error = (e) => { const b = $('screen-error'); if (b) { b.textContent = e.message || e; b.classList.remove('hidden'); } };
+  const errorBox = '<div id="screen-error" role="alert" class="hidden mt-3 text-xs text-rose-200 bg-rose-500/20 border border-rose-400/40 rounded-xl px-3 py-2"></div>';
+  const title = (t, sub) => `<div class="text-center mb-4"><div class="text-4xl mb-1">🥬</div><h1 class="text-2xl font-bold text-white">${t}</h1>${sub ? `<p class="text-xs text-white/75 mt-1">${sub}</p>` : ''}</div>`;
+  const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
+  // Runs a button's job once at a time and shows any problem under it
+  const job = (id, fn) => on(id, async (e) => { const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.classList.add('opacity-60'); try { await fn(); } catch (err) { error(err); } b.disabled = false; b.classList.remove('opacity-60'); });
+  const enterRuns = (ids, button) => ids.forEach(i => $(i).addEventListener('keydown', e => { if (e.key === 'Enter') $(button).click(); }));
+
+  function welcome() {
+    show(`${title('Turnip Bottom', 'Dig, build, farm, and mind the turnips.')}
+      <div class="space-y-2"><button id="s-up" class="${GO}">Play with friends</button><button id="s-solo" class="${SOFT}">Play alone on this device</button></div>
+      <div class="text-center mt-2"><button id="s-in" class="${LINK}">I already have an account</button></div>`);
+    on('s-up', () => account(true)); on('s-in', () => account(false)); on('s-solo', solo);
+  }
+  function solo() { hide(); game.startSolo(); }
+
+  function account(fresh) {
+    show(`${title(fresh ? 'Make an account' : 'Welcome back', fresh ? 'Just a name and a password. No email needed.' : '')}
+      <div class="space-y-2">
+        <input id="a-user" class="${FIELD}" placeholder="Player name" aria-label="Player name" maxlength="16" autocapitalize="off" autocomplete="username" spellcheck="false">
+        <input id="a-pass" class="${FIELD}" type="password" placeholder="${fresh ? 'Password (8 letters or more)' : 'Password'}" aria-label="Password" autocomplete="${fresh ? 'new-password' : 'current-password'}">
+        <button id="a-go" class="${GO}">${fresh ? 'Create account' : 'Sign in'}</button>
+      </div>${errorBox}
+      <div class="flex justify-between mt-2"><button id="a-back" class="${LINK}">Back</button><button id="a-swap" class="${LINK}">${fresh ? 'I have an account' : 'Make an account'}</button>${fresh ? '' : `<button id="a-lost" class="${LINK}">Forgot password</button>`}</div>`);
+    job('a-go', async () => { const o = await api(fresh ? '/register' : '/login', 'POST', { user: $('a-user').value, pass: $('a-pass').value }); signedIn(o); if (o.recovery) recovery(o.recovery, valleys); else await valleys(); });
+    enterRuns(['a-user', 'a-pass'], 'a-go'); on('a-back', welcome); on('a-swap', () => account(!fresh)); on('a-lost', forgot);
+  }
+  function forgot() {
+    show(`${title('Forgot your password?', 'Use the recovery code you saved when you made your account.')}
+      <div class="space-y-2"><input id="f-user" class="${FIELD}" placeholder="Player name" aria-label="Player name" autocapitalize="off" autocomplete="username"><input id="f-code" class="${FIELD}" placeholder="Recovery code" aria-label="Recovery code" autocapitalize="characters" autocomplete="off"><input id="f-pass" class="${FIELD}" type="password" placeholder="New password" aria-label="New password" autocomplete="new-password"><button id="f-go" class="${GO}">Set new password</button></div>${errorBox}
+      <div class="mt-2"><button id="f-back" class="${LINK}">Back</button></div>`);
+    job('f-go', async () => { const o = await api('/reset', 'POST', { user: $('f-user').value, code: $('f-code').value, pass: $('f-pass').value }); signedIn(o); recovery(o.recovery, valleys); }); on('f-back', () => account(false));
+  }
+  function recovery(code, next) {
+    show(`${title('Save this code', 'It\'s the only way back in if you forget your password. Take a screenshot or write it down.')}
+      <div id="r-code" class="text-center font-mono text-lg font-bold text-amber-200 bg-black/30 rounded-2xl py-4 mb-3 select-text">${esc(code)}</div>
+      <div class="space-y-2"><button id="r-copy" class="${SOFT}">Copy it</button><button id="r-go" class="${GO}">I saved it</button></div>`);
+    on('r-copy', async () => { try { await navigator.clipboard.writeText(code); $('r-copy').textContent = 'Copied!'; } catch (_) { $('r-copy').textContent = 'Press and hold the code to copy it'; } }); on('r-go', next);
+  }
+
+  async function valleys() {
+    const { valleys: list, canMake } = await api('/valleys');
+    show(`${title(`Hi, ${esc(user)}!`, list.length ? 'Where to today?' : 'Start a valley of your own, or join a friend\'s.')}
+      <div class="space-y-2 mb-3">${list.map(v => `<button data-id="${v.id}" class="v-go w-full flex items-center justify-between gap-2 text-left bg-white/10 hover:bg-white/20 border border-white/15 rounded-2xl px-4 py-3 cursor-pointer"><span><b class="text-white text-sm">${esc(v.name)}</b><br><span class="text-[11px] text-white/65">${v.role === 2 ? 'Your valley' : `${esc(v.owner)}'s valley`}${v.people > 1 ? ` · ${v.people} people` : ''}</span></span><span class="text-amber-300 font-bold text-sm">Play</span></button>`).join('')}</div>
+      <div class="space-y-2">${canMake ? `<button id="v-new" class="${list.length ? SOFT : GO}">Start a new valley</button>` : ''}<button id="v-join" class="${SOFT}">Join with a code</button></div>${errorBox}
+      <div class="flex justify-between mt-2"><button id="v-solo" class="${LINK}">Play alone</button><button id="v-acct" class="${LINK}">Account</button></div>`);
+    card.querySelectorAll('.v-go').forEach(b => b.addEventListener('click', () => enter(+b.dataset.id, list.find(v => v.id === +b.dataset.id).name)));
+    on('v-new', () => ask('Name your valley', `${user}'s Valley`, 24, 'Start it', async (name) => { const v = await api('/valleys', 'POST', { name }); enter(v.id, v.name); }));
+    on('v-join', () => ask('Enter the code', '', 8, 'Join', async (code) => { const v = await api('/join', 'POST', { code }); enter(v.id, v.name); }, 'Your friend can find it by tapping Friends in their valley.'));
+    on('v-solo', solo); on('v-acct', manage);
+  }
+  const toValleys = () => valleys().catch(e => { if (!token) welcome(); else { show(`${title('Turnip Bottom')}${errorBox}<button id="e-again" class="${GO} mt-3">Try again</button><button id="e-solo" class="${SOFT} mt-2">Play alone on this device</button>`); error(e); on('e-again', toValleys); on('e-solo', solo); } });
+
+  function ask(head, value, max, button, fn, hint = '') {
+    show(`${title(head, hint)}<div class="space-y-2"><input id="q-in" class="${FIELD} text-center" value="${esc(value)}" maxlength="${max}" aria-label="${head}" autocomplete="off"${max === 8 ? ' autocapitalize="characters"' : ''}><button id="q-go" class="${GO}">${button}</button></div>${errorBox}<div class="mt-2"><button id="q-back" class="${LINK}">Back</button></div>`);
+    job('q-go', () => fn($('q-in').value)); enterRuns(['q-in'], 'q-go'); on('q-back', toValleys); $('q-in').focus(); $('q-in').select();
+  }
+  function manage() {
+    show(`${title(esc(user), 'Your account')}<div class="space-y-2"><button id="m-code" class="${SOFT}">Get a new recovery code</button><button id="m-out" class="${SOFT}">Sign out</button></div>${errorBox}
+      <div class="flex justify-between mt-2"><button id="m-back" class="${LINK}">Back</button><button id="m-del" class="${LINK} text-rose-300">Delete account</button></div>`);
+    job('m-code', async () => recovery((await api('/recovery', 'POST')).recovery, toValleys)); job('m-out', async () => { await api('/logout', 'POST').catch(() => {}); signedOut(); welcome(); }); on('m-back', toValleys); on('m-del', () => {
+      show(`${title('Delete your account?', 'This deletes your account and every valley you own, for everyone in them. It can\'t be undone.')}<input id="d-pass" class="${FIELD} mb-2" type="password" placeholder="Your password" aria-label="Your password" autocomplete="current-password"><button id="d-go" class="${BIG} bg-rose-500 text-white">Delete everything</button>${errorBox}<div class="mt-2"><button id="d-back" class="${LINK}">Keep my account</button></div>`);
+      job('d-go', async () => { await api('/account/delete', 'POST', { pass: $('d-pass').value }); signedOut(); welcome(); }); on('d-back', manage);
+    });
+  }
+
+  // ---------------------------------------------------------------- the live connection
+  function enter(id, name) {
+    show(`${title(esc(name), 'Walking over there...')}`);
+    if (live) live.stop();
+    live = connect(id, name);
+  }
+
+  function connect(id, name) {
+    const me = { id, name, uid: 0, role: 0, ready: false, asleep: false, people: new Map(), beds: { n: 0, of: 1 }, act, bed, tick, saveStuff, stop, say, panel, get online() { return !!ws && ws.readyState === 1 && me.ready; } };
+    let ws = null, stopped = false, tries = 0, serial = 0, waiting = new Map(), hello = null, land = [], lastSent = '', sentAt = 0, lastStuff = '', stuffAt = 0, joinedOnce = false, heard = 0;
+    const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+    function open() {
+      if (stopped) return; heard = Date.now();
+      ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/api/valleys/${id}/ws`, ['tb', token]);
+      const mine = ws;
+      ws.onmessage = (e) => { if (mine !== ws) return; heard = Date.now(); let m; try { m = JSON.parse(e.data); } catch (_) { return; } hear(m); };
+      ws.onclose = (e) => { if (mine === ws) lost(e.code); };
+    }
+    function lost(code) {
+      if (stopped) return; me.ready = false;
+      for (const w of waiting.values()) { if (w.undo) w.undo(); } waiting.clear();
+      if (code === 4001) return over('You opened this valley on another device.'); if (code === 4003) return over('You\'re not in this valley any more.');
+      if (!joinedOnce && tries >= 2) return over('Couldn\'t get into that valley. It may be full, or the server may be busy.');
+      $('net-banner').classList.toggle('hidden', !joinedOnce); setTimeout(open, Math.min(8000, 700 * 2 ** tries++));
+    }
+    function over(why) { stopped = true; clearInterval(beat); live = null; game.leftShared(); $('net-banner').classList.add('hidden'); show(`${title('Turnip Bottom', esc(why))}<button id="o-ok" class="${GO}">OK</button>`); on('o-ok', toValleys); }
+
+    function hear(m) {
+      if (m.t === 'hi') { hello = m; land = []; }
+      else if (m.t === 'land') { land.push(...m.l); if (m.end) arrive(); }
+      else if (!me.ready) return;
+      else if (m.t === 'p') { const q = me.people.get(m.u); if (q) q.to = m.p; }
+      else if (m.t === 'd') game.changed(m.d);
+      else if (m.t === 'r') { const w = waiting.get(m.n); waiting.delete(m.n); if (m.d) game.changed(m.d); if (m.fix) game.changed(m.fix); if (!w) return; if (m.r.ok) { game.keep(m.r.got); if (w.done) w.done(m.r); } else { if (w.undo) w.undo(); if (!w.quiet || m.r.why !== 'gone') game.toast(whyText(m.r.why), 'warn'); } game.refresh(); }
+      else if (m.t === 'in') { const old = me.people.get(m.p.u); if (m.p.u === me.uid) return; if (!old) game.toast(`👋 ${m.p.n} is here!`, 'good'); if (!old && me.role === 2 && m.p.r === 0) game.toast(`Tap Friends to let ${m.p.n} build.`, 'info'); person(m.p); count(); }
+      else if (m.t === 'off') { const q = me.people.get(m.u); if (q) { game.toast(`${q.name} headed home.`, 'info'); me.people.delete(m.u); count(); } }
+      else if (m.t === 'say') { heardSay(m.l, true); }
+      else if (m.t === 'bed') { me.beds = m; drawBed(); }
+      else if (m.t === 'day') { me.asleep = false; for (const q of me.people.values()) q.asleep = false; drawBed(); game.changed(m.d); game.morning(m.report); }
+      else if (m.t === 'role') { me.role = m.role; game.toast(m.role ? '🔨 You can build here now!' : 'You\'re a visitor here now.', m.role ? 'gold' : 'info'); }
+    }
+    function person(p) { const q = me.people.get(p.u) || {}; Object.assign(q, { uid: p.u, name: p.n, look: p.l, asleep: p.z, role: p.r }); if (p.p) { q.to = p.p; if (!q.at) q.at = p.p.slice(); } me.people.set(p.u, q); }
+
+    function arrive() {
+      const again = joinedOnce; joinedOnce = true; tries = 0; me.uid = hello.you; me.role = hello.role; me.people.clear(); hello.people.forEach(person); me.asleep = false;
+      game.enterShared(me, { seed: hello.seed, gen: hello.gen, valley: hello.valley, slimes: hello.slimes, edits: land, stuff: again ? null : hello.stuff, again, offset: hello.now - Date.now() });
+      land = []; me.ready = true; lastSent = ''; lastStuff = ''; drawBed(); newer(hello.build);
+      $('net-banner').classList.add('hidden'); $('chat-lines').innerHTML = ''; hello.chat.slice(-4).forEach(l => heardSay(l, false)); hide(); $('btn-friends').classList.remove('hidden'); $('chat-box').classList.remove('hidden'); count();
+      if (!again) game.toast(me.role === 0 ? `Welcome to ${name}! You're visiting, so look around. The owner can let you build.` : `Welcome to ${name}!`, 'good');
+    }
+
+    // Try it here right away so it feels instant; the server has the final say
+    function act(a, w = {}) {
+      if (!me.online) { game.toast(whyText('offline'), 'warn'); return { ok: false, why: 'offline' }; }
+      const r = game.guess(a, me.role > 0); if (!r.ok) { if (!w.quiet || r.why !== 'gone') game.toast(whyText(r.why), 'warn'); return r; }
+      const n = ++serial; waiting.set(n, w); if (w.now) w.now(r); send({ t: 'a', n, a }); return r;
+    }
+    function bed(yes) { if (!me.online) return; if (yes && me.role === 0) { game.toast('Only people who can build here can end the day.', 'info'); return; } me.asleep = yes; send({ t: 'bed', on: yes }); drawBed(); }
+    function drawBed() {
+      $('bed-banner').classList.toggle('hidden', !me.asleep);
+      $('bed-text').textContent = me.beds.of > 1 ? `💤 ${me.beds.n} of ${me.beds.of} in bed. Morning comes when everyone is.` : '💤 Sleeping...';
+    }
+    function saveStuff(now) { const t = Date.now(); if (!me.ready || (!now && t - stuffAt < 4000)) return; const d = game.stuff(), s = JSON.stringify(d), key = JSON.stringify({ ...d, player: 0 }); if (key === lastStuff && !now && t - stuffAt < 20000) return; lastStuff = key; stuffAt = t; if (ws && ws.readyState === 1) ws.send(`{"t":"stuff","d":${s}}`); }
+    function tick(p, dt) {
+      for (const q of me.people.values()) if (q.at && q.to) {
+        const far = Math.hypot(q.to[0] - q.at[0], q.to[1] - q.at[1], q.to[2] - q.at[2]), k = far > 12 ? 1 : Math.min(1, dt * 9); q.step = Math.min(far * k, 8 * dt);
+        for (let i = 0; i < 3; i++) q.at[i] += (q.to[i] - q.at[i]) * k; let turn = (q.to[3] - q.at[3]) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2; q.at[3] += turn * Math.min(1, dt * 12); q.at[4] = q.to[4]; q.walk = (q.walk || 0) + (q.step > dt * 0.4 ? dt * 11 : 0); q.moving = q.step > dt * 0.4;
+      }
+      const t = Date.now(); if (!me.online) return;
+      const now = p.map(v => Math.round(v * 100) / 100), key = now.join(); if (key !== lastSent && t - sentAt > 150) { lastSent = key; sentAt = t; send({ t: 'p', p: now }); }
+      saveStuff(false);
+    }
+    function say(text) { if (text.trim()) send({ t: 'say', m: text }); }
+    function stop() { saveStuff(true); stopped = true; clearInterval(beat); me.ready = false; if (ws) ws.close(); }
+    function count() { $('friends-count').textContent = me.people.size + 1; }
+
+    function heardSay(l, fresh) {
+      const box = $('chat-lines'), row = document.createElement('div'), who = document.createElement('b'); row.className = 'hud-glass rounded-xl px-2.5 py-1 text-xs self-start max-w-full'; who.className = 'text-amber-200'; who.textContent = l.n + ': '; row.append(who, document.createTextNode(l.m)); box.append(row);
+      while (box.children.length > 4) box.firstChild.remove(); if (fresh) { const q = me.people.get(l.u); if (q) { q.said = l.m; q.saidAt = Date.now(); } } setTimeout(() => row.remove(), fresh ? 12000 : 6000);
+      (me.log || (me.log = [])).push(l); if (me.log.length > 40) me.log.shift();
+    }
+
+    // The friends panel: who's here, the invite code, and who may build
+    async function panel() {
+      let v; try { v = await api('/valleys/' + id); } catch (e) { game.toast(e.message, 'warn'); return; }
+      const here = new Set([me.uid, ...me.people.keys()]), owner = v.role === 2, small = 'px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ';
+      game.modal(`<div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-white">👥 ${esc(v.name)}</h2><button id="p-x" class="text-white/60 hover:text-white text-lg px-1 cursor-pointer" aria-label="Close">✕</button></div>
+        ${owner ? `<div class="bg-amber-500/15 border border-amber-400/35 rounded-xl p-3 mb-3 text-xs"><div class="text-white/80 mb-1">Invite code. Friends type this after tapping "Join with a code".</div><div class="flex items-center gap-2 flex-wrap"><b class="font-mono text-xl text-amber-200 select-text">${esc(v.code)}</b><button id="p-copy" class="${small}bg-amber-400 text-slate-950">Copy invite</button><button id="p-new" class="${small}bg-white/12 text-white">New code</button></div></div>` : ''}
+        <div class="space-y-1.5 mb-3">${v.people.map(p => `<div class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs flex-wrap"><span><span class="inline-block w-2 h-2 rounded-full mr-1 ${here.has(p.id) ? 'bg-emerald-400' : 'bg-white/25'}"></span><b class="text-white">${esc(p.name)}</b> <span class="text-white/60">${p.role === 2 ? 'owner' : p.role ? 'can build' : 'visiting'}</span></span>${owner && p.role < 2 ? `<span class="flex gap-1"><button data-u="${p.id}" data-r="${p.role ? 0 : 1}" class="p-role ${small}${p.role ? 'bg-white/12 text-white' : 'bg-emerald-500 text-slate-950'}">${p.role ? 'Stop building' : 'Let them build'}</button><button data-u="${p.id}" data-r="" class="p-role ${small}bg-white/12 text-rose-300">Remove</button></span>` : ''}</div>`).join('')}</div>
+        <div class="text-xs font-semibold text-white/80 mb-1.5">Your shirt</div><div class="flex gap-1.5 mb-3 flex-wrap">${LOOKS.map(([n, c], i) => `<button data-i="${i}" aria-label="${n}" class="p-look w-8 h-8 rounded-full border-2 cursor-pointer ${game.look() === i ? 'border-white' : 'border-white/20'}" style="background:${c}"></button>`).join('')}</div>
+        ${me.log && me.log.some(l => l.u !== me.uid) ? `<details class="text-xs text-white/75 mb-3"><summary class="cursor-pointer py-1">Recent chat</summary><div class="space-y-1 mt-1">${me.log.slice(-12).map((l, i) => `<div class="flex justify-between gap-2"><span><b>${esc(l.n)}:</b> ${esc(l.m)}</span>${l.u !== me.uid ? `<button data-w="${esc(l.n)}" data-m="${esc(l.m)}" class="p-report text-rose-300 underline cursor-pointer shrink-0">Report</button>` : ''}</div>`).join('')}</div></details>` : ''}
+        <div class="flex justify-between pt-2 border-t border-white/10"><button id="p-leave" class="${LINK}">Back to my valleys</button>${owner ? `<button id="p-del" class="${LINK} text-rose-300">Delete valley</button>` : `<button id="p-quit" class="${LINK} text-rose-300">Leave for good</button>`}</div>`);
+      const go = (el, fn) => el && el.addEventListener('click', async () => { try { await fn(); } catch (e) { game.toast(e.message, 'warn'); } }), q = (s) => document.querySelectorAll('#modal-card ' + s);
+      go($('p-x'), () => game.closeModal()); go($('p-new'), async () => { await api(`/valleys/${id}/code`, 'POST'); panel(); });
+      go($('p-copy'), async () => { const text = `Come play Turnip Bottom with me! ${location.origin} Tap "Join with a code" and enter ${v.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); game.toast('Invite copied!', 'good'); } } catch (_) {} });
+      q('.p-role').forEach(b => go(b, async () => { if (b.dataset.r === '' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really?'; return; } await api(`/valleys/${id}/role`, 'POST', { user: +b.dataset.u, role: b.dataset.r === '' ? null : +b.dataset.r }); panel(); }));
+      q('.p-look').forEach(b => go(b, async () => { game.look(+b.dataset.i); saveStuff(true); q('.p-look').forEach(o => { o.classList.toggle('border-white', o === b); o.classList.toggle('border-white/20', o !== b); }); }));
+      q('.p-report').forEach(b => go(b, async () => { await api('/report', 'POST', { who: b.dataset.w, text: b.dataset.m }); b.textContent = 'Sent'; b.disabled = true; }));
+      go($('p-leave'), () => { game.closeModal(); stop(); live = null; game.leftShared(); toValleys(); });
+      const sure = (b, fn) => go(b, async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really? This can\'t be undone'; return; } await fn(); game.closeModal(); stop(); live = null; game.leftShared(); toValleys(); });
+      if ($('p-del')) sure($('p-del'), () => api('/valleys/' + id, 'DELETE')); if ($('p-quit')) sure($('p-quit'), () => api(`/valleys/${id}/leave`, 'POST'));
+    }
+
+    // Phones drop connections quietly when the screen sleeps, so keep checking somebody is there
+    const check = () => {
+      if (stopped || !ws || ws.readyState !== 1) return; const quiet = Date.now() - heard;
+      if (quiet > 40000) { const dead = ws; ws = null; try { dead.close(); } catch (_) {} lost(0); } else if (quiet > 12000) ws.send('ping');
+    };
+    const beat = setInterval(check, 10000); me.check = check;
+    open(); return me;
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && live) live.check(); });
+  const newer = (build) => { if (build && build !== __BUILD__) $('update-banner').classList.remove('hidden'); };
+  $('update-banner').addEventListener('click', () => { if (live) live.saveStuff(true); setTimeout(() => location.reload(), 150); });
+  $('btn-friends').addEventListener('click', () => live && live.panel());
+  $('bed-up').addEventListener('click', () => live && live.bed(false));
+  const input = $('chat-input'), form = $('chat-form');
+  const chat = (open) => { form.classList.toggle('hidden', !open); $('btn-chat').classList.toggle('hidden', open); if (open) input.focus(); else input.blur(); };
+  $('btn-chat').addEventListener('click', () => chat(true));
+  form.addEventListener('submit', (e) => { e.preventDefault(); if (live) live.say(input.value); input.value = ''; chat(false); });
+  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') chat(false); });
+  input.addEventListener('blur', () => setTimeout(() => { if (!input.value) chat(false); }, 150));
+
+  return {
+    get server() { return server; },
+    openChat: () => live && chat(true),
+    // Shows the front door if this copy of the game has a server behind it; otherwise just plays alone
+    async start() {
+      if (!/^http/.test(location.protocol)) return game.startSolo();
+      show(title('Turnip Bottom', 'Waking the turnips...'));
+      let ok = false; try { const r = await fetch('/api/health', { signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined }); const o = r.ok ? await r.json() : {}; ok = o.game === 'turnip-bottom'; if (ok) newer(o.build); } catch (_) {}
+      server = ok; if (!ok) { solo(); return; }
+      if (token) toValleys(); else welcome();
+    }
+  };
+}

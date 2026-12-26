@@ -52,3 +52,9 @@ html, body {
   50% { transform: scale(1.05); box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
 }
 .bite-pulse { animation: pulseRing 0.7s infinite; }
+input, .select-text { user-select: text; -webkit-user-select: text; }
+input::placeholder { color: rgba(255, 244, 224, 0.55); }
+#modal-card, #screen-card, #hotbar { touch-action: pan-x pan-y; }
+/* Only the land shows behind the front door */
+body.at-door > :not(#game-canvas):not(#screen) { display: none !important; }
+button:focus-visible, input:focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }

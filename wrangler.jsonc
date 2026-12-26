@@ -1,0 +1,17 @@
+// Turnip Bottom on Cloudflare Workers. The game is pre-built into dist/ by `node build.mjs`,
+// so Cloudflare only has to run `npx wrangler deploy`.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "tbot",
+  "workers_dev": true,
+  "routes": [{ "pattern": "tbot.thatglasshouse.com", "custom_domain": true }],
+  "main": "dist/_worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // accounts, valleys and who belongs to them
+  "d1_databases": [{ "binding": "DB", "database_name": "tbot" }],
+  // one live room per valley, which also stores that valley's land
+  "durable_objects": { "bindings": [{ "name": "VALLEYS", "class_name": "ValleyRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ValleyRoom"] }],
+  "observability": { "enabled": true }
+}

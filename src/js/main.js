@@ -1,6 +1,8 @@
 // Turnip Bottom: the game itself (screens, tools, villagers, controls, drawing).
-import { World, B, NON_SOLID, GEN_VERSION, WORLD_LIMIT, Y_MIN } from './world.js';
+import { B, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
+import { Valley, BUILDS, PACK_KEYS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
 import { createTerrain } from './terrain.js';
+import { createOnline, lookColor, whyText, esc } from './online.js';
 
 // =========================================================================
 // 1. CONSTANTS, BLOCKS, SEASONS, FESTIVALS, CROPS, RECIPES & BUILDINGS
@@ -37,7 +39,8 @@ const BLOCK_NAMES = {
   [B.BEEHIVE]: 'Wooden Beehive (Produces Honey Daily!)',
   [B.SCARECROW]: 'Cozy Scarecrow (2× Crop Yield nearby!)',
   [B.COOP]: 'Pasture Barn Coop (+1 Bonus Egg & Wool!)',
-  [B.FESTIVAL_BOOTH]: '🎉 Seasonal Festival Booth (Tap to Celebrate!)'
+  [B.FESTIVAL_BOOTH]: '🎉 Seasonal Festival Booth (Tap to Celebrate!)',
+  [B.CHEST]: 'Wooden Chest (Tap to Open)'
 };
 
 const NON_SOLID_BLOCKS = NON_SOLID;
@@ -171,31 +174,31 @@ function playSfx(type) {
 // 3. GAME STATE (Festivals, Farmhouse Interior, Beehives, Scarecrows, Coops!)
 // =========================================================================
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-const world = new World(newSeed());
-const crops = new Map();
-const kegs = new Map();     // key -> { itemName, ready }
-const beehives = new Map(); // key -> { ready }
+const valley = new Valley(newSeed());       // everything that belongs to the place: land, crops, animals, chests, the date
+const { world, crops, kegs, hives: beehives } = valley;
+let link = null;                            // the live connection when playing with friends, otherwise null
 const clouds = [];
 
 for (let i = 0; i < 11; i++) {
   clouds.push({ x: (i * 5.6 + 2) % 56 - 10, y: 19.6 + (i % 3) * 1.5, z: 3 + ((i * 8.9) % 30), scale: 1.0 + (i % 3) * 0.35, speed: 0.20 + (i % 4) * 0.05 });
 }
 
+// `state` is one player's own things. The date, animals and so on come straight from the valley.
+const FROM_VALLEY = { day: 'day', seasonIdx: 'seasonIdx', timeMinutes: 'minutes', festivalActive: 'festival', animals: 'animals', slimes: 'slimes' };
 function createDefaultState() {
-  return {
-    day: 1, seasonIdx: 0, timeMinutes: 8 * 60 + 20,
+  const st = {
     gold: 200, energy: 100, maxEnergy: 100,
     waterLevel: 14, maxWater: 14,
     selectedSlot: 0, selectedId: 'hoe', thirdPerson: true, modalOpen: false,
     indoor: false,
-    festivalActive: false,
     festivalEnteredToday: false,
     festivalTreatToday: false,
     lastPrizeSeason: -1,
+    look: 0, seenDay: 0,
     tools: { canLevel: 1, pickLevel: 1 },
     inv: {
       seeds: 6, planks: 16, cobble: 16, glass: 8,
-      dirt: 0, sand: 0, sprinklers: 1, beehives: 1, scarecrows: 1, kegs: 0, coops: 0, torches: 6,
+      dirt: 0, sand: 0, sprinklers: 1, beehives: 1, scarecrows: 1, kegs: 0, coops: 0, torches: 6, chests: 1,
       pack: {
         turnip: 1, sunmelon: 0, pumpkin: 0, frostroot: 0,
         egg: 1, wool: 0, honey: 0, trout: 0, koi: 0,
@@ -207,14 +210,6 @@ function createDefaultState() {
       harvested: 0, minedOres: 0, placedBlocks: 0, greenhouseCrops: 0,
       fished: 0, petted: 0, brewed: 0, slimesBonked: 0, cooked: 0, festivalsWon: 0, farthest: 0, deepest: 0
     },
-    animals: [
-      { id: 'a1', kind: 'chicken', name: 'Clover', x: 6.2, y: 9.0, z: 22.8, homeX: 5.8, homeZ: 22.5, vx: 0, vz: 0, yaw: 0.9, timer: 1.5, hearts: 1, pettedToday: false, readyDrop: false },
-      { id: 'a2', kind: 'sheep',   name: 'Mallow', x: 4.8, y: 9.0, z: 24.4, homeX: 5.2, homeZ: 23.8, vx: 0, vz: 0, yaw: -0.6, timer: 2.2, hearts: 1, pettedToday: false, readyDrop: false }
-    ],
-    slimes: [
-      { id: 's1', x: 26.5, y: 3.0, z: 4.2, homeX: 26.5, homeZ: 4.2, hp: 2, phase: 0, alive: true, color: [0.36, 0.92, 0.56] },
-      { id: 's2', x: 30.2, y: 3.0, z: 3.8, homeX: 30.2, homeZ: 3.8, hp: 2, phase: 2.1, alive: true, color: [0.42, 0.78, 1.00] }
-    ],
     npcs: [
       {
         id: 'maren', name: 'Maren', role: 'Carpenter & Mayor', emoji: '🪵',
@@ -254,9 +249,13 @@ function createDefaultState() {
       }
     ]
   };
+  for (const [k, from] of Object.entries(FROM_VALLEY)) Object.defineProperty(st, k, { get: () => valley[from], set: (v) => { valley[from] = v; } });
+  return st;
 }
 
 let state = createDefaultState();
+const clock = { m: 500, at: 0, shift: 0 };  // shared time: minutes at a moment, and how far this phone's clock is off the server's
+let paused = false, soloLoaded = true;      // paused = a front-door screen is showing
 let previewSeason = null; // looks only: never saved, never affects crops, prices or festivals
 function viewSeasonIdx() { return previewSeason === null ? state.seasonIdx : previewSeason; }
 
@@ -269,52 +268,49 @@ const player = {
 const fishing = { active: false, biting: false, timer: null, biteTimer: null, bobber: null };
 
 function getBlock(x, y, z) { return world.getBlock(x, y, z); }
-function setBlock(x, y, z, id) { return world.setBlock(x, y, z, id); }
-function hasGreenhouseRoof(x, y, z) { for (let dy = 1; dy <= 7; dy++) if (getBlock(x, y + dy, z) === B.GLASS) return true; return false; }
-function hasNearbyScarecrow(x, y, z) {
-  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++)
-    if (getBlock(x + dx, y, z + dz) === B.SCARECROW) return true;
-  return false;
-}
-function countFarmCoops() { return world.all(B.COOP).length; }
-
 // =========================================================================
 // 4. WORLD GENERATION & AUTO-SAVE
 // =========================================================================
-function newValley(seed) {
-  world.reset(seed); world.loadEdits([]);
-  crops.clear(); kegs.clear(); beehives.clear();
-  kegs.set('11,9,18', { itemName: null, ready: false });
-  crops.set('9,9,22', { id: 'turnip', stage: 2, wateredToday: true });
-  crops.set('9,9,23', { id: 'turnip', stage: 2, wateredToday: true });
-  crops.set('10,9,22', { id: 'turnip', stage: 1, wateredToday: true });
-  crops.set('10,9,23', { id: 'turnip', stage: 1, wateredToday: true });
+// What one player owns, wherever it gets saved
+function ownThings() {
+  return {
+    gold: state.gold, energy: state.energy, waterLevel: state.waterLevel, maxWater: state.maxWater, tools: state.tools, inv: state.inv, stats: state.stats,
+    festivalEnteredToday: state.festivalEnteredToday, festivalTreatToday: state.festivalTreatToday, lastPrizeSeason: state.lastPrizeSeason,
+    look: state.look, seenDay: state.seenDay, indoor: state.indoor,
+    player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch },
+    npcs: state.npcs.map(n => ({ id: n.id, hearts: n.hearts, giftedToday: n.giftedToday }))
+  };
+}
+function loadThings(st) {
+  const fresh = createDefaultState();
+  Object.assign(state, {
+    gold: st.gold, energy: st.energy, waterLevel: st.waterLevel, maxWater: st.maxWater || 14, look: st.look || 0, seenDay: st.seenDay || 0,
+    festivalEnteredToday: !!st.festivalEnteredToday, festivalTreatToday: !!st.festivalTreatToday, lastPrizeSeason: Number.isInteger(st.lastPrizeSeason) ? st.lastPrizeSeason : -1,
+    tools: Object.assign(fresh.tools, st.tools), stats: Object.assign(fresh.stats, st.stats),
+    inv: Object.assign(fresh.inv, st.inv, { pack: Object.assign(fresh.inv.pack, st.inv && st.inv.pack) })
+  });
+  for (const sn of st.npcs || []) { const t = state.npcs.find(n => n.id === sn.id); if (t) { t.hearts = sn.hearts; t.giftedToday = sn.giftedToday; } }
+  const sp = st.player;
+  if (sp && [sp.x, sp.y, sp.z, sp.yaw, sp.pitch].every(Number.isFinite)) { Object.assign(player, { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, pitch: sp.pitch }); state.indoor = !!st.indoor; }
+}
+function freshPlayer() {
+  state = createDefaultState(); previewSeason = null;
+  Object.assign(player, { x: 11.5, y: 9.001, z: 26.2, vx: 0, vy: 0, vz: 0, yaw: -0.24, pitch: -0.24, onGround: true, camY: null });
 }
 
-function syncFestivalBoothBlock() {
-  // Place or remove clickable Festival Booth at Turnip Square (x=24, y=9, z=20)
-  if (state.festivalActive) setBlock(24, 9, 20, B.FESTIVAL_BOOTH);
-  else if (getBlock(24, 9, 20) === B.FESTIVAL_BOOTH) setBlock(24, 9, 20, B.AIR);
-}
-
-// Saving is quick but not free, so changes are gathered up and written together a moment later
+// Saving is quick but not free, so changes are gathered up and written together a moment later.
+// This is the game on this device. A shared valley is saved by the server instead (see online.js).
 let saveTimer = null;
-function saveGame() { if (!saveTimer) saveTimer = setTimeout(saveNow, 1500); }
+function saveGame() { if (!saveTimer && !link) saveTimer = setTimeout(saveNow, 1500); }
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
+  if (link) { link.saveStuff(true); return; }
+  if (paused) return;
   try {
+    const v = valley.toSave();
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      gen: GEN_VERSION, seed: world.seed, edits: world.saveEdits(),
-      state: {
-        day: state.day, seasonIdx: state.seasonIdx, gold: state.gold, energy: state.energy,
-        waterLevel: state.waterLevel, maxWater: state.maxWater, tools: state.tools,
-        festivalActive: state.festivalActive, festivalEnteredToday: state.festivalEnteredToday, festivalTreatToday: state.festivalTreatToday, lastPrizeSeason: state.lastPrizeSeason,
-        timeMinutes: state.timeMinutes, indoor: state.indoor,
-        player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch },
-        inv: state.inv, stats: state.stats, animals: state.animals,
-        npcs: state.npcs.map(n => ({ id: n.id, hearts: n.hearts, giftedToday: n.giftedToday }))
-      },
-      crops: [...crops.entries()], kegs: [...kegs.entries()], beehives: [...beehives.entries()]
+      gen: v.gen, seed: v.seed, edits: world.saveEdits(), crops: v.crops, kegs: v.kegs, beehives: v.hives, chests: v.chests,
+      state: { ...ownThings(), day: v.day, seasonIdx: v.season, timeMinutes: v.minutes, festivalActive: v.festival, animals: v.animals }
     }));
   } catch (_) {}
 }
@@ -323,29 +319,17 @@ function loadGame() {
   try {
     const p = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (!p || !p.state || !p.seed) return false;
-    const fresh = createDefaultState(), st = p.state;
-    world.reset(p.seed); world.loadEdits(p.edits);
-    Object.assign(state, fresh, {
-      day: st.day, seasonIdx: st.seasonIdx, gold: st.gold, energy: st.energy, waterLevel: st.waterLevel, maxWater: st.maxWater || 14,
-      festivalActive: !!st.festivalActive, festivalEnteredToday: !!st.festivalEnteredToday, festivalTreatToday: !!st.festivalTreatToday,
-      lastPrizeSeason: Number.isInteger(st.lastPrizeSeason) ? st.lastPrizeSeason : -1,
-      tools: Object.assign(fresh.tools, st.tools), stats: Object.assign(fresh.stats, st.stats),
-      inv: Object.assign(fresh.inv, st.inv, { pack: Object.assign(fresh.inv.pack, st.inv && st.inv.pack) })
-    });
-    if (Array.isArray(st.animals)) state.animals = st.animals;
-    for (const sn of st.npcs || []) { const t = state.npcs.find(n => n.id === sn.id); if (t) { t.hearts = sn.hearts; t.giftedToday = sn.giftedToday; } }
-    if (Number.isFinite(st.timeMinutes)) state.timeMinutes = st.timeMinutes;
-    crops.clear(); (p.crops || []).forEach(([k, v]) => crops.set(k, v));
-    kegs.clear(); (p.kegs || []).forEach(([k, v]) => kegs.set(k, v));
-    beehives.clear(); (p.beehives || []).forEach(([k, v]) => beehives.set(k, v));
-    const sp = st.player;
-    if (sp && [sp.x, sp.y, sp.z, sp.yaw, sp.pitch].every(Number.isFinite)) { Object.assign(player, sp); state.indoor = !!st.indoor; }
-    return true;
+    const st = p.state, brewing = (name) => Object.keys(PACK_ITEMS).find(k => PACK_ITEMS[k].artisan === name) || null;   // older saves kept the brew's name
+    valley.fromSave({
+      seed: p.seed, day: st.day, season: st.seasonIdx, minutes: st.timeMinutes, festival: st.festivalActive, animals: st.animals, crops: p.crops, hives: p.beehives, chests: p.chests,
+      kegs: (p.kegs || []).map(([k, v]) => [k, { item: v.item || (v.itemName ? brewing(v.itemName) : null), ready: !!v.ready }])
+    }, p.edits);
+    freshPlayer(); loadThings(st); return true;
   } catch (_) { return false; }
 }
 
 // =========================================================================
-// 5. STYLIZED TEXTURE ATLAS
+// 5. TEXTURES
 // =========================================================================
 const TILE_SZ = 64, CELL = TILE_SZ * 2, ATLAS_GRID = 8; // each texture has its own pattern repeated around it, so far-off ground stays clean
 const T = {
@@ -853,6 +837,13 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
     pushCylinder(op, x+0.5, y+0.22, z+0.5, 0.38, 0.39, 0.08, 0.90, 0.72, 0.26, 10, tl, 0, false);
     pushCylinder(op, x+0.5, y+0.60, z+0.5, 0.38, 0.37, 0.08, 0.90, 0.72, 0.26, 10, tl, 0, false); return;
   }
+  if (b === B.CHEST) {
+    pushShadowDisc(sh, x+0.5, y, z+0.5, 0.6);
+    pushBox(op, x+0.10, y, z+0.18, x+0.90, y+0.46, z+0.82, T.PLANKS, 0.86, 0.62, 0.40, tl);
+    pushBox(op, x+0.07, y+0.46, z+0.15, x+0.93, y+0.70, z+0.85, T.PLANKS, 0.98, 0.76, 0.50, tl);
+    for (const px of [0.20, 0.70]) pushBox(op, x+px, y, z+0.13, x+px+0.10, y+0.72, z+0.87, T.WHITE, 0.40, 0.36, 0.36, tl);
+    for (const fz of [0.10, 0.84]) pushBox(op, x+0.44, y+0.36, z+fz, x+0.56, y+0.54, z+fz+0.06, T.WHITE, 0.96, 0.78, 0.30, 0.2); return;
+  }
   if (b === B.SPRINKLER) {
     out.sprinklers.push({ x, y, z });
     pushCylinder(op, x+0.5, y, z+0.5, 0.22, 0.14, 0.28, 0.82, 0.46, 0.24, 8, tl);
@@ -895,7 +886,7 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
   }
   if (b === B.WOOD) pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl);
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD]);
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST]);
 
 function pushFlower(op, fp, s) {
   const sc = fp.scale, tl = 0, tuftC = [s.grassTop[0]*1.05, s.grassTop[1]*1.08, s.grassTop[2]*0.96];
@@ -1044,7 +1035,6 @@ terrain.setRadius(smallScreen ? 5 : 7);
 // Call after crops, the season or the festival change. Blocks redraw themselves.
 let seasonShown = -1, festivalShown = null, cropChunks = new Set();
 function rebuildWorldMesh() {
-  syncFestivalBoothBlock();
   if (seasonShown !== viewSeasonIdx()) { seasonShown = viewSeasonIdx(); festivalShown = null; uploadAtlas(); buildTreeShapes(); terrain.allDecorChanged(); }
   if (festivalShown !== state.festivalActive) { festivalShown = state.festivalActive; buildHomeMesh(); }
   const now = new Set(); for (const k of crops.keys()) { const [x, , z] = k.split(','); now.add((x >> 4) + ',' + (z >> 4)); }
@@ -1194,6 +1184,28 @@ function spawnBurst(x, y, z, color, count = 10) {
 // =========================================================================
 // 11. GAMEPLAY SYSTEMS (Interiors, Cooking, Festivals, Farm Buildings, Fishing)
 // =========================================================================
+// Everything that changes the valley goes through here. Alone, it happens at once. With friends it shows at once,
+// and the server has the last word: only then do you get what you dug up, and if it says no, things go back.
+//   energy: what it costs   pay(k): takes (k = 1) or gives back (k = -1) other costs   now(r): sounds and sparks   done(r): it really happened
+function act(a, w = {}) {
+  if (w.energy && !canSpend(w.energy)) return { ok: false, why: 'tired' };
+  const pay = (k) => { if (w.energy) state.energy = Math.max(0, Math.min(state.maxEnergy, state.energy - k * w.energy)); if (w.pay) w.pay(k); };
+  const job = { quiet: w.quiet, done: w.done, undo: () => pay(-1), now: (r) => { pay(1); if (w.now) w.now(r); } };
+  if (link) { const r = link.act(a, job); updateHUD(); return r; }
+  const r = valley.apply(a);
+  if (!r.ok) { if (r.why !== 'gone') showToast(whyText(r.why), 'warn'); return r; }
+  job.now(r); settle(valley.takeDelta()); keep(r.got); if (w.done) w.done(r);
+  updateHUD(); saveGame(); return r;
+}
+// Puts what you got into your bag
+function keep(got) {
+  if (!got) return;
+  for (const [k, n] of Object.entries(got.inv || {})) state.inv[k] = (state.inv[k] || 0) + n;
+  for (const [k, n] of Object.entries(got.pack || {})) state.inv.pack[k] = (state.inv.pack[k] || 0) + n;
+}
+// Blocks redraw themselves, but crops, seasons and festivals need asking
+function settle(d) { if (d && (d.c || d.v)) rebuildWorldMesh(); }
+
 function enterFarmhouse() {
   stopFishing();
   player.savedOut = { x: player.x, y: player.y, z: player.z, yaw: player.yaw };
@@ -1224,14 +1236,11 @@ function festivalPrizeTaken() { return state.lastPrizeSeason === seasonNumber(st
 
 function startFestivalNow() {
   if (state.festivalActive) { openFestivalModal(); return; }
-  state.festivalActive = true;
-  state.festivalEnteredToday = false;
-  state.festivalTreatToday = false;
-  rebuildWorldMesh();
-  playSfx('festival');
-  const s = SEASONS[state.seasonIdx];
-  showToast(`${s.festivalIcon} ${s.festivalName} has begun in Turnip Square!`, 'gold');
-  updateHUD(); saveGame();
+  act({ t: 'festival' }, { done: festivalBegins });
+}
+function festivalBegins() {
+  state.festivalEnteredToday = false; state.festivalTreatToday = false; playSfx('festival');
+  const s = SEASONS[state.seasonIdx]; showToast(`${s.festivalIcon} ${s.festivalName} has begun in Turnip Square!`, 'gold'); updateHUD();
 }
 
 function getPackCount() { return Object.values(state.inv.pack).reduce((a, b) => a + b, 0); }
@@ -1259,7 +1268,8 @@ function getHotbarSlots() {
     { id: 'beehive',   icon: '🐝', name: 'Wooden Beehive',      n: state.inv.beehives,   hint: 'Place on meadow — produces 🍯 Wildflower Honey every morning!' },
     { id: 'scarecrow', icon: '🌾', name: 'Cozy Scarecrow',      n: state.inv.scarecrows, hint: 'Place near garden — doubles (2×) crop harvests within 3 tiles!' },
     { id: 'keg',       icon: '🛢️', name: 'Artisan Keg',         n: state.inv.kegs,       hint: 'Place anywhere to brew 175g Artisan Reserve overnight!' },
-    { id: 'coop',      icon: '🏠', name: 'Pasture Barn Coop',   n: state.inv.coops,      hint: 'Place in pasture — grants +1 bonus Egg & Wool every morning!' }
+    { id: 'coop',      icon: '🏠', name: 'Pasture Barn Coop',   n: state.inv.coops,      hint: 'Place in pasture — grants +1 bonus Egg & Wool every morning!' },
+    { id: 'chest',     icon: '🧰', name: 'Wooden Chest',        n: state.inv.chests,     hint: 'Place anywhere to store things. Friends who can build may use it too' }
   ];
   for (const p of place) if (p.n > 0) base.push({ ...p, badge: String(p.n) });
   return base;
@@ -1281,10 +1291,11 @@ function showToast(msg, tone = 'info') {
   setTimeout(() => el.remove(), 2550);
 }
 
-function useEnergy(amount) {
+function canSpend(amount) {
   if (state.energy < amount) { showToast('Low stamina! Eat a cooked meal in Pack or rest in your Bed.', 'warn'); return false; }
-  state.energy = Math.max(0, state.energy - amount); return true;
+  return true;
 }
+function useEnergy(amount) { if (!canSpend(amount)) return false; state.energy -= amount; return true; }
 
 // Fishing Mini-Game
 const fishOverlay = document.getElementById('fish-overlay'), btnReel = document.getElementById('btn-reel');
@@ -1315,75 +1326,57 @@ btnReel.addEventListener('click', (e) => {
 });
 
 function interactKeg(x, y, z) {
-  const key = `${x},${y},${z}`;
-  if (!kegs.has(key)) kegs.set(key, { itemName: null, ready: false });
-  const keg = kegs.get(key);
+  const keg = kegs.get(`${x},${y},${z}`) || { item: null, ready: false };
   if (keg.ready) {
-    state.inv.pack.artisan++; state.stats.brewed++; keg.itemName = null; keg.ready = false;
-    playSfx('harvest'); spawnBurst(x+0.5, y+0.9, z+0.5, [1,0.84,0.3], 14);
-    showToast('Collected 🍾 Artisan Reserve! (Worth 175g!)', 'gold'); updateHUD(); saveGame(); return;
+    act({ t: 'keg', x, y, z }, { now() { playSfx('harvest'); spawnBurst(x+0.5, y+0.9, z+0.5, [1,0.84,0.3], 14); }, done() { state.stats.brewed++; showToast('Collected 🍾 Artisan Reserve! (Worth 175g!)', 'gold'); } });
+    return;
   }
-  if (keg.itemName) { showToast(`Artisan Keg is brewing ${keg.itemName}—sleep to finish!`, 'info'); return; }
-  const brewable = Object.keys(PACK_ITEMS).find(k => PACK_ITEMS[k].artisan && (state.inv.pack[k] || 0) > 0);
-  if (!brewable) { showToast('Bring any Crop, Honey, Egg, Wool, or Fish to brew Artisan Reserve!', 'info'); return; }
-  state.inv.pack[brewable]--; keg.itemName = PACK_ITEMS[brewable].artisan; keg.ready = false;
-  playSfx('place'); spawnBurst(x+0.5, y+0.9, z+0.5, [0.95,0.72,0.32], 10);
-  showToast(`Brewing ${keg.itemName} in Artisan Keg! Ready tomorrow morning.`, 'good'); updateHUD(); saveGame();
+  if (keg.item) { showToast(`Artisan Keg is brewing ${PACK_ITEMS[keg.item].artisan}. Sleep to finish!`, 'info'); return; }
+  const i = Object.keys(PACK_ITEMS).find(k => PACK_ITEMS[k].artisan && (state.inv.pack[k] || 0) > 0);
+  if (!i) { showToast('Bring any Crop, Honey, Egg, Wool, or Fish to brew Artisan Reserve!', 'info'); return; }
+  act({ t: 'keg', x, y, z, i }, {
+    pay: (k) => { state.inv.pack[i] -= k; }, now() { playSfx('place'); spawnBurst(x+0.5, y+0.9, z+0.5, [0.95,0.72,0.32], 10); },
+    done() { showToast(`Brewing ${PACK_ITEMS[i].artisan} in Artisan Keg! Ready tomorrow morning.`, 'good'); }
+  });
 }
 
 function interactBeehive(x, y, z) {
-  const key = `${x},${y},${z}`;
-  if (!beehives.has(key)) beehives.set(key, { ready: false });
-  const bh = beehives.get(key);
-  if (bh.ready) {
-    bh.ready = false; state.inv.pack.honey++;
-    playSfx('harvest'); spawnBurst(x+0.5, y+0.8, z+0.5, [1.0, 0.84, 0.24], 14);
-    showToast('Collected 🍯 Wildflower Honey! (90g, or cook Honey Glazed Feast!)', 'gold');
-    updateHUD(); saveGame();
-  } else {
-    showToast('🐝 Bees are busy gathering nectar—Wildflower Honey ready tomorrow morning!', 'info');
-  }
+  const bh = beehives.get(`${x},${y},${z}`);
+  if (!bh || !bh.ready) { showToast('🐝 Bees are busy gathering nectar. Wildflower Honey ready tomorrow morning!', 'info'); return; }
+  act({ t: 'hive', x, y, z }, { now() { playSfx('harvest'); spawnBurst(x+0.5, y+0.8, z+0.5, [1.0, 0.84, 0.24], 14); }, done() { showToast('Collected 🍯 Wildflower Honey! (90g, or cook Honey Glazed Feast!)', 'gold'); } });
 }
 
 function interactAnimal(ani) {
   playSfx('pet');
-  const bonus = countFarmCoops() > 0 ? 2 : 1;
-  if (ani.readyDrop) {
-    ani.readyDrop = false;
-    const dropKey = ani.kind === 'chicken' ? 'egg' : 'wool';
-    state.inv.pack[dropKey] += bonus;
-    spawnBurst(ani.x, ani.y+0.8, ani.z, [1,0.92,0.52], 14);
-    showToast(`Collected +${bonus} ${PACK_ITEMS[dropKey].icon} ${PACK_ITEMS[dropKey].name} from ${ani.name}!`, 'gold');
-  }
-  if (!ani.pettedToday) {
-    ani.pettedToday = true; ani.hearts = Math.min(5, ani.hearts + 1); state.stats.petted++;
-    spawnBurst(ani.x, ani.y+0.9, ani.z, [1,0.42,0.60], 12);
-    showToast(`${ani.name} loved being petted! (${'❤️'.repeat(ani.hearts)})`, 'good');
-  } else showToast(`${ani.name} is cozy and content today!`, 'info');
-  updateHUD(); saveGame();
+  if (ani.pettedToday && !ani.readyDrop) { showToast(`${ani.name} is cozy and content today!`, 'info'); return; }
+  act({ t: 'pet', id: ani.id }, {
+    now(r) { spawnBurst(ani.x, ani.y+0.9, ani.z, r.n ? [1,0.92,0.52] : [1,0.42,0.60], 14); },
+    done(r) {
+      if (r.n) showToast(`Collected +${r.n} ${PACK_ITEMS[r.item].icon} ${PACK_ITEMS[r.item].name} from ${ani.name}!`, 'gold');
+      if (r.first) { state.stats.petted++; showToast(`${ani.name} loved being petted! (${'❤️'.repeat(ani.hearts)})`, 'good'); }
+    }
+  });
 }
 
 function interactSlime(sl) {
-  if (!useEnergy(2)) return;
-  sl.hp -= (state.tools.pickLevel >= 2 ? 2 : 1); playSfx('slime'); spawnBurst(sl.x, sl.y+0.5, sl.z, sl.color, 12);
-  if (sl.hp <= 0) {
-    sl.alive = false; state.inv.pack.jelly++; state.inv.pack.copper++; state.stats.slimesBonked++; playSfx('coin');
-    showToast('Popped Cave Slime! +1 🟢 Slime Jelly & +1 🟠 Copper Ore!', 'gold');
-  } else showToast('Bonked Cave Slime! Hit once more to pop it.', 'info');
-  updateHUD(); saveGame();
+  act({ t: 'slime', id: sl.id, lv: state.tools.pickLevel }, {
+    energy: 2, now() { playSfx('slime'); spawnBurst(sl.x, sl.y+0.5, sl.z, sl.color, 12); },
+    done(r) {
+      if (r.popped) { state.stats.slimesBonked++; playSfx('coin'); showToast('Popped Cave Slime! +1 🟢 Slime Jelly & +1 🟠 Copper Ore!', 'gold'); }
+      else showToast('Bonked Cave Slime! Hit once more to pop it.', 'info');
+    }
+  });
 }
 
 function harvestCropAt(x, y, z) {
-  const key = `${x},${y},${z}`, c = crops.get(key); if (!c) return false;
+  const c = crops.get(`${x},${y},${z}`); if (!c) return false;
   const def = CROPS_DB[c.id];
   if (c.stage < def.growDays) { showToast(`${def.name} is still growing (${c.stage}/${def.growDays} days). Water daily!`, 'info'); return true; }
-  crops.delete(key);
-  const qty = hasNearbyScarecrow(x, y, z) ? 2 : 1;
-  state.inv.pack[c.id] = (state.inv.pack[c.id] || 0) + qty;
-  state.stats.harvested += qty;
-  playSfx('harvest'); spawnBurst(x+0.5, y+0.4, z+0.5, def.body, 14);
-  showToast(`Harvested +${qty} ${def.icon} ${def.name}${qty > 1 ? ' (🌾 Scarecrow 2× Bonus!)' : ''}!`, 'good');
-  rebuildWorldMesh(); updateHUD(); saveGame(); return true;
+  act({ t: 'harvest', x, y, z }, {
+    now() { playSfx('harvest'); spawnBurst(x+0.5, y+0.4, z+0.5, def.body, 14); },
+    done(r) { state.stats.harvested += r.n; showToast(`Harvested +${r.n} ${def.icon} ${def.name}${r.n > 1 ? ' (🌾 Scarecrow 2× Bonus!)' : ''}!`, 'good'); }
+  });
+  return true;
 }
 
 function interactTarget(hit, secondaryBreak = false) {
@@ -1423,6 +1416,7 @@ function interactTarget(hit, secondaryBreak = false) {
     if (block === B.KEG) { interactKeg(x, y, z); return; }
     if (block === B.BEEHIVE) { interactBeehive(x, y, z); return; }
     if (block === B.FESTIVAL_BOOTH) { openFestivalModal(); return; }
+    if (block === B.CHEST) { openChestModal(x, y, z); return; }
   }
 
   if (slot.id === 'rod' && !secondaryBreak) {
@@ -1435,9 +1429,7 @@ function interactTarget(hit, secondaryBreak = false) {
   if (slot.id === 'hoe') {
     if (block === B.GRASS || block === B.DIRT) {
       if (getBlock(x, y+1, z) !== B.AIR) { showToast('Clear the space above before tilling!', 'warn'); return; }
-      if (!useEnergy(2)) return;
-      setBlock(x, y, z, B.TILLED); playSfx('till'); spawnBurst(x+0.5, y+1.0, z+0.5, [0.54,0.36,0.22], 8);
-      rebuildWorldMesh(); updateHUD(); saveGame();
+      act({ t: 'till', x, y, z }, { energy: 2, now() { playSfx('till'); spawnBurst(x+0.5, y+1.0, z+0.5, [0.54,0.36,0.22], 8); } });
     } else showToast('Use the Hoe on Meadow Grass to till garden beds.', 'info');
     return;
   }
@@ -1446,83 +1438,62 @@ function interactTarget(hit, secondaryBreak = false) {
     if (block === B.WATER) { state.waterLevel = state.maxWater; playSfx('water'); spawnBurst(x+0.5, y+0.9, z+0.5, [0.42,0.80,0.98], 10); showToast('Refilled Watering Can!', 'good'); updateHUD(); return; }
     if (block === B.TILLED || block === B.WET_TILLED) {
       if (state.waterLevel <= 0) { showToast('Watering Can empty! Tap water to refill.', 'warn'); return; }
-      if (!useEnergy(1)) return;
-      state.waterLevel--;
-      const offsets = state.tools.canLevel >= 3 ? [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] : (state.tools.canLevel === 2 ? [[-1,0],[0,0],[1,0]] : [[0,0]]);
-      for (const [ox, oz] of offsets) {
-        const tx = x+ox, tz = z+oz, tb = getBlock(tx, y, tz);
-        if (tb === B.TILLED || tb === B.WET_TILLED) {
-          setBlock(tx, y, tz, B.WET_TILLED);
-          const ck = `${tx},${y+1},${tz}`; if (crops.has(ck)) crops.get(ck).wateredToday = true;
-          spawnBurst(tx+0.5, y+1.05, tz+0.5, [0.38,0.78,0.98], 6);
-        }
-      }
-      playSfx('water'); rebuildWorldMesh(); updateHUD(); saveGame();
+      const lv = state.tools.canLevel, offsets = lv >= 3 ? [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] : lv === 2 ? [[-1,0],[0,0],[1,0]] : [[0,0]];
+      act({ t: 'water', x, y, z, lv }, {
+        energy: 1, pay: (k) => { state.waterLevel -= k; },
+        now() { playSfx('water'); for (const [ox, oz] of offsets) if (getBlock(x+ox, y, z+oz) === B.WET_TILLED) spawnBurst(x+ox+0.5, y+1.05, z+oz+0.5, [0.38,0.78,0.98], 6); }
+      });
     } else showToast('Use Watering Can on Garden Beds, or tap Water to refill.', 'info');
     return;
   }
 
   if (slot.id === 'seeds') {
     if (block === B.TILLED || block === B.WET_TILLED) {
-      const cy = y+1, ck = `${x},${cy},${z}`;
-      if (crops.has(ck) || getBlock(x, cy, z) !== B.AIR) { showToast('Something is already planted here!', 'info'); return; }
+      const cy = y+1, name = SEASONS[state.seasonIdx].cropName;
+      if (crops.has(`${x},${cy},${z}`) || getBlock(x, cy, z) !== B.AIR) { showToast('Something is already planted here!', 'info'); return; }
       if (state.inv.seeds <= 0) { showToast('Out of seeds! Open Shop & Forge to buy more.', 'warn'); return; }
-      state.inv.seeds--;
-      const s = SEASONS[state.seasonIdx];
-      crops.set(ck, { id: s.cropId, stage: 0, wateredToday: block === B.WET_TILLED });
-      if (hasGreenhouseRoof(x, cy, z)) state.stats.greenhouseCrops++;
-      playSfx('till'); spawnBurst(x+0.5, cy+0.2, z+0.5, [0.45,0.85,0.35], 8);
-      showToast(`Planted ${s.cropName}!`, 'good'); rebuildWorldMesh(); updateHUD(); saveGame();
+      act({ t: 'plant', x, y, z }, {
+        pay: (k) => { state.inv.seeds -= k; }, now() { playSfx('till'); spawnBurst(x+0.5, cy+0.2, z+0.5, [0.45,0.85,0.35], 8); },
+        done(r) { if (r.covers) state.stats.greenhouseCrops++; showToast(`Planted ${name}!`, 'good'); }
+      });
     } else showToast('Till Meadow Grass with the Hoe first, then plant seeds!', 'info');
     return;
   }
 
-  const placeMap = {
-    planks:    { block: B.PLANKS,    key: 'planks',     col: [0.82, 0.62, 0.38] },
-    dirt:      { block: B.DIRT,      key: 'dirt',       col: [0.60, 0.43, 0.29] },
-    sand:      { block: B.SAND,      key: 'sand',       col: [0.88, 0.80, 0.60] },
-    cobble:    { block: B.COBBLE,    key: 'cobble',     col: [0.76, 0.72, 0.66] },
-    glass:     { block: B.GLASS,     key: 'glass',      col: [0.76, 0.93, 0.98] },
-    sprinkler: { block: B.SPRINKLER, key: 'sprinklers', col: [0.92, 0.64, 0.30] },
-    beehive:   { block: B.BEEHIVE,   key: 'beehives',   col: [1.0,  0.84, 0.32] },
-    scarecrow: { block: B.SCARECROW, key: 'scarecrows', col: [0.92, 0.78, 0.42] },
-    keg:       { block: B.KEG,       key: 'kegs',       col: [0.72, 0.48, 0.24] },
-    coop:      { block: B.COOP,      key: 'coops',      col: [0.92, 0.44, 0.36] },
-    torch:     { block: B.TORCH,     key: 'torches',    col: [1.0,  0.86, 0.36] }
-  };
-  if (placeMap[slot.id]) {
-    const pm = placeMap[slot.id];
+  const pm = PLACES[slot.id];
+  if (pm) {
+    const id = BUILDS[pm.key];
     if (state.inv[pm.key] <= 0) { showToast(`Out of ${slot.name}! Craft or buy more in Shop & Forge.`, 'warn'); return; }
     const px = x+nx, py = y+ny, pz = z+nz;
     if (!world.canEdit(px, py, pz) || (getBlock(px, py, pz) !== B.AIR && getBlock(px, py, pz) !== B.WATER) || crops.has(`${px},${py},${pz}`)) return;
-    if (!NON_SOLID_BLOCKS.has(pm.block) && Math.abs((px+0.5)-player.x)<0.8 && Math.abs((pz+0.5)-player.z)<0.8 && py + 1 > player.y + 0.05 && py < player.y + 1.7) {
-      showToast('Step back slightly to place that!', 'info'); return;
-    }
-    setBlock(px, py, pz, pm.block); state.inv[pm.key]--; state.stats.placedBlocks++;
-    if (pm.block === B.SPRINKLER) {
-      let w = 0;
-      for (let dx=-1; dx<=1; dx++) for (let dz=-1; dz<=1; dz++) {
-        const tb = getBlock(px+dx, py-1, pz+dz);
-        if (tb === B.TILLED || tb === B.WET_TILLED) { setBlock(px+dx, py-1, pz+dz, B.WET_TILLED); const ck = `${px+dx},${py},${pz+dz}`; if (crops.has(ck)) crops.get(ck).wateredToday = true; w++; }
+    const inWay = (p) => !NON_SOLID_BLOCKS.has(id) && Math.abs((px+0.5)-p.x) < 0.8 && Math.abs((pz+0.5)-p.z) < 0.8 && py + 1 > p.y + 0.05 && py < p.y + 1.7;
+    if (inWay(player)) { showToast('Step back slightly to place that!', 'info'); return; }
+    if (link) for (const q of link.people.values()) if (q.at && !(q.at[4] & 1) && inWay({ x: q.at[0], y: q.at[1], z: q.at[2] })) { showToast(`${q.name} is standing there!`, 'info'); return; }
+    act({ t: 'place', x: px, y: py, z: pz, i: pm.key }, {
+      pay: (k) => { state.inv[pm.key] -= k; }, now() { playSfx('place'); spawnBurst(px+0.5, py+0.5, pz+0.5, pm.col, 8); },
+      done(r) {
+        state.stats.placedBlocks++;
+        if (id === B.SPRINKLER) showToast(`💦 Placed Copper Sprinkler! Auto-watered ${r.n} bed${r.n===1?'':'s'}!`, 'good');
+        else if (r.covers) { state.stats.greenhouseCrops++; showToast('Conservatory Glass placed above crop! Winter-proofed.', 'good'); }
+        else if (pm.say) showToast(pm.say, 'good');
       }
-      showToast(`💦 Placed Copper Sprinkler! Auto-watered ${w} bed${w===1?'':'s'}!`, 'good');
-    } else if (pm.block === B.BEEHIVE) {
-      beehives.set(`${px},${py},${pz}`, { ready: false });
-      showToast('🐝 Placed Wooden Beehive! Produces 🍯 Wildflower Honey every morning!', 'good');
-    } else if (pm.block === B.SCARECROW) {
-      showToast('🌾 Placed Cozy Scarecrow! Nearby crops now yield 2× harvests!', 'good');
-    } else if (pm.block === B.KEG) {
-      kegs.set(`${px},${py},${pz}`, { itemName: null, ready: false });
-      showToast('🛢️ Placed Artisan Keg! Tap it to brew 175g Artisan Reserve.', 'good');
-    } else if (pm.block === B.COOP) {
-      showToast('🏠 Placed Pasture Barn Coop! Animals now drop +1 bonus Egg & Wool daily!', 'gold');
-    } else if (pm.block === B.GLASS) {
-      for (let dy=1; dy<=7; dy++) if (crops.has(`${px},${py-dy},${pz}`)) { state.stats.greenhouseCrops++; showToast('Conservatory Glass placed above crop! Winter-proofed.', 'good'); break; }
-    }
-    playSfx('place'); spawnBurst(px+0.5, py+0.5, pz+0.5, pm.col, 8);
-    rebuildWorldMesh(); updateHUD(); saveGame();
+    });
   }
 }
+const PLACES = {
+  planks:    { key: 'planks',     col: [0.82, 0.62, 0.38] },
+  dirt:      { key: 'dirt',       col: [0.60, 0.43, 0.29] },
+  sand:      { key: 'sand',       col: [0.88, 0.80, 0.60] },
+  cobble:    { key: 'cobble',     col: [0.76, 0.72, 0.66] },
+  glass:     { key: 'glass',      col: [0.76, 0.93, 0.98] },
+  sprinkler: { key: 'sprinklers', col: [0.92, 0.64, 0.30] },
+  beehive:   { key: 'beehives',   col: [1.0,  0.84, 0.32], say: '🐝 Placed Wooden Beehive! Produces 🍯 Wildflower Honey every morning!' },
+  scarecrow: { key: 'scarecrows', col: [0.92, 0.78, 0.42], say: '🌾 Placed Cozy Scarecrow! Nearby crops now yield 2× harvests!' },
+  keg:       { key: 'kegs',       col: [0.72, 0.48, 0.24], say: '🛢️ Placed Artisan Keg! Tap it to brew 175g Artisan Reserve.' },
+  coop:      { key: 'coops',      col: [0.92, 0.44, 0.36], say: '🏠 Placed Pasture Barn Coop! Animals now drop +1 bonus Egg & Wool daily!' },
+  torch:     { key: 'torches',    col: [1.0,  0.86, 0.36] },
+  chest:     { key: 'chests',     col: [0.86, 0.62, 0.40], say: '🧰 Placed a Wooden Chest! Tap it to put things in.' }
+};
 
 // Ore still needed for the remaining tool upgrades (matches the costs in openShopModal)
 function oreReserve() {
@@ -1531,58 +1502,28 @@ function oreReserve() {
 }
 function shippableCount(k) { return Math.max(0, (state.inv.pack[k] || 0) - (oreReserve()[k] || 0)); }
 
-const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE]);
 const TIRING = new Set([B.STONE, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.WOOD]);
 
 // Takes one block out of the world and into your pockets. Returns false if nothing was dug.
+const ORE_SAYS = { [B.COPPER_ORE]: ['copper', '🟠 Copper Ore'], [B.IRON_ORE]: ['iron', '⚪ Iron Ore'], [B.GOLD_ORE]: ['gold', '🟡 Gold Ore'] };
 function digBlock(x, y, z, block) {
   if (block === B.WATER || block === B.AIR) return false;
-  if (!world.canEdit(x, y, z)) { showToast('That\'s the very bottom of Turnip Bottom!', 'warn'); return false; }
-  if (FIXTURES.has(block) || FIXTURES.has(getBlock(x, y + 1, z))) { showToast('Keep the village standing!', 'info'); return false; }
-  if (TIRING.has(block) && !useEnergy(1)) return false;
-
-  const key = `${x},${y},${z}`, ore = state.tools.pickLevel >= 2 ? 2 : 1, tree = block === B.WOOD ? world.treeAt(x, y, z) : null, inv = state.inv;
-  if (tree) { inv.planks += 4; showToast('Timber! +4 Cedar Planks', 'good'); spawnBurst(x + 0.5, y + 2.6, z + 0.5, SEASONS[viewSeasonIdx()].leafB, 22); }
-  else if (block === B.WOOD) inv.planks += 2;
-  else if (block === B.PLANKS) inv.planks += 1;
-  else if (block === B.STONE || block === B.COBBLE || block === B.DEEPSTONE) inv.cobble += 1;
-  else if (block === B.GRASS || block === B.DIRT || block === B.SNOW || block === B.TILLED || block === B.WET_TILLED) inv.dirt += 1;
-  else if (block === B.SAND) inv.sand += 1;
-  else if (block === B.GLASS) inv.glass += 1;
-  else if (block === B.TORCH) inv.torches += 1;
-  else if (block === B.SPRINKLER) inv.sprinklers += 1;
-  else if (block === B.SCARECROW) inv.scarecrows += 1;
-  else if (block === B.COOP) inv.coops += 1;
-  else if (block === B.BEEHIVE) {
-    const bh = beehives.get(key);
-    if (bh && bh.ready) { inv.pack.honey++; showToast('Packed up the Beehive and saved its 🍯 Wildflower Honey!', 'good'); }
-    inv.beehives += 1; beehives.delete(key);
-  } else if (block === B.KEG) {
-    const keg = kegs.get(key);
-    if (keg && keg.ready) { inv.pack.artisan++; state.stats.brewed++; showToast('Packed up the Keg and saved its 🍾 Artisan Reserve!', 'good'); }
-    else if (keg && keg.itemName) {
-      const src = Object.keys(PACK_ITEMS).find(k => PACK_ITEMS[k].artisan === keg.itemName);
-      if (src) { inv.pack[src]++; showToast(`Packed up the Keg and got your ${PACK_ITEMS[src].icon} ${PACK_ITEMS[src].name} back!`, 'info'); }
+  if (FIXTURES.has(block)) { showToast(whyText('fixture'), 'info'); return false; }
+  const tree = block === B.WOOD ? world.treeAt(x, y, z) : null;
+  return act({ t: 'dig', x, y, z, lv: state.tools.pickLevel }, {
+    energy: TIRING.has(block) ? 1 : 0, quiet: true,
+    now() { playSfx('mine'); spawnBurst(x + 0.5, y + 0.5, z + 0.5, DUST[block] || [0.78, 0.72, 0.64], 8); if (tree) spawnBurst(x + 0.5, y + 2.6, z + 0.5, SEASONS[viewSeasonIdx()].leafB, 22); },
+    done(r) {
+      const ore = ORE_SAYS[r.block];
+      if (ore) { state.stats.minedOres++; showToast(`Mined +${r.got.pack[ore[0]]} ${ore[1]}!`, 'gold'); }
+      else if (r.note === 'tree') showToast('Timber! +4 Cedar Planks', 'good');
+      else if (r.note === 'honey') showToast('Packed up the Beehive and saved its 🍯 Wildflower Honey!', 'good');
+      else if (r.note === 'brew') { state.stats.brewed++; showToast('Packed up the Keg and saved its 🍾 Artisan Reserve!', 'good'); }
+      else if (r.note === 'unbrew') { const [k] = Object.keys(r.got.pack); showToast(`Packed up the Keg and got your ${PACK_ITEMS[k].icon} ${PACK_ITEMS[k].name} back!`, 'info'); }
     }
-    inv.kegs += 1; kegs.delete(key);
-  }
-  else if (block === B.COPPER_ORE) { inv.pack.copper += ore; state.stats.minedOres++; showToast(`Mined +${ore} 🟠 Copper Ore!`, 'gold'); }
-  else if (block === B.IRON_ORE) { inv.pack.iron += ore; state.stats.minedOres++; showToast(`Mined +${ore} ⚪ Iron Ore!`, 'gold'); }
-  else if (block === B.GOLD_ORE) { inv.pack.gold += ore; state.stats.minedOres++; showToast(`Mined +${ore} 🟡 Gold Ore!`, 'gold'); }
-
-  const hadCrop = crops.delete(`${x},${y + 1},${z}`);
-  if (tree) { setBlock(x, tree.y, z, B.AIR); setBlock(x, tree.y + 1, z, B.AIR); } else { setBlock(x, y, z, B.AIR); letWaterIn(x, y, z); }
-  playSfx('mine'); spawnBurst(x + 0.5, y + 0.5, z + 0.5, DUST[block] || [0.78, 0.72, 0.64], 8);
-  if (hadCrop) rebuildWorldMesh();
-  updateHUD(); saveGame(); return true;
+  }).ok;
 }
 const DUST = { [B.GRASS]: [0.52, 0.66, 0.36], [B.DIRT]: [0.60, 0.43, 0.29], [B.SAND]: [0.88, 0.80, 0.60], [B.SNOW]: [0.95, 0.97, 1.0], [B.PLANKS]: [0.80, 0.61, 0.39], [B.WOOD]: [0.62, 0.43, 0.27], [B.DEEPSTONE]: [0.42, 0.44, 0.50], [B.COPPER_ORE]: [0.95, 0.56, 0.28], [B.GOLD_ORE]: [1.0, 0.84, 0.25] };
-
-// Water beside or above a new hole flows in and drops to the bottom
-function letWaterIn(x, y, z) {
-  if (![[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]].some(([dx, dy, dz]) => getBlock(x + dx, y + dy, z + dz) === B.WATER)) return;
-  for (let n = 0; n < 24 && getBlock(x, y - n, z) === B.AIR; n++) setBlock(x, y - n, z, B.WATER);
-}
 
 function sellAllGoods() {
   let earned = 0, sold = 0;
@@ -1603,67 +1544,27 @@ window._sellOne = (k) => {
   updateHUD(); saveGame(); openPackModal();
 };
 
+// Alone, going to bed brings the morning. With friends it comes when everybody who can build is in bed.
 function sleepNextDay() {
-  stopFishing();
-  previewSeason = null;
-  state.day++;
-  if ((state.day - 1) % 4 === 0) state.seasonIdx = (state.seasonIdx + 1) % 4;
-  // Every 4th day (Day 4, 8, 12...) is automatically a Seasonal Town Festival!
-  state.festivalActive = (state.day % 4 === 0);
-  state.festivalEnteredToday = false;
-  state.festivalTreatToday = false;
-
-  state.timeMinutes = 7 * 60 + 30;
-  state.energy = state.maxEnergy;
+  if (link) { link.bed(!link.asleep); return; }
+  const report = valley.newDay(); valley.takeDelta(); morning(report);
+}
+function newDayForMe() {
+  state.festivalEnteredToday = false; state.festivalTreatToday = false; state.energy = state.maxEnergy; state.seenDay = state.day;
   for (const npc of state.npcs) npc.giftedToday = false;
-
-  let kegsReady = 0;
-  for (const keg of kegs.values()) if (keg.itemName && !keg.ready) { keg.ready = true; kegsReady++; }
-  let honeyReady = 0;
-  for (const bh of beehives.values()) { bh.ready = true; honeyReady++; }
-  for (const ani of state.animals) { ani.readyDrop = true; ani.pettedToday = false; }
-  for (const sl of state.slimes) { sl.alive = true; sl.hp = 2; sl.x = sl.homeX; sl.z = sl.homeZ; }
-
-  let grown = 0, frosted = 0;
-  for (const [key, c] of crops.entries()) {
-    const [cx, cy, cz] = key.split(',').map(Number);
-    const def = CROPS_DB[c.id], glassed = hasGreenhouseRoof(cx, cy, cz);
-    if (c.wateredToday || getBlock(cx, cy-1, cz) === B.WET_TILLED) {
-      if (state.seasonIdx === 3 && c.id !== 'frostroot' && !glassed) frosted++;
-      else if (c.stage < def.growDays) { c.stage++; grown++; if (glassed) state.stats.greenhouseCrops++; }
-    }
-    c.wateredToday = false;
-  }
-
-  for (const [x, y, z] of world.all(B.WET_TILLED)) setBlock(x, y, z, B.TILLED);
-
-  let sprinklerBeds = 0;
-  for (const [x, y, z] of world.all(B.SPRINKLER)) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
-    if (getBlock(x+dx, y-1, z+dz) === B.TILLED) {
-      setBlock(x+dx, y-1, z+dz, B.WET_TILLED);
-      const ck = `${x+dx},${y},${z+dz}`; if (crops.has(ck)) crops.get(ck).wateredToday = true;
-      sprinklerBeds++;
-    }
-
-  // Grass creeps back over open dirt next to it
-  const regrow = [];
-  for (const e of world.edits.values()) for (const [i, id] of e.cells) {
-    if (id !== B.DIRT) continue;
-    const x = e.cx * 16 + (i & 15), z = e.cz * 16 + ((i >> 4) & 15), y = (i >> 8) + Y_MIN;
-    if (world.topAt(x, z) === y && getBlock(x, y + 1, z) === B.AIR && [[1,0],[-1,0],[0,1],[0,-1]].some(([dx, dz]) => [-1, 0, 1].some(dy => getBlock(x + dx, y + dy, z + dz) === B.GRASS))) regrow.push([x, y, z]);
-  }
-  for (const [x, y, z] of regrow) setBlock(x, y, z, B.GRASS);
-
+}
+function morning({ grown, watered, kegs: brews, honey, frosted }) {
+  stopFishing(); previewSeason = null; newDayForMe();
   rebuildWorldMesh(); playSfx(state.festivalActive ? 'festival' : 'sleep');
   const s = SEASONS[state.seasonIdx];
   let msg = `Morning! ${s.icon} ${s.name} Day ${state.day}.`;
   if (state.festivalActive) msg = `${s.festivalIcon} ${s.festivalName} Today in Turnip Square!`;
   else {
     if (grown > 0) msg += ` ${grown} crop${grown>1?'s':''} grew.`;
-    if (sprinklerBeds > 0) msg += ` 💦 ${sprinklerBeds} auto-watered!`;
-    if (kegsReady > 0) msg += ` 🍾 Keg ready!`;
-    if (honeyReady > 0) msg += ` 🍯 Honey ready!`;
-    if (frosted > 0) msg += ` (${frosted} frosted—add Glass!)`;
+    if (watered > 0) msg += ` 💦 ${watered} auto-watered!`;
+    if (brews > 0) msg += ` 🍾 Keg ready!`;
+    if (honey > 0) msg += ` 🍯 Honey ready!`;
+    if (frosted > 0) msg += ` (${frosted} frosted, add Glass!)`;
   }
   showToast(msg, state.festivalActive ? 'gold' : 'good');
   updateHUD(); saveGame();
@@ -1688,8 +1589,33 @@ function openModal(html) {
   lookPointerId = null; jumpPointerId = null; keys['Space'] = false;
   modalCard.innerHTML = html; modalBackdrop.classList.remove('hidden');
 }
-function closeModal() { state.modalOpen = false; modalBackdrop.classList.add('hidden'); }
+function closeModal() { state.modalOpen = false; chestOpen = null; modalBackdrop.classList.add('hidden'); }
 modalBackdrop.addEventListener('click', (e) => { if (e.target === modalBackdrop) closeModal(); });
+
+// Chests: what's in it on top, what you're carrying below
+let chestOpen = null;
+const CARRY = { seeds: ['🌱', 'Seeds'], planks: ['🪵', 'Cedar Planks'], cobble: ['🪨', 'Stone Pavers'], dirt: ['🟫', 'Dirt'], sand: ['🏖️', 'Sand'], glass: ['🪟', 'Conservatory Glass'], torches: ['🏮', 'Garden Lantern'], sprinklers: ['💦', 'Copper Sprinkler'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Barn Coop'] };
+const itemLook = (k) => PACK_ITEMS[k] ? [PACK_ITEMS[k].icon, PACK_ITEMS[k].name] : CARRY[k];
+const carried = (k) => (PACK_ITEMS[k] ? state.inv.pack[k] : state.inv[k]) || 0;
+function openChestModal(x, y, z) {
+  const key = `${x},${y},${z}`, chest = valley.chests.get(key); if (!chest) { closeModal(); return; }
+  const row = (k, n, act, word) => `<div class="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center justify-between gap-2"><span>${itemLook(k)[0]} <b>${itemLook(k)[1]}</b> <span class="text-white/60">×${n}</span></span><span class="flex gap-1 shrink-0"><button onclick="window._chest('${act}','${k}',1)" class="bg-white/12 hover:bg-white/22 text-white font-bold px-2.5 py-1.5 rounded-lg cursor-pointer">${word} 1</button>${n > 1 ? `<button onclick="window._chest('${act}','${k}',${n})" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-2.5 py-1.5 rounded-lg cursor-pointer">All</button>` : ''}</span></div>`;
+  const inside = Object.entries(chest.items).filter(([k]) => itemLook(k)), mine = [...PACK_KEYS, ...Object.keys(CARRY)].filter(k => carried(k) > 0), at = chestOpen && chestOpen.key === key ? modalCard.scrollTop : 0;
+  openModal(`
+    <div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-white">🧰 Wooden Chest</h2><button onclick="window._closeModal()" class="text-white/60 hover:text-white text-lg px-1 cursor-pointer" aria-label="Close">✕</button></div>
+    <div class="text-xs font-semibold text-amber-200 mb-1.5">In the chest</div>
+    <div class="space-y-1.5 text-xs mb-4">${inside.length ? inside.map(([k, n]) => row(k, n, 'take', 'Take')).join('') : '<div class="text-white/60 py-2">Nothing yet.</div>'}</div>
+    <div class="text-xs font-semibold text-emerald-300 mb-1.5">On you</div>
+    <div class="space-y-1.5 text-xs">${mine.length ? mine.map(k => row(k, carried(k), 'put', 'Put')).join('') : '<div class="text-white/60 py-2">Your bag is empty.</div>'}</div>`);
+  modalCard.scrollTop = at; chestOpen = { x, y, z, key };
+}
+const redrawChest = () => { if (chestOpen && state.modalOpen) openChestModal(chestOpen.x, chestOpen.y, chestOpen.z); };
+window._chest = (t, i, n) => {
+  if (!chestOpen) return; const { x, y, z } = chestOpen, bag = PACK_ITEMS[i] ? state.inv.pack : state.inv;
+  if (t === 'put') act({ t, x, y, z, i, n: Math.min(n, bag[i] || 0) }, { pay: (k) => { bag[i] -= k * n; }, now() { playSfx('place'); }, done: redrawChest });
+  else act({ t, x, y, z, i, n }, { now() { playSfx('place'); }, done: redrawChest });
+  redrawChest();
+};
 
 function getValleyGoals() {
   return [
@@ -1804,8 +1730,8 @@ function openPackModal() {
       </div>
     ` : `<div class="text-xs text-white/60 py-6 text-center">Your pack is empty! Harvest crops, fish, collect Honey/Eggs/Wool, or mine crystal veins.</div>`}
     <div class="mt-4 pt-3 border-t border-white/10 flex justify-between items-center text-[11px] text-white/55">
-      <span>Progress auto-saves locally.</span>
-      <button onclick="window._resetSave()" class="text-rose-300 hover:text-rose-200 underline cursor-pointer">Reset Valley</button>
+      ${link ? '<span>This valley saves itself.</span>' : `<span>Saves on this device.${online.server ? ' <button onclick="window._toDoor()" class="text-amber-300 underline cursor-pointer py-1">Play with friends</button>' : ''}</span>
+      <button onclick="window._resetSave()" class="text-rose-300 hover:text-rose-200 underline cursor-pointer py-1">Reset Valley</button>`}
     </div>
   `);
 }
@@ -1884,6 +1810,7 @@ function openShopModal(tab = 'shop') {
       ${shopRow('🌾', 'Cozy Scarecrow', 'Doubles (2×) crop harvests within 3 tiles!', 110, 'buyScarecrow')}
       ${shopRow('🛢️', 'Artisan Oak Keg', 'Brew Crops/Honey/Eggs/Fish into 175g Artisan Reserve!', 150, 'buyKeg')}
       ${shopRow('💦', 'Copper Sprinkler', 'Auto-waters all 8 surrounding garden beds every morning!', 160, 'buySprinkler')}
+      ${shopRow('🧰', 'Wooden Chest', 'Store things, or share them with friends', 40, 'buyChest')}
       ${shopRow('🏠', 'Pasture Barn Coop', 'Boosts all pasture animals to drop +1 bonus Egg & Wool!', 240, 'buyCoop')}
       <div class="font-semibold text-emerald-300 pt-2">⚒️ Blacksmith Tool Upgrades</div>
       ${nextCanCost ? craftRow('💧', nextCanCost.name, `Costs: ${nextCanCost.g}g + ${nextCanCost.qty} ${PACK_ITEMS[nextCanCost.ore].name}`, state.gold >= nextCanCost.g && state.inv.pack[nextCanCost.ore] >= nextCanCost.qty, 'upgradeCan') : `<div class="text-emerald-300 p-2 bg-white/5 rounded-xl">✓ Watering Can fully upgraded to Gold!</div>`}
@@ -1900,38 +1827,36 @@ function craftRow(icon, title, desc, ok, act) {
   return `<div class="flex items-center justify-between gap-2 bg-white/5 border border-white/10 rounded-xl p-2.5"><div class="flex items-center gap-2.5"><span class="text-xl">${icon}</span><div><div class="font-semibold text-white">${title}</div><div class="text-[11px] text-white/60">${desc}</div></div></div><button onclick="window._shopAction('${act}', 0)" ${ok ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl font-bold shrink-0 ${ok ? 'bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer' : 'bg-white/10 text-white/40 cursor-not-allowed'}">Craft</button></div>`;
 }
 
-const ANIMAL_NAMES = ['Pippin', 'Buttercup', 'Nutmeg', 'Daisy', 'Pebble', 'Maple', 'Biscuit', 'Cloud'];
-window._shopAction = (act, price) => {
+window._shopAction = (what, price) => {
   if (price > 0 && state.gold < price) return;
   let tab = 'shop';
   const p = state.inv.pack;
   const anyCrop = ['turnip','sunmelon','pumpkin','frostroot'].find(k => p[k] > 0);
-  if (act === 'cookVeg' && anyCrop) { p[anyCrop]--; p.meal_veg++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🥗 Veggie Medley!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
-  if (act === 'cookEgg' && p.egg > 0) { p.egg--; p.meal_egg++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🍳 Sunny Omelette!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
-  if (act === 'cookFish' && p.trout > 0) { p.trout--; p.meal_fish++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🍱 Grilled Brook Trout!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
-  if (act === 'cookFeast' && p.honey > 0 && anyCrop) { p.honey--; p[anyCrop]--; p.meal_feast++; state.stats.cooked++; playSfx('festival'); showToast('Cooked 🍲 Honey Glazed Feast! (Full ⚡ / 215g)', 'gold'); updateHUD(); saveGame(); openKitchenModal(); return; }
+  if (what === 'cookVeg' && anyCrop) { p[anyCrop]--; p.meal_veg++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🥗 Veggie Medley!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
+  if (what === 'cookEgg' && p.egg > 0) { p.egg--; p.meal_egg++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🍳 Sunny Omelette!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
+  if (what === 'cookFish' && p.trout > 0) { p.trout--; p.meal_fish++; state.stats.cooked++; playSfx('harvest'); showToast('Cooked 🍱 Grilled Brook Trout!', 'good'); updateHUD(); saveGame(); openKitchenModal(); return; }
+  if (what === 'cookFeast' && p.honey > 0 && anyCrop) { p.honey--; p[anyCrop]--; p.meal_feast++; state.stats.cooked++; playSfx('festival'); showToast('Cooked 🍲 Honey Glazed Feast! (Full ⚡ / 215g)', 'gold'); updateHUD(); saveGame(); openKitchenModal(); return; }
 
-  if (act === 'buySeeds') { state.gold -= price; state.inv.seeds += 3; }
-  else if (act === 'buyGlass') { state.gold -= price; state.inv.glass += 6; }
-  else if (act === 'buyPlanks') { state.gold -= price; state.inv.planks += 12; }
-  else if (act === 'buyCobble') { state.gold -= price; state.inv.cobble += 12; }
-  else if (act === 'buyTorches') { state.gold -= price; state.inv.torches += 6; }
-  else if (act === 'buySprinkler') { tab = 'forge'; state.gold -= price; state.inv.sprinklers++; }
-  else if (act === 'buyBeehive') { tab = 'forge'; state.gold -= price; state.inv.beehives++; }
-  else if (act === 'buyScarecrow') { tab = 'forge'; state.gold -= price; state.inv.scarecrows++; }
-  else if (act === 'buyKeg') { tab = 'forge'; state.gold -= price; state.inv.kegs++; }
-  else if (act === 'buyCoop') { tab = 'forge'; state.gold -= price; state.inv.coops++; }
-  else if (act === 'buyChicken' || act === 'buySheep') {
-    tab = 'ranch'; state.gold -= price;
-    const name = ANIMAL_NAMES[state.animals.length % ANIMAL_NAMES.length];
-    state.animals.push({ id: 'a'+Date.now(), kind: act==='buyChicken'?'chicken':'sheep', name, x: 5.2+Math.random()*1.6, y: 9.0, z: 22.0+Math.random()*2.6, homeX: 5.6, homeZ: 23.2, vx: 0, vz: 0, yaw: 0, timer: 1.5, hearts: 1, pettedToday: false, readyDrop: false });
-    showToast(`Welcome ${name} to your pasture!`, 'good');
-  } else if (act === 'upgradeCan') {
+  if (what === 'buySeeds') { state.gold -= price; state.inv.seeds += 3; }
+  else if (what === 'buyGlass') { state.gold -= price; state.inv.glass += 6; }
+  else if (what === 'buyPlanks') { state.gold -= price; state.inv.planks += 12; }
+  else if (what === 'buyCobble') { state.gold -= price; state.inv.cobble += 12; }
+  else if (what === 'buyTorches') { state.gold -= price; state.inv.torches += 6; }
+  else if (what === 'buySprinkler') { tab = 'forge'; state.gold -= price; state.inv.sprinklers++; }
+  else if (what === 'buyBeehive') { tab = 'forge'; state.gold -= price; state.inv.beehives++; }
+  else if (what === 'buyScarecrow') { tab = 'forge'; state.gold -= price; state.inv.scarecrows++; }
+  else if (what === 'buyKeg') { tab = 'forge'; state.gold -= price; state.inv.kegs++; }
+  else if (what === 'buyCoop') { tab = 'forge'; state.gold -= price; state.inv.coops++; }
+  else if (what === 'buyChest') { tab = 'forge'; state.gold -= price; state.inv.chests++; }
+  else if (what === 'buyChicken' || what === 'buySheep') {
+    act({ t: 'animal', kind: what === 'buyChicken' ? 'chicken' : 'sheep' }, { pay: (k) => { state.gold -= k * price; }, now() { playSfx('coin'); }, done(r) { showToast(`Welcome ${r.name} to your pasture!`, 'good'); } });
+    openShopModal('ranch'); return;
+  } else if (what === 'upgradeCan') {
     tab = 'forge';
     if (state.tools.canLevel === 1 && state.gold >= 180 && p.copper >= 2) { state.gold -= 180; p.copper -= 2; state.tools.canLevel = 2; state.maxWater = 24; state.waterLevel = 24; showToast('Upgraded to Copper Watering Can!', 'gold'); }
     else if (state.tools.canLevel === 2 && state.gold >= 320 && p.gold >= 2) { state.gold -= 320; p.gold -= 2; state.tools.canLevel = 3; state.maxWater = 40; state.waterLevel = 40; showToast('Upgraded to Gold Watering Can!', 'gold'); }
     else return;
-  } else if (act === 'upgradePick') {
+  } else if (what === 'upgradePick') {
     tab = 'forge';
     if (state.tools.pickLevel === 1 && state.gold >= 180 && p.copper >= 2) { state.gold -= 180; p.copper -= 2; state.tools.pickLevel = 2; showToast('Upgraded to Copper Pickaxe (2× Ore)!', 'gold'); }
     else if (state.tools.pickLevel === 2 && state.gold >= 340 && p.iron >= 2) { state.gold -= 340; p.iron -= 2; state.tools.pickLevel = 3; showToast('Upgraded to Gold Pickaxe!', 'gold'); }
@@ -1940,7 +1865,11 @@ window._shopAction = (act, price) => {
   playSfx('coin'); updateHUD(); saveGame(); openShopModal(tab);
 };
 window._sellAndClose = () => { sellAllGoods(); closeModal(); };
-window._resetSave = () => { stopFishing(); previewSeason = null; localStorage.removeItem(SAVE_KEY); state = createDefaultState(); Object.assign(player, { x: 11.5, y: 9.001, z: 26.2, vx: 0, vy: 0, vz: 0, yaw: -0.24, pitch: -0.24, onGround: true }); terrain.clear(); newValley(newSeed()); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD(); closeModal(); showToast('Started a fresh valley!', 'info'); };
+window._resetSave = () => {
+  if (link) return; stopFishing(); try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+  valley.fresh(newSeed()); freshPlayer(); landChanged(); closeModal(); showToast('Started a fresh valley!', 'info');
+};
+window._toDoor = () => { closeModal(); saveNow(); online.start(); };
 window._openShop = openShopModal; window._closeModal = closeModal;
 window._hostFestival = () => { closeModal(); startFestivalNow(); };
 
@@ -2052,12 +1981,17 @@ function updateDigging(dt) {
 }
 let joyPointerId = null, jumpPointerId = null, lookPointerId = null, lookDragDist = 0, lastPtrX = 0, lastPtrY = 0, touchOverride = null;
 
+const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target && e.target.tagName);
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+window.addEventListener('focusin', (e) => { if (typing(e)) for (const k in keys) keys[k] = false; });
 window.addEventListener('keydown', (e) => {
+  if (paused || typing(e)) return;
   if (state.modalOpen) { if (e.code === 'Escape') closeModal(); return; }
   keys[e.code] = true;
   if (e.code >= 'Digit1' && e.code <= 'Digit9') selectSlot(Number(e.code.replace('Digit', '')) - 1);
   else if (e.code === 'Digit0') selectSlot(9);
   else if (e.code === 'KeyN') sleepNextDay();
+  else if (e.code === 'Enter' && link) { e.preventDefault(); online.openChat(); }
   else if (e.code === 'KeyV') toggleCamera();
   else if (e.code === 'KeyH' && !state.indoor) goHome();
 });
@@ -2170,16 +2104,32 @@ function walkTo(who, dt, allowed) {
   const here = footingAt(who.x, who.z, who.y); if (here !== null) who.y += (here + 0.01 - who.y) * Math.min(1, dt * 12);
 }
 
+// Where creature `who` heads during turn `n`: chosen by the numbers, so every phone picks the same place
+const SLIMES = [{ x: 26.5, z: 4.2, color: [0.36, 0.92, 0.56] }, { x: 30.2, z: 3.8, color: [0.42, 0.78, 1.00] }];
+function roam(who, n, hx, hz, rx, rz) {
+  n = n % 1000000; if (hash3(n, who, 1, 5) < 0.4) n--;                      // sometimes just stay put
+  const a = hash3(n, who, 2, 5) * Math.PI * 2, r = 0.35 + 0.65 * hash3(n, who, 3, 5); return [hx + Math.cos(a) * rx * r, hz + Math.sin(a) * rz * r];
+}
+function wander(who, id, t, turn, hx, hz, rx, rz, speed) {
+  const [gx, gz] = roam(id, Math.floor(t / turn + id * 0.37), hx, hz, rx, rz), dx = gx - who.x, dz = gz - who.z, d = Math.hypot(dx, dz);
+  if (d > 9) { const y = footingAt(gx, gz, 9); if (y !== null) { who.x = gx; who.z = gz; who.y = y; } }
+  if (d < 0.08) { who.vx = 0; who.vz = 0; return; }
+  const v = Math.min(speed, d * 4); who.vx = dx / d * v; who.vz = dz / d * v; who.yaw = Math.atan2(-who.vx, -who.vz);
+}
+
 function updateSimulation(dt) {
-  if (state.modalOpen) return;
-  state.timeMinutes += dt * 2.5;
-  if (state.timeMinutes >= 24 * 60) state.timeMinutes -= 24 * 60;
+  if (player.camY == null) player.camY = player.y;
+  if (paused) { for (const cl of clouds) cl.x += cl.speed * dt; return; }
+  if (link) state.timeMinutes = (clock.m + (Date.now() - clock.at) / 1000 * MINUTES_PER_SECOND) % 1440;   // friends share one clock, menus or not
+  else { if (state.modalOpen) return; state.timeMinutes = (state.timeMinutes + dt * MINUTES_PER_SECOND) % 1440; }
+  const still = state.modalOpen || !!(link && link.asleep);
+  if (still) for (const k in keys) keys[k] = false;
   if (keys['KeyQ']) player.yaw += dt * 1.9;
   if (keys['KeyE']) player.yaw -= dt * 1.9;
 
   if (!fishing.active) {
     const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw), rightX = Math.cos(player.yaw), rightZ = -Math.sin(player.yaw);
-    let inputFwd = joyVec.y, inputRight = joyVec.x;
+    let inputFwd = still ? 0 : joyVec.y, inputRight = still ? 0 : joyVec.x;
     if (keys['KeyW']||keys['ArrowUp']) inputFwd += 1; if (keys['KeyS']||keys['ArrowDown']) inputFwd -= 1;
     if (keys['KeyD']||keys['ArrowRight']) inputRight += 1; if (keys['KeyA']||keys['ArrowLeft']) inputRight -= 1;
     const ilen = Math.hypot(inputFwd, inputRight), speed = state.indoor ? 4.0 : 5.4;
@@ -2231,34 +2181,21 @@ function updateSimulation(dt) {
   for (const sm of smokeParticles) { sm.age += dt; sm.y += dt*0.65; sm.x += Math.sin(sm.age*1.5)*dt*0.16; if (sm.y > 19.6) { sm.x = 7.2; sm.y = 15.8; sm.z = 15.3; sm.age = 0; } }
   for (const ff of fireflies) { ff.phase += dt*1.8; ff.x += Math.cos(ff.phase)*dt*0.3; ff.z += Math.sin(ff.phase*0.8)*dt*0.3; }
 
-  for (const npc of state.npcs) {
-    npc.walkTimer -= dt;
-    if (npc.walkTimer <= 0) {
-      npc.walkTimer = 2.0 + Math.random()*2.6;
-      if (Math.random() < 0.48) { npc.vx = 0; npc.vz = 0; }
-      else {
-        const ang = Math.random()*Math.PI*2;
-        // During a Festival, all villagers gather around Turnip Square!
-        const hx = state.festivalActive ? 23.5 : npc.homeX;
-        const hz = state.festivalActive ? 21.0 : npc.homeZ;
-        const dx = (hx + Math.cos(ang)*2.3) - npc.x, dz = (hz + Math.sin(ang)*2.3) - npc.z, l = Math.hypot(dx, dz)||1;
-        npc.vx = (dx/l)*1.15; npc.vz = (dz/l)*1.15; npc.yaw = Math.atan2(-npc.vx, -npc.vz);
-      }
-    }
-    walkTo(npc, dt, () => true);
-  }
-
+  // Villagers and animals wander to the same spots at the same moments on everyone's screen
+  const t = (Date.now() + clock.shift) / 1000;
+  state.npcs.forEach((npc, i) => {
+    const fair = state.festivalActive; wander(npc, 10 + i, t, 4.2, fair ? 23.5 : npc.homeX, fair ? 21.0 : npc.homeZ, 2.3, 2.3, 1.15); walkTo(npc, dt, () => true);
+  });
   for (const ani of state.animals) {
-    ani.timer -= dt;
-    if (ani.timer <= 0) {
-      ani.timer = 1.6 + Math.random()*2.4;
-      if (Math.random() < 0.45) { ani.vx = 0; ani.vz = 0; }
-      else { const ang = Math.random()*Math.PI*2, dx = (ani.homeX+Math.cos(ang)*1.7)-ani.x, dz = (ani.homeZ+Math.sin(ang)*2.0)-ani.z, l = Math.hypot(dx,dz)||1; ani.vx = (dx/l)*0.85; ani.vz = (dz/l)*0.85; ani.yaw = Math.atan2(-ani.vx, -ani.vz); }
-    }
-    walkTo(ani, dt, (x, z) => x > 3.2 && x < 7.2 && z > 20.5 && z < 25.5);
+    const n = Number(ani.id.slice(1)) % 1000 || 7;
+    if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), 5.4, 23.1, 1.5, 1.8); Object.assign(ani, { x: at[0], y: 9, z: at[1], vx: 0, vz: 0, yaw: n }); }
+    wander(ani, 100 + n, t, 3.4, 5.4, 23.1, 1.5, 1.8, 0.85); walkTo(ani, dt, (x, z) => x > 3.2 && x < 7.2 && z > 20.5 && z < 25.5);
   }
-
-  for (const sl of state.slimes) { if (!sl.alive) continue; sl.phase += dt*3.4; sl.x = sl.homeX+Math.sin(sl.phase*0.45)*1.1; sl.z = sl.homeZ+Math.cos(sl.phase*0.35)*0.8; sl.y = 3.0+Math.abs(Math.sin(sl.phase))*0.45; }
+  state.slimes.forEach((sl, i) => {
+    const h = SLIMES[i % 2]; sl.color = h.color; sl.phase = (t * 3.4 + i * 2.1) % 6283.2;
+    sl.x = h.x + Math.sin(sl.phase * 0.45) * 1.1; sl.z = h.z + Math.cos(sl.phase * 0.35) * 0.8; sl.y = 3.0 + Math.abs(Math.sin(sl.phase)) * 0.45;
+  });
+  if (link) link.tick([player.x, player.y, player.z, player.yaw, (state.indoor ? 1 : 0) | (player.swingTimer > 0 ? 2 : 0)], dt);
   for (let i = burstParticles.length - 1; i >= 0; i--) { const p = burstParticles[i]; p.life -= dt; if (p.life <= 0) { burstParticles.splice(i, 1); continue; } p.vy -= 9.8*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt; }
   const fallSpeed = viewSeasonIdx() === 3 ? 1.45 : 0.65;
   for (const p of ambientParticles) {
@@ -2297,6 +2234,26 @@ function pushChibiCharacter(arr, alphaArr, x, y, z, yaw, walkPhase, cfg, swingin
     pushCylinder(arr, x, headY+0.21, z, 0.28, 0.22, 0.16, cfg.hatCol[0], cfg.hatCol[1], cfg.hatCol[2], 12);
     pushCylinder(arr, x, headY+0.21, z, 0.29, 0.27, 0.055, 0.86, 0.34, 0.30, 12);
   } else if (cfg.hat === 'bandana') pushCylinder(arr, x, headY+0.13, z, 0.30, 0.29, 0.08, cfg.hatCol[0], cfg.hatCol[1], cfg.hatCol[2], 12);
+}
+
+const farmer = (look) => ({ shirt: lookColor(look), pants: [0.24,0.28,0.38], hair: [0.36,0.22,0.14], skin: [0.97,0.83,0.72], hat: 'sunhat', hatCol: [0.96,0.84,0.50], backpack: [0.68,0.44,0.26] });
+// Friends who are in the same place as you (outside, or in the farmhouse)
+const friendsHere = () => link ? [...link.people.values()].filter(q => q.at && !!(q.at[4] & 1) === state.indoor) : [];
+function drawFriends(dyn, dynAlpha, tSec) {
+  for (const q of friendsHere()) {
+    const [x, y, z, yaw, flags] = q.at; if (Math.hypot(x - player.x, z - player.z) > 90) continue;
+    const from = dyn.length; pushChibiCharacter(dyn, dynAlpha, x, y, z, yaw, q.moving ? q.walk : 0, farmer(q.look), !!(flags & 2), Math.sin(tSec*2.8 + q.uid)*0.012); if (!state.indoor) shadeFrom(dyn, from, x, y + 1, z);
+  }
+}
+function friendLabels() {
+  let html = '';
+  for (const q of friendsHere()) {
+    const d = Math.hypot(q.at[0] - player.x, q.at[2] - player.z); if (d > 70) continue;
+    const pt = projectToScreen(lastVP, q.at[0], q.at[1] + 1.98, q.at[2], canvas.clientWidth, canvas.clientHeight); if (!pt || pt.x < -40 || pt.x > canvas.clientWidth + 40 || pt.y < 0 || pt.y > canvas.clientHeight) continue;
+    const said = q.said && Date.now() - q.saidAt < 7000 ? `<div class="bg-white text-slate-900 rounded-xl px-2 py-1 mb-1 text-[11px] font-medium max-w-[180px] whitespace-normal text-center" style="text-shadow:none">${esc(q.said)}</div>` : '';
+    html += `<div class="floating-label flex flex-col items-center" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${said}<div class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-900/75 text-white border border-sky-200/40">${esc(q.name)}${q.asleep ? ' 💤' : ''}</div></div>`;
+  }
+  return html;
 }
 
 function pushFarmAnimal(arr, alphaArr, ani, tSec) {
@@ -2401,7 +2358,7 @@ function renderFrame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
   const tSec = (now * 0.001) % 628.3185;
   updateSimulation(dt); resize(); updateHomePill(dt);
-  if (!state.indoor) terrain.update(player.x, player.z, 7);
+  if (paused && !state.indoor) terrain.update(18, 18, 7); else if (!state.indoor) terrain.update(player.x, player.z, 7);
   clockTickAccum += dt;
   if (clockTickAccum > 0.5) { clockTickAccum = 0; document.getElementById('clock-label').textContent = formatClock(state.timeMinutes); }
 
@@ -2430,6 +2387,7 @@ function renderFrame(now) {
   } else {
     eye = [player.x, (state.indoor ? player.y : player.camY)+1.50, player.z]; target = [eye[0]+lookDir[0], eye[1]+lookDir[1], eye[2]+lookDir[2]];
   }
+  if (paused && !state.indoor) { const a = now * 0.00004; eye = [18 + Math.sin(a) * 27, 23, 18 + Math.cos(a) * 27]; target = [18, 11.5, 18]; }     // a slow look around the farm behind the front door
   lastEye = eye;
   const proj = mat4Perspective(58*Math.PI/180, canvas.width/Math.max(1, canvas.height), 0.1, terrain.radius * 16 + 60);
   const view = mat4LookAt(eye, target, [0, 1, 0]);
@@ -2451,13 +2409,9 @@ function renderFrame(now) {
     gl.disable(gl.BLEND);
     drawWorldBuffer(indoorBuf, indoorVertCount);
 
-    if (state.thirdPerson) {
-      pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, {
-        shirt: [0.28,0.56,0.84], pants: [0.24,0.28,0.38], hair: [0.36,0.22,0.14], skin: [0.97,0.83,0.72],
-        hat: 'sunhat', hatCol: [0.96,0.84,0.50], backpack: [0.68,0.44,0.26]
-      }, player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
-      const dynF32 = new Float32Array(dyn); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dynF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynBuf, dynF32.length/13);
-    }
+    drawFriends(dyn, dynAlpha, tSec);
+    if (state.thirdPerson) pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
+    if (dyn.length) { const dynF32 = new Float32Array(dyn); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dynF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynBuf, dynF32.length/13); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     if (dynAlpha.length > 0) { const daF32 = new Float32Array(dynAlpha); gl.bindBuffer(gl.ARRAY_BUFFER, dynAlphaBuf); gl.bufferData(gl.ARRAY_BUFFER, daF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynAlphaBuf, daF32.length/13); }
     gl.depthMask(true); gl.enable(gl.CULL_FACE);
@@ -2518,12 +2472,10 @@ function renderFrame(now) {
 
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
     if (nearHome) for (const npc of state.npcs) { if (!close(npc, 55)) continue; const from = dyn.length; pushChibiCharacter(dyn, dynAlpha, npc.x, npc.y, npc.z, npc.yaw, Math.hypot(npc.vx,npc.vz)>0.05 ? now*0.008 : 0, npc, false, Math.sin(tSec*2.5+npc.x)*0.015); shadeFrom(dyn, from, npc.x, npc.y + 1, npc.z); }
+    drawFriends(dyn, dynAlpha, tSec);
     if (state.thirdPerson && camGap > 1.1) {
       const from = dyn.length;
-      pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, {
-        shirt: [0.28,0.56,0.84], pants: [0.24,0.28,0.38], hair: [0.36,0.22,0.14], skin: [0.97,0.83,0.72],
-        hat: 'sunhat', hatCol: [0.96,0.84,0.50], backpack: [0.68,0.44,0.26]
-      }, player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
+      pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
     if (nearHome) for (const ani of state.animals) if (close(ani, 50)) pushFarmAnimal(dyn, dynAlpha, ani, tSec);
@@ -2596,12 +2548,12 @@ function renderFrame(now) {
       drawBlockOutline(x, y, z, [1.0, 0.95, 0.62, 0.9]);
       if (cropHere) {
         const def = CROPS_DB[cropHere.id], ripe = cropHere.stage >= def.growDays;
-        const gh = hasGreenhouseRoof(x, hoveredHit.type==='crop'?y:y+1, z);
-        const sc = hasNearbyScarecrow(x, hoveredHit.type==='crop'?y:y+1, z);
+        const gh = valley.underGlass(x, hoveredHit.type==='crop'?y:y+1, z);
+        const sc = valley.hasNear(x, hoveredHit.type==='crop'?y:y+1, z, B.SCARECROW, 3);
         hoverText.textContent = `${def.icon} ${def.name} (${ripe?'RIPE! Tap to Harvest':`Stage ${cropHere.stage}/${def.growDays}`})${gh?' • 🪟':''}${sc?' • 🌾2×':''}`;
       } else if (block === B.KEG) {
         const k = kegs.get(`${x},${y},${z}`);
-        hoverText.textContent = k&&k.ready ? '🍾 Artisan Keg — READY! Tap to Collect (175g)' : (k&&k.itemName ? `🛢️ Brewing ${k.itemName}...` : '🛢️ Artisan Keg — Tap to Brew!');
+        hoverText.textContent = k&&k.ready ? '🍾 Artisan Keg — READY! Tap to Collect (175g)' : (k&&k.item ? `🛢️ Brewing ${PACK_ITEMS[k.item].artisan}...` : '🛢️ Artisan Keg — Tap to Brew!');
       } else if (block === B.BEEHIVE) {
         const bh = beehives.get(`${x},${y},${z}`);
         hoverText.textContent = bh&&bh.ready ? '🍯 Wooden Beehive — Honey READY! Tap to Collect' : '🐝 Wooden Beehive — Making Honey overnight';
@@ -2621,22 +2573,56 @@ function renderFrame(now) {
     gl.disableVertexAttribArray(locPart.aPos); gl.disableVertexAttribArray(locPart.aColor); gl.disableVertexAttribArray(locPart.aSize);
   }
 
-  labelsLayer.innerHTML = lblHtml;
+  labelsLayer.innerHTML = lblHtml + friendLabels();
   requestAnimationFrame(renderFrame);
 }
 
 // =========================================================================
 // 16. BOOTSTRAP
 // =========================================================================
-newValley(world.seed);
-const loaded = loadGame();
+// Shows a different piece of land (another valley, or a fresh one)
+function landChanged() {
+  terrain.clear(); if (!state.indoor) freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
+}
+
+// What online.js may do to the game
+const online = createOnline({
+  toast: showToast, modal: openModal, closeModal, keep, refresh() { updateHUD(); redrawChest(); }, stuff: ownThings,
+  look(i) { if (i != null) state.look = i; return state.look; },
+  pause(on) { paused = on; document.body.classList.toggle('at-door', on); if (on) { stopFishing(); resetJoystick(); closeModal(); } },
+
+  startSolo() {
+    link = null; if (!soloLoaded) { valley.fresh(newSeed()); freshPlayer(); loadGame(); landChanged(); soloLoaded = true; }
+    updateHUD(); showToast(state.seenDay || state.day > 1 ? `Welcome back to Turnip Bottom (Day ${state.day})!` : 'Welcome to Turnip Bottom! Tap your Farmhouse Door to go in, or hold the Pickaxe on the ground to dig.', 'good');
+  },
+  enterShared(me, m) {
+    stopFishing(); soloLoaded = false; const place = { ...player }, day = state.seenDay;
+    valley.fromSave({ seed: m.seed, ...m.valley }, m.edits); if (m.slimes) valley.slimes = m.slimes.map(q => ({ ...q }));
+    link = me; setClock(m.valley.minutes, m.offset);
+    if (m.again) Object.assign(player, place); else { freshPlayer(); if (m.stuff) loadThings(m.stuff); else state.seenDay = state.day; }
+    if ((m.again ? day : state.seenDay) !== state.day) newDayForMe();
+    landChanged();
+  },
+  leftShared() { link = null; closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
+
+  // Does an action here before the server has answered
+  guess(a, trusted) { const r = valley.apply(a, { trusted }); if (r.ok) settle(valley.takeDelta()); return r; },
+  // Loads what really happened
+  changed(d) {
+    if (!d) return; const fair = state.festivalActive, day = state.day; valley.load(d); if (d.v) setClock(d.v.minutes);
+    settle(d); if (!fair && state.festivalActive && day === state.day) festivalBegins();
+    if (d.b && !state.indoor && collidesPlayer(player.x, player.y, player.z)) freePlayer();
+    if (d.x) redrawChest(); if (d.v || d.a) updateHUD();
+  },
+  morning
+});
+function setClock(m, shift) { clock.m = m; clock.at = Date.now(); if (shift != null) clock.shift = shift; valley.minutes = m; }
+
+loadGame();
 buildIndoorMesh();
-rebuildWorldMesh();
-if (!state.indoor) freePlayer();
-terrain.update(player.x, player.z, 500);
-updateHUD();
-showToast(loaded ? `Welcome back to Turnip Bottom (Day ${state.day})!` : 'Welcome to Turnip Bottom! Tap your Farmhouse Door to go in, or hold the Pickaxe on the ground to dig.', 'good');
+landChanged();
 requestAnimationFrame(renderFrame);
+online.start();
 
 // Keep the time of day and position current, including when the tab or app is closed
 setInterval(() => { if (!document.hidden) saveGame(); }, 15000);
@@ -2644,4 +2630,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { get state() { return state; }, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: PACK_ITEMS };
+if (__TEST__) window.__game = { get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: PACK_ITEMS };

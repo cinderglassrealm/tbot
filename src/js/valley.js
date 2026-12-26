@@ -1,0 +1,278 @@
+// The rules of a valley: what happens when somebody digs, builds, plants, waters, pets, brews or sleeps.
+// The server runs this file for shared valleys, and each phone runs it too: on its own when playing alone,
+// and as a quick guess (which the server then confirms or corrects) when playing together.
+//
+// What belongs to the valley lives here. What belongs to one player (gold, bag, energy, tools) stays with the player.
+// `apply()` takes one action and returns { ok, why, got, note }. `got` is what the player gets to keep.
+// Everything that changed is collected in a "delta", which other players' phones load with `load()`.
+import { World, B, NON_SOLID, GEN_VERSION, Y_MIN } from './world.js';
+
+export const GROW_DAYS = { turnip: 2, sunmelon: 3, pumpkin: 3, frostroot: 2 };
+export const SEASON_CROPS = ['turnip', 'sunmelon', 'pumpkin', 'frostroot'];
+export const BREWABLE = ['turnip', 'sunmelon', 'pumpkin', 'frostroot', 'egg', 'wool', 'honey', 'trout', 'koi'];
+export const BUILDS = {
+  planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
+  beehives: B.BEEHIVE, scarecrows: B.SCARECROW, kegs: B.KEG, coops: B.COOP, chests: B.CHEST
+};
+export const PACK_KEYS = ['turnip', 'sunmelon', 'pumpkin', 'frostroot', 'egg', 'wool', 'honey', 'trout', 'koi', 'copper', 'iron', 'gold', 'jelly', 'artisan', 'meal_veg', 'meal_egg', 'meal_fish', 'meal_feast'];
+export const CHEST_KEYS = [...PACK_KEYS, 'seeds', ...Object.keys(BUILDS).filter(k => k !== 'chests')];
+export const CHEST_MAX = 9999, MAX_ANIMALS = 24;
+export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE]);
+export const MINUTES_PER_SECOND = 2.5;
+
+const ANIMAL_NAMES = ['Pippin', 'Buttercup', 'Nutmeg', 'Daisy', 'Pebble', 'Maple', 'Biscuit', 'Cloud'];
+const ORE = { [B.COPPER_ORE]: 'copper', [B.IRON_ORE]: 'iron', [B.GOLD_ORE]: 'gold' };
+const DIG_GIVES = {
+  [B.PLANKS]: 'planks', [B.STONE]: 'cobble', [B.COBBLE]: 'cobble', [B.DEEPSTONE]: 'cobble', [B.GRASS]: 'dirt', [B.DIRT]: 'dirt', [B.SNOW]: 'dirt',
+  [B.TILLED]: 'dirt', [B.WET_TILLED]: 'dirt', [B.SAND]: 'sand', [B.GLASS]: 'glass', [B.TORCH]: 'torches', [B.SPRINKLER]: 'sprinklers', [B.SCARECROW]: 'scarecrows',
+  [B.COOP]: 'coops', [B.BEEHIVE]: 'beehives', [B.KEG]: 'kegs', [B.CHEST]: 'chests'
+};
+const LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] };
+const GUESTS_MAY = new Set(['slime']);
+const whole = (n) => Number.isInteger(n);
+const no = (why) => ({ ok: false, why });
+
+export class Valley {
+  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.fresh(seed); }
+
+  fresh(seed) {
+    this.world.reset(seed); this.world.loadEdits([]);
+    for (const m of [this.crops, this.kegs, this.hives, this.chests]) m.clear();
+    this.day = 1; this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
+    this.animals = [{ id: 'a1', kind: 'chicken', name: 'Clover', hearts: 1, pettedToday: false, readyDrop: false }, { id: 'a2', kind: 'sheep', name: 'Mallow', hearts: 1, pettedToday: false, readyDrop: false }];
+    this.slimes = [{ id: 's1', hp: 2, alive: true }, { id: 's2', hp: 2, alive: true }];
+    this.kegs.set('11,9,18', { item: null, ready: false });
+    for (const [k, stage] of [['9,9,22', 2], ['9,9,23', 2], ['10,9,22', 1], ['10,9,23', 1]]) this.crops.set(k, { id: 'turnip', stage, wateredToday: true });
+    this.delta = null;
+  }
+
+  // ---- saving
+  toSave() {
+    return {
+      gen: GEN_VERSION, seed: this.world.seed, day: this.day, season: this.seasonIdx, minutes: this.minutes, festival: this.festival, animals: this.animals,
+      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests]
+    };
+  }
+  fromSave(s, edits) {
+    this.fresh(s.seed); this.world.loadEdits(edits);
+    Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
+    if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
+    if (Array.isArray(s.animals)) this.animals = s.animals.map(a => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
+    for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests]]) { map.clear(); for (const [k, v] of list || []) map.set(k, v); }
+  }
+
+  // ---- changing things (every change is noted so it can be sent on)
+  note(kind, v) { const d = this.delta || (this.delta = {}); (d[kind] || (d[kind] = [])).push(v); }
+  takeDelta() { const d = this.delta; this.delta = null; return d; }
+  setB(x, y, z, id) { if (this.world.setBlock(x, y, z, id)) this.note('b', [x, y, z, id]); }
+  put(kind, map, key, v) { if (v) map.set(key, v); else map.delete(key); this.note(kind, [key, v ? { ...v } : null]); }
+  setCrop(k, v) { this.put('c', this.crops, k, v); }
+  setKeg(k, v) { this.put('k', this.kegs, k, v); }
+  setHive(k, v) { this.put('h', this.hives, k, v); }
+  setChest(k, v) { this.put('x', this.chests, k, v); }
+  noteWhen() { const d = this.delta || (this.delta = {}); d.v = { day: this.day, season: this.seasonIdx, festival: this.festival, minutes: this.minutes }; }
+
+  // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
+  load(d) {
+    for (const [x, y, z, id] of d.b || []) this.world.setBlock(x, y, z, id);
+    for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) for (const [k, v] of d[kind] || []) { if (v) map.set(k, v); else map.delete(k); }
+    for (const [kind, list] of [['a', this.animals], ['s', this.slimes]]) for (const v of d[kind] || []) { const old = list.find(q => q.id === v.id); if (old) Object.assign(old, v); else list.push({ ...v }); }
+    if (d.v) Object.assign(this, { day: d.v.day, seasonIdx: d.v.season, festival: d.v.festival, minutes: d.v.minutes });
+  }
+
+  // How things really stand around an action, to put right a phone that guessed wrong
+  truthNear(a) {
+    const d = { b: [], c: [], k: [], h: [], x: [] };
+    if (whole(a.x) && whole(a.y) && whole(a.z)) {
+      const wide = a.t === 'water' ? 1 : 0;
+      for (let dx = -wide; dx <= wide; dx++) for (let dz = -wide; dz <= wide; dz++) for (let dy = -2; dy <= 2; dy++) {
+        const x = a.x + dx, y = a.y + dy, z = a.z + dz, k = `${x},${y},${z}`;
+        d.b.push([x, y, z, this.world.getBlock(x, y, z)]);
+        for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) d[kind].push([k, map.get(k) || null]);
+      }
+    }
+    if (a.t === 'pet') d.a = this.animals.filter(q => q.id === a.id);
+    if (a.t === 'slime') d.s = this.slimes.filter(q => q.id === a.id);
+    return d;
+  }
+
+  hasNear(x, y, z, id, r) { for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (this.world.getBlock(x + dx, y, z + dz) === id) return true; return false; }
+  underGlass(x, y, z) { for (let dy = 1; dy <= 7; dy++) if (this.world.getBlock(x, y + dy, z) === B.GLASS) return true; return false; }
+
+  // ---- one action. who = { trusted, x, y, z } (position is only checked when it's known)
+  apply(a, who = { trusted: true }) {
+    if (!a || typeof a.t !== 'string') return no('huh');
+    if (!who.trusted && !GUESTS_MAY.has(a.t)) return no('guest');
+    const fn = Object.prototype.hasOwnProperty.call(ACTIONS, a.t) ? ACTIONS[a.t] : null; if (!fn) return no('huh');
+    if ('x' in a || fn.spot) {
+      if (!whole(a.x) || !whole(a.y) || !whole(a.z)) return no('huh');
+      if (Number.isFinite(who.x) && Math.hypot(a.x + 0.5 - who.x, a.y - who.y, a.z + 0.5 - who.z) > 13) return no('far');
+    }
+    return fn(this, a, `${a.x},${a.y},${a.z}`, who) || { ok: true };
+  }
+
+  // ---- a new morning
+  newDay() {
+    const w = this.world;
+    this.day++; if ((this.day - 1) % 4 === 0) this.seasonIdx = (this.seasonIdx + 1) % 4;
+    this.minutes = 7 * 60 + 30;
+    const report = { grown: 0, frosted: 0, watered: 0, kegs: 0, honey: 0 };
+    if (this.festival) this.setB(24, 9, 20, B.AIR);
+    this.festival = this.day % 4 === 0;
+    if (this.festival) this.setB(24, 9, 20, B.FESTIVAL_BOOTH);
+
+    for (const [k, keg] of this.kegs) if (keg.item && !keg.ready) { this.setKeg(k, { ...keg, ready: true }); report.kegs++; }
+    for (const [k] of this.hives) { this.setHive(k, { ready: true }); report.honey++; }
+    for (const an of this.animals) { an.readyDrop = true; an.pettedToday = false; this.note('a', { ...an }); }
+    for (const sl of this.slimes) { sl.alive = true; sl.hp = 2; this.note('s', { ...sl }); }
+
+    for (const [k, c] of this.crops) {
+      const [x, y, z] = k.split(',').map(Number);
+      const next = { ...c, wateredToday: false };
+      if (c.wateredToday || w.getBlock(x, y - 1, z) === B.WET_TILLED) {
+        if (this.seasonIdx === 3 && c.id !== 'frostroot' && !this.underGlass(x, y, z)) report.frosted++;
+        else if (c.stage < GROW_DAYS[c.id]) { next.stage++; report.grown++; }
+      }
+      this.setCrop(k, next);
+    }
+    for (const [x, y, z] of w.all(B.WET_TILLED)) this.setB(x, y, z, B.TILLED);
+    for (const [x, y, z] of w.all(B.SPRINKLER)) report.watered += this.sprinkle(x, y, z);
+
+    // Grass creeps back over open dirt next to it
+    const regrow = [];
+    for (const e of w.edits.values()) for (const [i, id] of e.cells) {
+      if (id !== B.DIRT) continue;
+      const x = e.cx * 16 + (i & 15), z = e.cz * 16 + ((i >> 4) & 15), y = (i >> 8) + Y_MIN;
+      if (w.topAt(x, z) === y && w.getBlock(x, y + 1, z) === B.AIR && [[1,0],[-1,0],[0,1],[0,-1]].some(([dx, dz]) => [-1, 0, 1].some(dy => w.getBlock(x + dx, y + dy, z + dz) === B.GRASS))) regrow.push([x, y, z]);
+    }
+    for (const [x, y, z] of regrow) this.setB(x, y, z, B.GRASS);
+    this.noteWhen();
+    return report;
+  }
+
+  sprinkle(x, y, z) {
+    let n = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const b = this.world.getBlock(x + dx, y - 1, z + dz); if (b !== B.TILLED && b !== B.WET_TILLED) continue;
+      this.wet(x + dx, y - 1, z + dz); n++;
+    }
+    return n;
+  }
+  wet(x, y, z) { this.setB(x, y, z, B.WET_TILLED); const k = `${x},${y + 1},${z}`, c = this.crops.get(k); if (c && !c.wateredToday) this.setCrop(k, { ...c, wateredToday: true }); }
+
+  // Water beside or above a new hole flows in and drops to the bottom
+  letWaterIn(x, y, z) {
+    const w = this.world;
+    if (![[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]].some(([dx, dy, dz]) => w.getBlock(x + dx, y + dy, z + dz) === B.WATER)) return;
+    for (let n = 0; n < 24 && w.getBlock(x, y - n, z) === B.AIR; n++) this.setB(x, y - n, z, B.WATER);
+  }
+}
+
+const ACTIONS = {
+  dig(v, { x, y, z, lv }, key) {
+    const w = v.world, block = w.getBlock(x, y, z);
+    if (block === B.AIR || block === B.WATER) return no('gone');
+    if (!w.canEdit(x, y, z)) return no('bottom');
+    if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no('fixture');
+    const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null; let note = null;
+    if (ORE[block]) got.pack[ORE[block]] = lv >= 2 ? 2 : 1;
+    else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
+    else if (DIG_GIVES[block]) got.inv[DIG_GIVES[block]] = 1;
+    if (tree) note = 'tree';
+    if (block === B.CHEST) { const c = v.chests.get(key); if (c && Object.keys(c.items).length) return no('chestfull'); v.setChest(key, null); }
+    if (block === B.BEEHIVE) { const h = v.hives.get(key); if (h && h.ready) { got.pack.honey = 1; note = 'honey'; } v.setHive(key, null); }
+    if (block === B.KEG) {
+      const k = v.kegs.get(key);
+      if (k && k.ready) { got.pack.artisan = 1; note = 'brew'; } else if (k && k.item) { got.pack[k.item] = 1; note = 'unbrew'; }
+      v.setKeg(key, null);
+    }
+    const above = `${x},${y + 1},${z}`; if (v.crops.has(above)) v.setCrop(above, null);
+    if (tree) { v.setB(x, tree.y, z, B.AIR); v.setB(x, tree.y + 1, z, B.AIR); } else { v.setB(x, y, z, B.AIR); v.letWaterIn(x, y, z); }
+    return { ok: true, got, note, block };
+  },
+
+  place(v, { x, y, z, i }, key) {
+    const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
+    if (!id) return no('huh');
+    if (!w.canEdit(x, y, z) || (now !== B.AIR && now !== B.WATER) || v.crops.has(key)) return no('taken');
+    v.setB(x, y, z, id); let n = 0;
+    if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
+    if (id === B.BEEHIVE) v.setHive(key, { ready: false });
+    if (id === B.KEG) v.setKeg(key, { item: null, ready: false });
+    if (id === B.CHEST) v.setChest(key, { items: {} });
+    let covers = false; if (id === B.GLASS) for (let dy = 1; dy <= 7; dy++) if (v.crops.has(`${x},${y - dy},${z}`)) covers = true;
+    return { ok: true, n, covers };
+  },
+
+  till(v, { x, y, z }) {
+    const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone');
+    if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
+    v.setB(x, y, z, B.TILLED);
+  },
+  water(v, { x, y, z, lv }) {
+    let n = 0;
+    for (const [dx, dz] of LEVEL_TILES[lv] || LEVEL_TILES[1]) { const b = v.world.getBlock(x + dx, y, z + dz); if (b === B.TILLED || b === B.WET_TILLED) { v.wet(x + dx, y, z + dz); n++; } }
+    if (!n) return no('gone');
+  },
+  plant(v, { x, y, z }) {                     // x, y, z is the soil; the crop grows above it
+    const b = v.world.getBlock(x, y, z), key = `${x},${y + 1},${z}`; if (b !== B.TILLED && b !== B.WET_TILLED) return no('gone');
+    if (v.crops.has(key) || v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
+    v.setCrop(key, { id: SEASON_CROPS[v.seasonIdx], stage: 0, wateredToday: b === B.WET_TILLED });
+    return { ok: true, covers: v.underGlass(x, y + 1, z) };
+  },
+  harvest(v, { x, y, z }, key) {
+    const c = v.crops.get(key); if (!c) return no('gone'); if (c.stage < GROW_DAYS[c.id]) return no('unripe');
+    const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1; v.setCrop(key, null);
+    return { ok: true, got: { pack: { [c.id]: n } }, crop: c.id, n };
+  },
+
+  keg(v, { x, y, z, i }, key) {
+    if (v.world.getBlock(x, y, z) !== B.KEG) return no('gone');
+    const k = v.kegs.get(key) || { item: null, ready: false };
+    if (i == null) { if (!k.ready) return no('gone'); v.setKeg(key, { item: null, ready: false }); return { ok: true, got: { pack: { artisan: 1 } } }; }
+    if (k.item || !BREWABLE.includes(i)) return no('taken');
+    v.setKeg(key, { item: i, ready: false });
+  },
+  hive(v, { x, y, z }, key) {
+    const h = v.hives.get(key); if (!h || !h.ready || v.world.getBlock(x, y, z) !== B.BEEHIVE) return no('gone');
+    v.setHive(key, { ready: false }); return { ok: true, got: { pack: { honey: 1 } } };
+  },
+  pet(v, { id }) {
+    const an = v.animals.find(q => q.id === id); if (!an) return no('gone');
+    if (!an.readyDrop && an.pettedToday) return no('petted');
+    const item = an.kind === 'chicken' ? 'egg' : 'wool', n = an.readyDrop ? (v.world.all(B.COOP).length ? 2 : 1) : 0, first = !an.pettedToday;
+    an.readyDrop = false; if (first) { an.pettedToday = true; an.hearts = Math.min(5, an.hearts + 1); }
+    v.note('a', { ...an }); return { ok: true, got: n ? { pack: { [item]: n } } : null, item, n, first };
+  },
+  slime(v, { id, lv }) {
+    const s = v.slimes.find(q => q.id === id); if (!s || !s.alive) return no('gone');
+    s.hp -= lv >= 2 ? 2 : 1; if (s.hp <= 0) s.alive = false; v.note('s', { ...s });
+    return { ok: true, popped: !s.alive, got: s.alive ? null : { pack: { jelly: 1, copper: 1 } } };
+  },
+  animal(v, { kind }) {
+    if (kind !== 'chicken' && kind !== 'sheep') return no('huh'); if (v.animals.length >= MAX_ANIMALS) return no('full');
+    let n = 1; while (v.animals.some(q => q.id === 'a' + n)) n++;
+    const an = { id: 'a' + n, kind, name: ANIMAL_NAMES[(v.animals.length - 2) % ANIMAL_NAMES.length] || 'Pippin', hearts: 1, pettedToday: false, readyDrop: false };
+    v.animals.push(an); v.note('a', { ...an }); return { ok: true, name: an.name };
+  },
+
+  put(v, { x, y, z, i, n }, key) {
+    const c = v.chests.get(key); if (!c || v.world.getBlock(x, y, z) !== B.CHEST) return no('gone');
+    if (!CHEST_KEYS.includes(i) || !whole(n) || n < 1) return no('huh');
+    const have = c.items[i] || 0; if (have + n > CHEST_MAX) return no('full');
+    v.setChest(key, { items: { ...c.items, [i]: have + n } });
+  },
+  take(v, { x, y, z, i, n }, key) {
+    const c = v.chests.get(key); if (!c || v.world.getBlock(x, y, z) !== B.CHEST) return no('gone');
+    if (!CHEST_KEYS.includes(i) || !whole(n) || n < 1 || (c.items[i] || 0) < n) return no('gone');
+    const items = { ...c.items, [i]: c.items[i] - n }; if (!items[i]) delete items[i];
+    v.setChest(key, { items }); return { ok: true, got: { [PACK_KEYS.includes(i) ? 'pack' : 'inv']: { [i]: n } } };
+  },
+
+  festival(v) {
+    if (v.festival) return no('taken'); v.festival = true; v.setB(24, 9, 20, B.FESTIVAL_BOOTH); v.noteWhen();
+  }
+};
+for (const k of ['dig', 'place', 'till', 'water', 'plant', 'harvest', 'keg', 'hive', 'put', 'take']) ACTIONS[k].spot = true;
+
+export { NON_SOLID };

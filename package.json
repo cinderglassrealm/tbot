@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/world.test.mjs && node build.mjs --test && python3 tests/play.py"
+    "test": "node tests/world.test.mjs && node build.mjs --test && node --no-warnings tests/server.test.mjs && python3 tests/play.py && python3 tests/together.py"
   },
-  "devDependencies": { "esbuild": "^0.25.0", "tailwindcss": "^4.1.0" }
+  "devDependencies": { "esbuild": "^0.25.0", "tailwindcss": "^4.1.0", "ws": "^8.18.0" }
 }
