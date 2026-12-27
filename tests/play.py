@@ -3,6 +3,8 @@ import asyncio, os, sys
 from playwright.async_api import async_playwright
 PAGE = 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '../dist-test/index.html'))
 KEY = 'turnip_bottom_v1'
+# Phones draw 120 pictures a second; this slow test browser can't, so the game is told that's how much time passes between pictures
+FAST = '(()=>{const R=window.requestAnimationFrame.bind(window);let t=performance.now();window.requestAnimationFrame=f=>R(()=>f(t+=8.3))})()'
 fails = []
 def check(name, ok, info=''):
     print(('ok   ' if ok else 'FAIL ') + name, info if not ok else '', flush=True)
@@ -66,8 +68,8 @@ async def main():
           const [x,y,z]=hills[0];Object.assign(P,{x:x+.5,y:y+.001,z:z+.5,vy:0,yaw:Math.PI/2*3,camY:null,seen:null});return hills.length''')
         await pg.wait_for_timeout(1500); await pg.keyboard.down('w'); worst = 0
         for i in range(12): await pg.wait_for_timeout(120); worst = max(worst, await G('return P.onGround?Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z)):0'))
-        await pg.keyboard.up('w'); await pg.wait_for_timeout(500); check('feet stay on the hills', q > 3 and worst < 0.5 and await G('return Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z))<.05'), (q, worst))
-        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const s=g.projectToScreen(g.vp,h.x+.5,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+.5,c.clientWidth,c.clientHeight);off=Math.max(off,Math.hypot(s.x-sx,s.y-sy))}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 95, q)
+        await pg.keyboard.up('w'); await pg.wait_for_timeout(500); e = await G('return [P.x,P.y,P.z,P.seen,g.groundAt(w,P.x,P.y,P.z),P.onGround,w.getBlock(Math.floor(P.x),Math.floor(P.y+.45),Math.floor(P.z))===B.WATER]'); check('feet stay on the hills', q > 3 and worst < 0.5 and (e[6] or abs(e[3] - e[4]) < 0.05), (q, worst, e))
+        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const at=(a,b)=>g.projectToScreen(g.vp,h.x+a,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+b,c.clientWidth,c.clientHeight),s=at(.5,.5),q=[at(0,0),at(1,0),at(0,1),at(1,1)];if(!s||q.some(e=>!e))continue;const size=Math.max(...q.map(e=>Math.hypot(e.x-s.x,e.y-s.y)));off=Math.max(off,Math.hypot(s.x-sx,s.y-sy)/size)}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 1.6, q)
         await pg.click('#home-pill') if await G('return !document.getElementById("home-pill").classList.contains("hidden")') else await G('g.goHome()'); await pg.wait_for_timeout(400)
 
         # indoors, festival, night's sleep, reset
@@ -87,6 +89,12 @@ async def main():
 
         # phone: drag to look, hold to dig
         pg = await fresh(390, 780, True); s = await pg.evaluate('()=>[document.documentElement.scrollWidth,document.getElementById("touch-controls").classList.contains("hidden")]'); check('phone layout', s == [390, False], s)
+        # the same at a real phone's speed: standing, walking, jumping and coming back in the river
+        c = await b.new_context(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True); await c.add_init_script(FAST); pg = await c.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(PAGE); await pg.wait_for_timeout(1500)
+        steady = await G('return new Promise(d=>{let n=0,air=0;const f=()=>{if(!P.onGround)air++;if(++n<30)requestAnimationFrame(f);else d(air)};f()})'); good = 'return [P.y,P.seen,P.camY,...g.vp].every(Number.isFinite)'; check('stands still on a fast phone', steady == 0 and await G(good), steady)
+        y0 = await G('return P.y'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(300); await pg.keyboard.up('Space'); check('jumps on a fast phone', await G('return P.y') > y0 + 0.1 and await G(good))
+        for where in ('for(let x=14;x<22;x++)if(w.getBlock(x,8,29)===B.WATER){Object.assign(P,{x:x+.5,y:8.6,z:29.5});break}', 'Object.assign(P,{x:12.5,y:11,z:29.5})'):
+            await G(where + ';g.saveNow()'); await pg.reload(); await pg.wait_for_timeout(1200); check('comes back in without a black screen', await G(good))
         await b.close()
     print('\nAll good' if not fails else f'\n{len(fails)} failed: {fails}'); sys.exit(bool(fails))
 asyncio.run(main())

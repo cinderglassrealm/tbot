@@ -25,7 +25,7 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 
 ## Tests
 Run all of these before pushing:
-`node tests/world.test.mjs`, then `node build.mjs --test`, `node --no-warnings tests/server.test.mjs` (server, honest and sneaky clients), `python3 tests/play.py` (alone), `python3 tests/together.py` (three devices in one valley). `tests/fake-cloudflare.mjs` stands in for Cloudflare.
+`node tests/world.test.mjs`, then `node build.mjs --test`, `node --no-warnings tests/server.test.mjs` (server, honest and sneaky clients), `python3 tests/play.py` (alone), `python3 tests/together.py` (three devices in one valley). `tests/fake-cloudflare.mjs` stands in for Cloudflare. The test browser is slow (big time steps), which once hid a black screen that every real phone got, so tests also run with `FAST` (120 pictures a second). Test new movement or camera code that way too.
 
 ## Deploying
 `wrangler.jsonc`: Worker `tbot`, address `tbot.thatglasshouse.com`. Live since 2026-12-26: Mike connected the repo in Cloudflare, so **pushing to `main` publishes**. Check `https://tbot.thatglasshouse.com/api/health` for the build stamp (from `node build.mjs`). Claude's Cloudflare tools were blocked by auto mode, so deploy only by pushing. Don't touch Mike's other Workers.

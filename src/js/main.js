@@ -2136,7 +2136,7 @@ function wander(who, id, t, turn, hx, hz, rx, rz, speed) {
 
 // Where your feet are drawn: on the rolling ground while walking, moving with your jumps while in the air
 function seenHeight(dt) {
-  const y = player.y; if (player.seen == null || state.indoor || Math.abs(player.seen - y) > 1.6) { player.seen = player.lastY = y; }
+  const y = player.y; if (state.indoor || !(Math.abs(player.seen - y) <= 1.6)) player.seen = player.lastY = y;
   if (state.indoor) return;
   if (player.onGround) player.seen += (groundAt(world, player.x, y, player.z) - player.seen) * Math.min(1, dt * 18);
   else player.seen += y - player.lastY + (y - player.seen) * Math.min(1, dt * 2.5);
@@ -2144,7 +2144,7 @@ function seenHeight(dt) {
 }
 
 function updateSimulation(dt) {
-  if (player.camY == null) player.camY = player.y; if (player.seen == null) player.seen = player.y;
+  if (!Number.isFinite(player.camY)) player.camY = player.y; if (!Number.isFinite(player.seen) || !Number.isFinite(player.lastY)) player.seen = player.lastY = player.y;
   if (paused) { for (const cl of clouds) cl.x += cl.speed * dt; return; }
   if (link) state.timeMinutes = (clock.m + (Date.now() - clock.at) / 1000 * MINUTES_PER_SECOND) % 1440;   // friends share one clock, menus or not
   else { if (state.modalOpen) return; state.timeMinutes = (state.timeMinutes + dt * MINUTES_PER_SECOND) % 1440; }
@@ -2188,7 +2188,8 @@ function updateSimulation(dt) {
       else if (keys['Space'] && player.onGround) { player.vy = 7.6; player.onGround = false; }
       player.vy = Math.max(wet ? -2.2 : -17, player.vy - (wet ? 9 : 21) * dt);
       const nextY = player.y + player.vy * dt;
-      if (!collidesPlayer(player.x, nextY, player.z)) { player.y = nextY; player.onGround = false; }
+      if (player.vy <= 0 && collidesPlayer(player.x, player.y - 0.03, player.z)) { player.vy = 0; player.onGround = true; }      // standing still, however fast the screen refreshes
+      else if (!collidesPlayer(player.x, nextY, player.z)) { player.y = nextY; player.onGround = false; }
       else { if (player.vy < 0) { player.y = Math.floor(nextY + 0.01) + 1.001; player.onGround = true; } player.vy = 0; }
       if (collidesPlayer(player.x, player.y, player.z)) freePlayer();
 
@@ -2198,7 +2199,7 @@ function updateSimulation(dt) {
     }
     // The camera glides over steps instead of jumping
     seenHeight(dt);
-    if (player.camY == null || Math.abs(player.camY - player.seen) > 2.5) player.camY = player.seen;
+    if (!(Math.abs(player.camY - player.seen) <= 2.5)) player.camY = player.seen;
     player.camY += (player.seen - player.camY) * Math.min(1, dt * 16);
   }
   updateDigging(dt);
