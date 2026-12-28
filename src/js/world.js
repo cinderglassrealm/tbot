@@ -5,7 +5,9 @@
 // Only changes are saved: the seed plus `edits` rebuilds any world exactly.
 // If generation ever changes, bump GEN_VERSION, because old edits sit on top of the old land.
 
-export const GEN_VERSION = 1;
+export const GEN_VERSION = 2;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town
+// Where version 2 put new buildings. Changes made there in older valleys are dropped so nothing pokes through the walls.
+export const NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, TILLED: 3, WET_TILLED: 4,
@@ -15,7 +17,9 @@ export const B = {
   SHIPPING_BIN: 17, TORCH: 18, FURNACE: 19, AWNING: 20,
   DOOR: 22, HOUSE_PART: 23, SPRINKLER: 24, KEG: 25,
   BEEHIVE: 26, SCARECROW: 27, COOP: 28, FESTIVAL_BOOTH: 29,
-  SNOW: 30, DEEPSTONE: 31, CHEST: 32
+  SNOW: 30, DEEPSTONE: 31, CHEST: 32,
+  CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
+  SHRINE: 50, BOARD: 51, MAILBOX: 52
 };
 
 export const CHUNK = 16;
@@ -25,7 +29,7 @@ export const WORLD_LIMIT = 512;      // the world runs from -512 to 511 in x and
 export const SEA_LEVEL = 8;          // water blocks sit at this height
 const HOME = 36;                     // the farm and town fill x and z from 0 to 35
 
-export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER]);
+export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG]);
 const table = (ids) => { const t = new Uint8Array(256); ids.forEach(i => { t[i] = 1; }); return t; };
 // Drawn as whole cubes that hide what is behind them
 export const IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
@@ -33,10 +37,10 @@ export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.ST
 // Land as nature made it. It is drawn as smooth ground; things people build stay square.
 export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
-LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15;
+LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9;
 
 // Blocks the daily update has to find again (watering, sprinklers, coops)
-const TRACKED = [B.WET_TILLED, B.SPRINKLER, B.COOP];
+const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
 const IS_TRACKED = table(TRACKED);
 
 // ---------------------------------------------------------------- numbers from a seed
@@ -139,6 +143,14 @@ function buildHome(seed) {
 
   for (let x = 9; x <= 13; x++) for (let z = 22; z <= 25; z++) set(x, 8, z, x <= 10 ? B.WET_TILLED : B.TILLED);
 
+  // The Soggy Crust (inn), Gil's hut by the pond, and Hazel's cottage
+  for (const [x0, z0] of [[28, 29], [4, 30], [2, 3]]) for (let x = x0; x < x0 + 5; x++) for (let z = z0; z < z0 + 5; z++) { set(x, 8, z, B.GRASS); for (let y = 9; y <= 11; y++) set(x, y, z, B.HOUSE_PART); }
+  for (let z = 26; z <= 31; z++) set(23, 8, z, B.COBBLE); for (let x = 24; x <= 27; x++) set(x, 8, 31, B.COBBLE);
+  set(27, 9, 29, B.TORCH); set(9, 9, 34, B.TORCH); set(7, 9, 3, B.TORCH); set(25, 9, 29, B.CAMPFIRE); set(25, 9, 28, B.BENCH);
+  // The Old Turnip, and the path up to it
+  for (let x = 9; x <= 11; x++) for (let z = 6; z <= 8; z++) set(x, 8, z, B.COBBLE); for (let z = 8; z <= 19; z++) set(12, 8, z, B.COBBLE);
+  set(10, 9, 7, B.SHRINE); set(10, 10, 7, B.SHRINE); set(21, 9, 17, B.BOARD); set(11, 9, 14, B.MAILBOX);
+
   // The mine: a stair down into the hill, ending in a small cavern
   set(26, 10, 12, B.TORCH); set(30, 10, 12, B.TORCH);
   for (let x = 24; x <= 32; x++) for (let z = 2; z <= 6; z++) { for (let y = 3; y <= 6; y++) set(x, y, z, B.AIR); set(x, 2, z, B.STONE); }
@@ -158,7 +170,7 @@ function buildHome(seed) {
 
   [[4, 8], [10, 6], [14, 9], [5, 12], [13, 12], [3, 20], [14, 30], [20, 29], [30, 28], [32, 14], [19, 6], [15, 5], [27, 29], [32, 24]].forEach(([x, z], i) => {
     const c = columnAt(x, z, seed);
-    if (!c.water) trees.push({ x, y: c.top + 1, z, kind: i % 4, size: 0.9 + (i % 3) * 0.12 });
+    if (!c.water && !NEW_IN_2.some(([x0, z0, x1, z1]) => x >= x0 - 1 && x <= x1 + 1 && z >= z0 - 1 && z <= z1 + 1)) trees.push({ x, y: c.top + 1, z, kind: i % 4, size: 0.9 + (i % 3) * 0.12 });
   });
   return { cells, trees };
 }

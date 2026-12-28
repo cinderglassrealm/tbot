@@ -5,7 +5,7 @@ import { isRude } from './names.js';
 
 /* global __BUILD__ */
 export const MAX_ONLINE = 9;                       // the owner and eight friends
-const FLUSH_MS = 3000, STUFF_MAX = 24000, CHAT_KEEP = 25;
+const FLUSH_MS = 3000, STUFF_MAX = 40000, CHAT_KEEP = 25;
 const tidy = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
 const mild = (t) => t.split(' ').map(w => isRude(w) ? '*'.repeat(w.length) : w).join(' ');
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? +v : 0));
@@ -28,6 +28,7 @@ export class ValleyRoom {
     if (this.valley) return;
     const saved = this.get('valley'), v = new Valley(saved ? saved.seed : seed);
     if (saved) v.fromSave(saved, [...this.sql.exec('SELECT d FROM edits')].map(r => JSON.parse(r.d)));
+    if (v.moved) { for (const e of v.world.edits.values()) this.dirty.add(e.cx + ',' + e.cz); this.stateDirty = true; this.later(); }     // the town grew: save it the new way
     this.valley = v; this.chat = this.get('chat') || [];
     this.clock = this.get('clock') || { minutes: v.minutes, at: 0 };       // at = when `minutes` was right, 0 while time is stopped
     if (this.clock.at && !this.here().length) this.clock.at = 0;            // we were restarted while nobody was here
@@ -73,7 +74,7 @@ export class ValleyRoom {
       this.ctx.acceptWebSocket(server);
       if (!this.clock.at) this.setClock(this.minutes(), true);
       const stuff = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0];
-      if (stuff) { try { p.look = num(JSON.parse(stuff.d).look, 0, 7) | 0; } catch (_) {} }
+      if (stuff) { try { p.look = num(JSON.parse(stuff.d).look, 0, 32767) | 0; } catch (_) {} }
       server.serializeAttachment(p); this.beat();
 
       const v = this.valley; v.minutes = this.minutes();
@@ -115,7 +116,8 @@ export class ValleyRoom {
       this.send(ws, { t: 'r', n: m.n, r, d: d || undefined, fix: r.ok ? undefined : this.valley.truthNear(m.a || {}) });
     } else if (m.t === 'stuff') {                                       // their own bag, gold and so on
       if (!m.d || typeof m.d !== 'object') return;
-      const look = num(m.d.look, 0, 7) | 0; if (look !== p.look) { p.look = look; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
+      const look = num(m.d.look, 0, 32767) | 0; if (look !== p.look) { p.look = look; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
+      if (!m.d.life) { const was = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0], old = was && JSON.parse(was.d); if (old && old.life) m.d.life = old.life; }     // a tab left open from an older version doesn't know about skills and quests
       this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', p.uid, JSON.stringify(m.d));
     } else if (m.t === 'say') {
       const now = Date.now(), text = mild(tidy(m.m, 140)); if (!text || now - (p.said || 0) < 800) return;

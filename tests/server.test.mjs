@@ -51,6 +51,12 @@ const at = { x: spot.x, y: 8, z: spot.z }; assert((await N.act({ t: 'place', ...
 const grabs = await Promise.all([A, N, A, N].map(c => c.act({ t: 'take', ...at, i: 'turnip', n: 5 }))); assert.equal(grabs.filter(g => g.r.ok).length, 1); assert.equal((await A.act({ t: 'put', ...at, i: 'turnip', n: -5 })).r.ok, false);
 await A.act({ t: 'put', ...at, i: 'gold', n: 3 }); assert.equal((await A.act({ t: 'dig', ...at })).r.why, 'chestfull');
 
+// seeds, seasons, furniture and the town project
+await A.act({ t: 'dig', x: spot.x + 1, y: 8, z: spot.z }); const bed = { x: 12, y: 8, z: 22 }; await A.act({ t: 'harvest', x: 9, y: 9, z: 22 });
+assert.equal((await A.act({ t: 'plant', ...bed, i: 'corn' })).r.why, 'season'); assert.equal((await A.act({ t: 'plant', ...bed, i: '__proto__' })).r.why, 'huh'); assert.equal((await A.act({ t: 'plant', ...bed, i: { a: 1 } })).r.why, 'huh'); assert((await A.act({ t: 'plant', ...bed, i: 'potato' })).r.ok); await wait(40); assert.equal(N.last('d').d.c[0][1].id, 'potato');
+for (const bad of ['nope', '__proto__', 'constructor', 'turnip**', '*', 7, null]) assert.equal((await A.act({ t: 'put', ...at, i: bad, n: 1 })).r.ok, false, 'chests refuse ' + bad); assert((await A.act({ t: 'put', ...at, i: 'koi*', n: 1 })).r.ok); assert((await A.act({ t: 'take', ...at, i: 'koi*', n: 1 })).r.ok);
+assert.equal((await A.act({ t: 'offer', b: 'garden', i: 'trout', n: 1 })).r.why, 'full'); assert.equal((await A.act({ t: 'offer', b: '__proto__', i: 'turnip', n: 1 })).r.why, 'huh'); assert.equal((await A.act({ t: 'offer', b: 'garden', i: 'turnip', n: 99 })).r.why, 'full'); assert.equal((await N.act({ t: 'offer', b: 'garden', i: 'turnip*', n: 2 })).r.need, 'turnip'); await wait(40); assert.deepEqual(A.last('d').d.o[0], ['garden', { turnip: 2 }]);
+
 // chat
 N.send({ t: 'say', m: '  hello <b>there</b>  shit ' }); await wait(50); assert.equal(A.last('say').l.m, 'hello <b>there</b> ****'); N.send({ t: 'say', m: 'again' }); await wait(50); assert.equal(A.last('say').l.m.startsWith('hello'), true, 'not too fast');
 
@@ -64,7 +70,7 @@ A.send({ t: 'bed', on: true }); await wait(50); N.ws.close(); await wait(150); a
 // leave, come back: all still there, and time stood still
 A.ws.close(); await wait(150); await fetch(U + '/__sleep', { method: 'POST' }); await wait(1500);
 const A2 = await join(v.id, ann.token), h2 = A2.last('hi'); assert.equal(h2.valley.day, 3); assert(h2.valley.minutes < 455, 'time stops when nobody is on: ' + h2.valley.minutes); assert.deepEqual(h2.valley.chests[0][1].items, { gold: 3 });
-const w2 = new World(h2.seed); w2.loadEdits(A2.land); assert.equal(w2.getBlock(spot.x, 7, spot.z), B.AIR); assert.equal(w2.getBlock(at.x, 8, at.z), B.CHEST); assert.equal(h2.chat.length, 1);
+const w2 = new World(h2.seed); w2.loadEdits(A2.land); assert.equal(w2.getBlock(spot.x, 7, spot.z), B.AIR); assert.equal(w2.getBlock(at.x, 8, at.z), B.CHEST); assert.equal(h2.chat.length, 1); assert.deepEqual(h2.valley.shrine, { garden: { turnip: 2 } }, 'the town project is kept');
 const N2 = await join(v.id, bob.token); assert.equal(N2.last('hi').stuff.gold, 777, 'your things are kept');
 
 // the same person twice: the older one steps out. Then removal, a full house and deleting

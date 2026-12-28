@@ -75,7 +75,7 @@ function smoothLand(chunk) {
     const nx = (rolling[r - 1] - rolling[r + 1]) / 2, nz = (rolling[r - SW] - rolling[r + SW]) / 2, l = Math.hypot(nx, 1, nz);
     s.n[i * 3] = nx / l; s.n[i * 3 + 1] = 1 / l; s.n[i * 3 + 2] = nz / l;
   }
-  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) s.top[x + z * 16] = land[x + M + (z + M) * W];
+  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) { const c = x + M + (z + M) * W; s.top[x + z * 16] = EMPTY(cells[c + land[c] * AREA]) || cells[c + land[c] * AREA] === B.RUG ? land[c] : 0; }      // 0 = something built is on top, so stand on that
   return s;
 }
 const lift = (s, i, y) => s.on[i] && y >= s.lo[i] && y <= s.hi[i] ? Math.max(-0.95, Math.min(0.95, s.h[i] - y)) : 0;

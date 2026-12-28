@@ -1,6 +1,6 @@
 # Turnip Bottom
 
-A cozy browser game: Minecraft-style digging and building plus Stardew-style farming and town life. Plain JavaScript and WebGL, no framework.
+A cozy browser game that should **feel like Palia, with Minecraft and Stardew Valley elements** (Mike, 2026-12-27): skills, Focus, villagers, quests, gliding and decorating, on a world you can dig, build and farm. Our own names, people and jokes; copy nothing from those games. Plain JavaScript and WebGL, no framework.
 The owner (Mike) works from his phone: keep explanations short and plain, and never ask him to run commands.
 It began as "Hearthblock Valley" (made with Antigravity). He disliked that name: never use it.
 
@@ -8,6 +8,9 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `src/index.html`, `src/css/game.css`: the page and its own styles. Tailwind classes are compiled in at build time.
 - `src/js/world.js`: block types, land generation, and the store of player changes. **Pure code, no browser calls**, so the multiplayer server can run the same file. Uses whole-number hashing so every device gets the same land.
 - `src/js/valley.js`: the rules (dig, place, plant, chests, animals, new day). **Pure code**, run by the server and by phones. `apply(action, who)` checks and does one action; every change is noted in a delta that others `load()`.
+- `src/js/content.js`: every crop, wild find, bug, fish, dish, craft, skill and town project (pure data, shared with the server). `quests.js`: story, favors, daily requests. `folk.js`: villagers, what they say and like, their daily routes (worked out from the clock so all phones agree), and player looks.
+- `src/js/life.js`: one player's progress (skills, Focus, quests, friendships, mail, collections) and all its screens. Buttons use `data-do="name|arg"`. Saved in `state.life`.
+- `src/js/wild.js`: forage and bugs, worked out from valley + day + place, so nothing is stored; each player gets their own. `music.js`: made-up-as-it-goes music.
 - `src/js/online.js`: sign-in screens, valley list, the live connection, friends panel, chat.
 - `src/server/worker.js`: accounts, valleys, invite codes (D1). `src/server/room.js`: `ValleyRoom`, one Durable Object per valley; owns the land, the clock and the day. `names.js`: name and chat filter.
 - `src/js/mesher.js`: one 16x16 chunk of blocks -> packed triangles, plus sunlight and lantern light. **Natural land is drawn smooth** (Mike, 2026-12-26: it looked too much like Minecraft): gentle hills follow one rolling surface, dug edges are rounded. Built blocks (Mike: "the square" bugged him) have soft edges, boards and stones run on across blocks (`built()` in terrain.js), glass joins into one pane, grass creeps over the edges of beds and paths, and planks or paving stacked one step at a time turn into a slope (a roof). Only the picture: the blocks and what you stand on are unchanged. Use `groundAt()` to stand things on it.
@@ -21,7 +24,11 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - **Never change the valley directly from main.js.** Use `act({t: ...}, {energy, pay, now, done})`: alone it happens at once; with friends it is a guess until the server agrees, and loot is only given on the server's yes.
 - The bag, gold, energy and tools belong to the player and the server just stores them (it does not check them).
 - Blocks redraw themselves. Call `rebuildWorldMesh()` after changing crops, the season or the festival.
-- Don't rebuild big shapes every frame: use a stored buffer with `placeAt()` (see trees and clouds).
+- Focus (the old energy bar) **never blocks** anything; it only makes learning faster. Keep it that way.
+- Seasons are 7 days; the 7th is the festival. Out-of-season crops wait, they don't die. Rain comes from `valley.rainy()`.
+- A thing with `*` on its key is the starred version. Use `item(k)`, `plain(k)`, `life.have/give/spend`.
+- `GEN_VERSION` 2 added buildings to town; `NEW_IN_2` lists where, and older valleys drop edits there.
+- Shapes redrawn every frame go into a `Verts`, not a plain list. Don't rebuild big shapes every frame: use a stored buffer with `placeAt()` (see trees and clouds).
 
 ## Tests
 Run all of these before pushing:
@@ -33,7 +40,7 @@ Run all of these before pushing:
 ## Plan (agreed 2026-12-26)
 1. **Big diggable world**: done.
 2. **Playing together**: live 2026-12-26. Uses the approach from Mike's other game Oakharrow (repo `cinderglassrealm/cinderglass`, `_worker.js`): Cloudflare Worker, D1 for accounts, one Durable Object per valley, recovery codes, usage tracker. The server must own the world: players send actions, the server applies `setBlock` and tells everyone.
-3. **More to do**: crops, villagers, quests, animals, deeper caves with monsters.
+3. **More to do**: big Palia-style pass done 2026-12-27 (skills, 77 finds, 7 villagers, 25 quests, cooking, crafting, furniture, glider, rain, the Old Turnip project). Still to come: more animals, deeper caves with monsters, more places to visit.
 4. **Phone polish**, then maybe the Play Store.
 
 How step 2 works: each player owns up to 3 valleys and invites up to 8 friends by code; friends can visit while the owner is away; time stops when nobody is on; the day ends when everyone online who can build is in bed; own money and items plus shared chests; visitors can't build until the owner lets them; no player fighting; accounts are separate from Oakharrow; the first account made is the admin (Admin button on the valley list: players, usage, reported chat).

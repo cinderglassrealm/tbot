@@ -58,3 +58,13 @@ input::placeholder { color: rgba(255, 244, 224, 0.55); }
 /* Only the land shows behind the front door */
 body.at-door > :not(#game-canvas):not(#screen) { display: none !important; }
 button:focus-visible, input:focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }
+@keyframes bannerIn { 0% { opacity: 0; transform: translateY(14px) scale(0.9); } 10% { opacity: 1; transform: none; } 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
+.banner-in { animation: bannerIn 3.6s ease forwards; }
+/* Phone held sideways: the quest moves beside the clock so the left side stays clear for the thumb */
+@media (max-height: 480px) {
+  #tracker { position: fixed; top: 50px; left: 232px; max-width: 170px; }
+  #perk, #festival-banner, #home-pill { position: fixed; top: 102px; left: 232px; }
+  #reel .h-60 { height: 150px; }
+  #chat-box { bottom: 74px; left: 132px; }
+}
+@media (max-height: 480px) and (min-width: 640px) { #tracker, #perk, #festival-banner, #home-pill { left: 288px; } }

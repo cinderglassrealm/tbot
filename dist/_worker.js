@@ -16,7 +16,8 @@ var NameFilter = /* @__PURE__ */ (function() {
 var isRude = (t) => /allowed/.test(NameFilter.check(t));
 
 // src/js/world.js
-var GEN_VERSION = 1;
+var GEN_VERSION = 2;
+var NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
 var B = {
   AIR: 0,
   GRASS: 1,
@@ -49,7 +50,22 @@ var B = {
   FESTIVAL_BOOTH: 29,
   SNOW: 30,
   DEEPSTONE: 31,
-  CHEST: 32
+  CHEST: 32,
+  CHAIR: 33,
+  TABLE: 34,
+  BENCH: 35,
+  LAMP: 36,
+  SHELF: 37,
+  POT: 38,
+  FENCE: 39,
+  CAMPFIRE: 40,
+  RUG: 41,
+  BED: 42,
+  HAY: 43,
+  GNOME: 44,
+  SHRINE: 50,
+  BOARD: 51,
+  MAILBOX: 52
 };
 var CHUNK = 16;
 var Y_MIN = -32;
@@ -59,7 +75,7 @@ var CHUNK_CELLS = CHUNK * CHUNK * HEIGHT;
 var WORLD_LIMIT = 512;
 var SEA_LEVEL = 8;
 var HOME = 36;
-var NON_SOLID = /* @__PURE__ */ new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER]);
+var NON_SOLID = /* @__PURE__ */ new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG]);
 var table = (ids) => {
   const t = new Uint8Array(256);
   ids.forEach((i) => {
@@ -74,7 +90,10 @@ var LIGHT_SOURCE = new Uint8Array(256);
 LIGHT_SOURCE[B.TORCH] = 14;
 LIGHT_SOURCE[B.FURNACE] = 14;
 LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15;
-var TRACKED = [B.WET_TILLED, B.SPRINKLER, B.COOP];
+LIGHT_SOURCE[B.CAMPFIRE] = 14;
+LIGHT_SOURCE[B.LAMP] = 15;
+LIGHT_SOURCE[B.SHRINE] = 9;
+var TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
 var IS_TRACKED = table(TRACKED);
 function hash3(x, y, z, seed) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 1103515245) ^ Math.imul(z | 0, 668265263) ^ Math.imul(seed | 0, 1274126177);
@@ -177,6 +196,23 @@ function buildHome(seed) {
   set(23, 9, 11, B.FURNACE);
   set(24, 10, 12, B.TORCH);
   for (let x = 9; x <= 13; x++) for (let z = 22; z <= 25; z++) set(x, 8, z, x <= 10 ? B.WET_TILLED : B.TILLED);
+  for (const [x0, z0] of [[28, 29], [4, 30], [2, 3]]) for (let x = x0; x < x0 + 5; x++) for (let z = z0; z < z0 + 5; z++) {
+    set(x, 8, z, B.GRASS);
+    for (let y = 9; y <= 11; y++) set(x, y, z, B.HOUSE_PART);
+  }
+  for (let z = 26; z <= 31; z++) set(23, 8, z, B.COBBLE);
+  for (let x = 24; x <= 27; x++) set(x, 8, 31, B.COBBLE);
+  set(27, 9, 29, B.TORCH);
+  set(9, 9, 34, B.TORCH);
+  set(7, 9, 3, B.TORCH);
+  set(25, 9, 29, B.CAMPFIRE);
+  set(25, 9, 28, B.BENCH);
+  for (let x = 9; x <= 11; x++) for (let z = 6; z <= 8; z++) set(x, 8, z, B.COBBLE);
+  for (let z = 8; z <= 19; z++) set(12, 8, z, B.COBBLE);
+  set(10, 9, 7, B.SHRINE);
+  set(10, 10, 7, B.SHRINE);
+  set(21, 9, 17, B.BOARD);
+  set(11, 9, 14, B.MAILBOX);
   set(26, 10, 12, B.TORCH);
   set(30, 10, 12, B.TORCH);
   for (let x = 24; x <= 32; x++) for (let z = 2; z <= 6; z++) {
@@ -217,7 +253,7 @@ function buildHome(seed) {
   set(20, 9, 11, B.STONE);
   [[4, 8], [10, 6], [14, 9], [5, 12], [13, 12], [3, 20], [14, 30], [20, 29], [30, 28], [32, 14], [19, 6], [15, 5], [27, 29], [32, 24]].forEach(([x, z], i) => {
     const c = columnAt(x, z, seed);
-    if (!c.water) trees.push({ x, y: c.top + 1, z, kind: i % 4, size: 0.9 + i % 3 * 0.12 });
+    if (!c.water && !NEW_IN_2.some(([x0, z0, x1, z1]) => x >= x0 - 1 && x <= x1 + 1 && z >= z0 - 1 && z <= z1 + 1)) trees.push({ x, y: c.top + 1, z, kind: i % 4, size: 0.9 + i % 3 * 0.12 });
   });
   return { cells, trees };
 }
@@ -424,10 +460,154 @@ var World = class {
   }
 };
 
-// src/js/valley.js
-var GROW_DAYS = { turnip: 2, sunmelon: 3, pumpkin: 3, frostroot: 2 };
+// src/js/content.js
+var SEASON_DAYS = 7;
+var CROPS = {
+  turnip: { name: "Spring Turnip", icon: "\u{1F96C}", season: 0, days: 2, sell: 45, seed: 15, shape: "root", body: [0.96, 0.9, 0.96], accent: [0.78, 0.44, 0.84], leaf: [0.34, 0.76, 0.38] },
+  blushberry: { name: "Blushberry", icon: "\u{1F353}", season: 0, days: 3, again: 2, sell: 38, seed: 40, shape: "bush", body: [0.94, 0.26, 0.36], accent: [1, 0.86, 0.6], leaf: [0.36, 0.7, 0.36] },
+  potato: { name: "Butter Potato", icon: "\u{1F954}", season: 0, days: 3, sell: 72, seed: 25, shape: "root", body: [0.9, 0.74, 0.44], accent: [0.8, 0.62, 0.34], leaf: [0.42, 0.68, 0.32] },
+  sunmelon: { name: "Sunmelon", icon: "\u{1F348}", season: 1, days: 3, sell: 85, seed: 30, shape: "ball", body: [0.99, 0.76, 0.24], accent: [0.94, 0.54, 0.16], leaf: [0.28, 0.68, 0.32] },
+  tomato: { name: "Sun Tomato", icon: "\u{1F345}", season: 1, days: 3, again: 2, sell: 46, seed: 48, shape: "vine", body: [0.92, 0.3, 0.2], accent: [1, 0.8, 0.3], leaf: [0.32, 0.62, 0.28] },
+  corn: { name: "Honey Corn", icon: "\u{1F33D}", season: 1, days: 4, again: 3, sell: 78, seed: 60, shape: "stalk", body: [0.99, 0.84, 0.34], accent: [0.9, 0.7, 0.3], leaf: [0.44, 0.72, 0.3] },
+  pumpkin: { name: "Harvest Pumpkin", icon: "\u{1F383}", season: 2, days: 3, sell: 120, seed: 40, shape: "ball", body: [0.94, 0.46, 0.14], accent: [0.76, 0.32, 0.08], leaf: [0.36, 0.56, 0.24] },
+  carrot: { name: "Rainbow Carrot", icon: "\u{1F955}", season: 2, days: 2, sell: 64, seed: 22, shape: "root", body: [0.96, 0.54, 0.22], accent: [0.7, 0.34, 0.62], leaf: [0.4, 0.7, 0.34] },
+  duskgrape: { name: "Duskgrape", icon: "\u{1F347}", season: 2, days: 3, again: 2, sell: 58, seed: 62, shape: "vine", body: [0.5, 0.3, 0.7], accent: [0.7, 0.5, 0.9], leaf: [0.44, 0.56, 0.26] },
+  frostroot: { name: "Frostroot", icon: "\u2744\uFE0F", season: 3, days: 2, sell: 75, seed: 25, shape: "root", body: [0.46, 0.86, 0.99], accent: [0.8, 0.96, 1], leaf: [0.72, 0.92, 0.98] },
+  snowcabbage: { name: "Snow Cabbage", icon: "\u{1F957}", season: 3, days: 3, sell: 112, seed: 38, shape: "ball", body: [0.8, 0.94, 0.84], accent: [0.56, 0.8, 0.7], leaf: [0.6, 0.84, 0.72] },
+  iceberry: { name: "Iceberry", icon: "\u{1FAD0}", season: 3, days: 3, again: 2, sell: 54, seed: 56, shape: "bush", body: [0.42, 0.56, 0.94], accent: [0.86, 0.94, 1], leaf: [0.58, 0.78, 0.8] }
+};
 var SEASON_CROPS = ["turnip", "sunmelon", "pumpkin", "frostroot"];
-var BREWABLE = ["turnip", "sunmelon", "pumpkin", "frostroot", "egg", "wool", "honey", "trout", "koi"];
+var FORAGE = {
+  wildleek: { name: "Wild Leek", icon: "\u{1F331}", sell: 24, where: ["meadow", "forest"], when: [0], odds: 5, draw: "sprig", col: [0.62, 0.86, 0.46], note: "Smells like dinner." },
+  daffodil: { name: "Meadow Daffodil", icon: "\u{1F33C}", sell: 28, where: ["meadow"], when: [0], odds: 4, draw: "flower", col: [1, 0.86, 0.3], note: "Always the first one up." },
+  cap: { name: "Button Mushroom", icon: "\u{1F344}", sell: 30, where: ["forest"], when: [0, 1, 2], odds: 6, draw: "mushroom", col: [0.9, 0.8, 0.66], note: "The safe kind. Hazel checked." },
+  brambleberry: { name: "Brambleberry", icon: "\u{1F352}", sell: 32, where: ["forest", "meadow"], when: [1, 2], odds: 5, draw: "berries", col: [0.56, 0.12, 0.3], note: "Worth the scratches." },
+  sunpetal: { name: "Sunpetal", icon: "\u{1F33B}", sell: 34, where: ["meadow"], when: [1], odds: 4, draw: "flower", col: [1, 0.68, 0.18], note: "Turns to look at you." },
+  hazelnut: { name: "Hazelnut", icon: "\u{1F330}", sell: 30, where: ["forest"], when: [2], odds: 5, draw: "pile", col: [0.64, 0.42, 0.22], note: "No relation to Hazel." },
+  rubycap: { name: "Rubycap", icon: "\u{1F344}", sell: 58, where: ["forest", "highland"], when: [2], odds: 2, draw: "mushroom", col: [0.88, 0.22, 0.2], note: "Looks deadly. Tastes like toast." },
+  thyme: { name: "Mountain Thyme", icon: "\u{1F33F}", sell: 40, where: ["highland"], when: [0, 1, 2, 3], odds: 5, draw: "sprig", col: [0.5, 0.7, 0.52], note: "Grows where goats fear to tread." },
+  shell: { name: "Sand Shell", icon: "\u{1F41A}", sell: 44, where: ["dunes"], when: [0, 1, 2, 3], odds: 6, draw: "shell", col: [0.98, 0.84, 0.78], note: "Nobody knows how it got here." },
+  prickle: { name: "Prickle Bloom", icon: "\u{1F335}", sell: 48, where: ["dunes"], when: [0, 1, 2], odds: 3, draw: "flower", col: [0.96, 0.44, 0.62], note: "Hold it by the other end." },
+  snowdrop: { name: "Snowdrop", icon: "\u{1F90D}", sell: 42, where: ["meadow", "forest"], when: [3], odds: 6, draw: "flower", col: [0.94, 0.97, 1], note: "Brave little thing." },
+  glowcap: { name: "Glowcap", icon: "\u{1F506}", sell: 66, where: ["cave"], when: [0, 1, 2, 3], odds: 6, draw: "mushroom", col: [0.36, 0.92, 0.86], glow: 1.1, note: "A night light you can eat." }
+};
+var BUGS = {
+  whitewing: { name: "Whitewing", icon: "\u{1F98B}", sell: 25, where: ["meadow", "forest"], when: [0, 1, 2], hours: [7, 18], odds: 6, shy: 0.2, draw: "fly", col: [0.98, 0.98, 0.92], note: "Common, but it knows it looks good." },
+  blushwing: { name: "Blushwing", icon: "\u{1F98B}", sell: 48, where: ["meadow"], when: [0], hours: [7, 17], odds: 3, shy: 0.4, draw: "fly", col: [1, 0.62, 0.76], note: "Shows up when the trees bloom." },
+  sunmote: { name: "Sunmote", icon: "\u{1F98B}", sell: 60, where: ["meadow", "dunes"], when: [1], hours: [9, 17], odds: 3, shy: 0.5, draw: "fly", col: [1, 0.8, 0.24], note: "Warm to the touch." },
+  embermoth: { name: "Ember Moth", icon: "\u{1F98B}", sell: 78, where: ["forest", "meadow"], when: [2], hours: [18, 5], odds: 3, shy: 0.5, draw: "fly", col: [0.96, 0.44, 0.18], glow: 0.5, note: "Keep it away from hay." },
+  grumblebee: { name: "Grumble Bee", icon: "\u{1F41D}", sell: 34, where: ["meadow"], when: [0, 1, 2], hours: [8, 18], odds: 4, shy: 0.3, draw: "bee", col: [0.98, 0.8, 0.24], note: "Not angry. That's just its voice." },
+  ladybug: { name: "Lucky Ladybug", icon: "\u{1F41E}", sell: 40, where: ["meadow", "forest"], when: [0, 1], hours: [7, 19], odds: 4, shy: 0.1, draw: "beetle", col: [0.9, 0.2, 0.16], note: "Seven spots, zero worries." },
+  stag: { name: "Stag Beetle", icon: "\u{1FAB2}", sell: 82, where: ["forest"], when: [1, 2], hours: [17, 6], odds: 3, shy: 0.3, draw: "beetle", col: [0.3, 0.22, 0.2], note: "Wrestles sticks for practice." },
+  cricket: { name: "Barn Cricket", icon: "\u{1F997}", sell: 30, where: ["meadow"], when: [1, 2], hours: [18, 6], odds: 5, shy: 0.5, draw: "beetle", col: [0.44, 0.6, 0.26], note: "Knows one song." },
+  firefly: { name: "Firefly", icon: "\u2728", sell: 52, where: ["meadow", "forest"], when: [0, 1], hours: [19, 4], odds: 6, shy: 0.2, draw: "glow", col: [0.86, 1, 0.44], glow: 1.6, note: "Runs on wishes." },
+  scarab: { name: "Dune Scarab", icon: "\u{1FAB2}", sell: 90, where: ["dunes"], when: [0, 1, 2, 3], hours: [8, 20], odds: 4, shy: 0.4, draw: "beetle", col: [0.2, 0.66, 0.62], note: "Polishes itself every morning." },
+  frostfly: { name: "Frostfly", icon: "\u{1F98B}", sell: 72, where: ["meadow", "forest", "highland"], when: [3], hours: [0, 24], odds: 5, shy: 0.4, draw: "fly", col: [0.62, 0.86, 1], glow: 0.4, note: "Melts if you stare too long. Kidding." },
+  cloudhopper: { name: "Cloudhopper", icon: "\u{1F997}", sell: 110, where: ["highland"], when: [0, 1, 2], hours: [6, 20], odds: 3, shy: 0.7, draw: "beetle", col: [0.8, 0.86, 0.96], note: "Jumps first, thinks never." },
+  glowworm: { name: "Cave Glowworm", icon: "\u{1F41B}", sell: 95, where: ["cave"], when: [0, 1, 2, 3], hours: [0, 24], odds: 4, shy: 0.1, draw: "glow", col: [0.4, 0.9, 1], glow: 1.4, note: "Afraid of the dark. Solved it." }
+};
+var FISH = {
+  trout: { name: "Brook Trout", icon: "\u{1F41F}", sell: 60, where: ["river", "wild"], odds: 9, pull: 0.25, note: "Dependable. Like a good spoon." },
+  perch: { name: "Pond Perch", icon: "\u{1F41F}", sell: 42, where: ["pond"], odds: 9, pull: 0.15, note: "Has never left the pond. Never will." },
+  koi: { name: "Golden Koi", icon: "\u{1F420}", sell: 135, where: ["pond"], odds: 3, pull: 0.45, note: "Older than the pier." },
+  minnow: { name: "Rose Minnow", icon: "\u{1F420}", sell: 50, where: ["river", "pond"], when: [0], odds: 6, pull: 0.2, note: "Pink with excitement." },
+  dace: { name: "Sunny Dace", icon: "\u{1F41F}", sell: 66, where: ["river", "wild"], when: [1], odds: 6, pull: 0.3, note: "Naps in the warm bits." },
+  carp: { name: "Rust Carp", icon: "\u{1F41F}", sell: 84, where: ["river", "wild"], when: [2], odds: 6, pull: 0.4, note: "The color of a good barn." },
+  smelt: { name: "Ice Smelt", icon: "\u{1F41F}", sell: 80, where: ["river", "wild", "pond"], when: [3], odds: 7, pull: 0.35, note: "Comes pre-chilled." },
+  whisker: { name: "Mudwhisker", icon: "\u{1F421}", sell: 95, where: ["river", "wild"], rain: true, odds: 9, pull: 0.55, note: "Only comes out in the rain. Same." },
+  eel: { name: "Moon Eel", icon: "\u{1FAB1}", sell: 120, where: ["river", "wild"], hours: [19, 5], odds: 5, pull: 0.6, note: "Ties itself in knots over nothing." },
+  salmon: { name: "Silver Salmon", icon: "\u{1F41F}", sell: 128, where: ["wild"], when: [0, 2], odds: 5, pull: 0.6, note: "Going the other way." },
+  pike: { name: "Glass Pike", icon: "\u{1F41F}", sell: 150, where: ["wild"], odds: 3, pull: 0.75, note: "You can see what it had for lunch." },
+  lanternfish: { name: "Lanternfish", icon: "\u{1F420}", sell: 170, where: ["wild"], hours: [20, 5], odds: 3, pull: 0.65, note: "Reads after bedtime." },
+  lord: { name: "Lord Bubblesworth", icon: "\u{1F451}", sell: 500, where: ["pond"], rain: true, odds: 1.5, pull: 0.95, level: 5, note: "The pond has a landlord." },
+  boot: { name: "Somebody's Boot", icon: "\u{1F97E}", sell: 5, where: ["pond", "river", "wild"], odds: 2, pull: 0.05, note: "Left foot. Bram has been looking for it." }
+};
+var MINERALS = {
+  copper: { name: "Copper Ore", icon: "\u{1F7E0}", sell: 25, note: "Near the top. Bram calls it breakfast." },
+  iron: { name: "Iron Ore", icon: "\u26AA", sell: 50, note: "Deeper than copper." },
+  gold: { name: "Gold Ore", icon: "\u{1F7E1}", sell: 95, note: "Way down deep." },
+  jelly: { name: "Cave Slime Jelly", icon: "\u{1F7E2}", sell: 45, note: "Jiggles when you walk." },
+  amethyst: { name: "Amethyst", icon: "\u{1F7E3}", sell: 140, note: "Turns up while digging stone." },
+  sunstone: { name: "Sunstone", icon: "\u{1F536}", sell: 190, note: "Still warm from somewhere." },
+  starquartz: { name: "Star Quartz", icon: "\u{1F48E}", sell: 320, note: "Fell up instead of down." },
+  relic: { name: "Old Turnip Coin", icon: "\u{1FA99}", sell: 60, note: "Stamped with a turnip. In deep stone." }
+};
+var FARM = {
+  egg: { name: "Farm Egg", icon: "\u{1F95A}", sell: 55, note: "Warm, and slightly judged." },
+  wool: { name: "Fluffy Wool", icon: "\u{1F9F6}", sell: 110, note: "Mallow has plenty." },
+  honey: { name: "Wildflower Honey", icon: "\u{1F36F}", sell: 90, note: "From a beehive, overnight." },
+  artisan: { name: "Artisan Reserve", icon: "\u{1F37E}", sell: 175, note: "From a keg, overnight." }
+};
+var DISHES = {
+  meal_veg: { name: "Veggie Medley", icon: "\u{1F957}", sell: 95, level: 1, needs: { CROP: 1 }, focus: 60 },
+  meal_egg: { name: "Sunny Omelette", icon: "\u{1F373}", sell: 110, level: 1, needs: { egg: 1 }, focus: 75, perk: "swift" },
+  meal_fish: { name: "Grilled Fish", icon: "\u{1F371}", sell: 135, level: 1, needs: { FISH: 1 }, focus: 90 },
+  mushsoup: { name: "Mushroom Soup", icon: "\u{1F372}", sell: 105, level: 2, needs: { SHROOM: 2 }, focus: 70, perk: "lucky" },
+  jam: { name: "Bramble Jam Toast", icon: "\u{1F35E}", sell: 115, level: 2, needs: { BERRY: 2 }, focus: 60, perk: "swift" },
+  mash: { name: "Butter Mash", icon: "\u{1F954}", sell: 150, level: 3, needs: { potato: 2 }, focus: 85 },
+  meal_feast: { name: "Honey Glazed Feast", icon: "\u{1F356}", sell: 215, level: 3, needs: { honey: 1, CROP: 1 }, focus: 100, perk: "lucky" },
+  chowder: { name: "River Chowder", icon: "\u{1F963}", sell: 230, level: 4, needs: { FISH: 2, potato: 1 }, focus: 100, perk: "angler" },
+  pie: { name: "Pumpkin Pie", icon: "\u{1F967}", sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: "floaty" },
+  thymetrout: { name: "Thyme Trout", icon: "\u{1F41F}", sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: "angler" },
+  cornbread: { name: "Honey Cornbread", icon: "\u{1F370}", sell: 285, level: 6, needs: { corn: 1, honey: 1 }, focus: 100, perk: "swift" },
+  glowstew: { name: "Glowcap Stew", icon: "\u{1F375}", sell: 310, level: 7, needs: { glowcap: 2, CROP: 1 }, focus: 100, perk: "floaty" },
+  icecake: { name: "Iceberry Cake", icon: "\u{1F382}", sell: 390, level: 8, needs: { iceberry: 2, egg: 1, honey: 1 }, focus: 100, perk: "lucky" },
+  grandroast: { name: "The Whole Valley", icon: "\u{1F37D}\uFE0F", sell: 620, level: 10, needs: { FISH: 1, SHROOM: 1, BERRY: 1, CROP: 1, honey: 1 }, focus: 100, perk: "lucky" }
+};
+var cat = (list, c) => Object.fromEntries(Object.entries(list).map(([k, v]) => [k, { ...v, cat: c }]));
+var ITEMS = { ...cat(CROPS, "crop"), ...cat(FORAGE, "forage"), ...cat(FISH, "fish"), ...cat(BUGS, "bug"), ...cat(MINERALS, "mineral"), ...cat(FARM, "farm"), ...cat(DISHES, "meal") };
+ITEMS.artisan.cat = "artisan";
+var BERRIES = ["blushberry", "brambleberry", "iceberry", "duskgrape"];
+var SHROOMS = ["cap", "rubycap", "glowcap"];
+var plain = (k) => k.endsWith("*") ? k.slice(0, -1) : k;
+var inGroup = (k, g) => {
+  const p = plain(k), i = ITEMS[p];
+  return !!i && (g === p || g === "CROP" && i.cat === "crop" || g === "FISH" && i.cat === "fish" && p !== "boot" || g === "BERRY" && BERRIES.includes(p) || g === "SHROOM" && SHROOMS.includes(p));
+};
+function item(k) {
+  const b = Object.prototype.hasOwnProperty.call(ITEMS, plain(k)) ? ITEMS[plain(k)] : null;
+  return b && k.endsWith("*") ? { ...b, star: true, sell: Math.round(b.sell * 1.5) } : b;
+}
+var brewable = (k) => {
+  const i = item(k);
+  return !!i && (i.cat === "crop" || i.cat === "forage" && !["shell"].includes(plain(k)) || i.cat === "fish" && plain(k) !== "boot" || i.cat === "farm");
+};
+var SUPPLIES = {
+  planks: ["\u{1FAB5}", "Cedar Planks"],
+  cobble: ["\u{1FAA8}", "Stone Pavers"],
+  dirt: ["\u{1F7EB}", "Dirt"],
+  sand: ["\u{1F3D6}\uFE0F", "Sand"],
+  glass: ["\u{1FA9F}", "Window Glass"],
+  torches: ["\u{1F3EE}", "Garden Lantern"],
+  sprinklers: ["\u{1F4A6}", "Copper Sprinkler"],
+  beehives: ["\u{1F41D}", "Wooden Beehive"],
+  scarecrows: ["\u{1F33E}", "Cozy Scarecrow"],
+  kegs: ["\u{1F6E2}\uFE0F", "Artisan Keg"],
+  coops: ["\u{1F3E0}", "Barn Coop"],
+  chests: ["\u{1F9F0}", "Wooden Chest"],
+  campfires: ["\u{1F525}", "Campfire"],
+  fences: ["\u{1F6A7}", "Rail Fence"],
+  chairs: ["\u{1FA91}", "Cozy Chair"],
+  tables: ["\u{1F7E4}", "Round Table"],
+  benches: ["\u{1F6CB}\uFE0F", "Garden Bench"],
+  lamps: ["\u{1F4A1}", "Lamp Post"],
+  shelves: ["\u{1F4DA}", "Bookshelf"],
+  pots: ["\u{1FAB4}", "Flower Pot"],
+  rugs: ["\u{1F7E5}", "Woven Rug"],
+  beds: ["\u{1F6CF}\uFE0F", "Quilted Bed"],
+  hays: ["\u{1F7E8}", "Hay Bale"],
+  gnomes: ["\u{1F5FF}", "Stone Turnip"]
+};
+var BUNDLES = {
+  garden: { name: "From the Garden", icon: "\u{1F33E}", needs: { turnip: 5, sunmelon: 3, pumpkin: 3, frostroot: 3, honey: 2 }, gift: "Dew Blessing", text: "Some beds water themselves every morning." },
+  meadow: { name: "From the Wild", icon: "\u{1F344}", needs: { SHROOM: 5, BERRY: 5, thyme: 2, shell: 2, firefly: 1 }, gift: "Wild Blessing", text: "More things grow and flutter in the wild." },
+  river: { name: "From the River", icon: "\u{1F41F}", needs: { trout: 4, koi: 1, whisker: 1, eel: 1, salmon: 1 }, gift: "River Blessing", text: "Fish bite twice as fast." },
+  deep: { name: "From the Deep", icon: "\u{1F48E}", needs: { copper: 10, iron: 6, gold: 4, amethyst: 1, relic: 3 }, gift: "Deep Blessing", text: "Every ore gives one more." }
+};
+var bundleDone = (shrine, id) => Object.entries(BUNDLES[id].needs).every(([k, n]) => ((shrine[id] || {})[k] || 0) >= n);
+var rainOn = (hash, seed, day, season) => day > 2 && day % SEASON_DAYS !== 0 && season !== 3 && hash(day, 77, 3, seed) < 0.24;
+
+// src/js/valley.js
 var BUILDS = {
   planks: B.PLANKS,
   cobble: B.COBBLE,
@@ -440,13 +620,26 @@ var BUILDS = {
   scarecrows: B.SCARECROW,
   kegs: B.KEG,
   coops: B.COOP,
-  chests: B.CHEST
+  chests: B.CHEST,
+  campfires: B.CAMPFIRE,
+  fences: B.FENCE,
+  chairs: B.CHAIR,
+  tables: B.TABLE,
+  benches: B.BENCH,
+  lamps: B.LAMP,
+  shelves: B.SHELF,
+  pots: B.POT,
+  rugs: B.RUG,
+  beds: B.BED,
+  hays: B.HAY,
+  gnomes: B.GNOME
 };
-var PACK_KEYS = ["turnip", "sunmelon", "pumpkin", "frostroot", "egg", "wool", "honey", "trout", "koi", "copper", "iron", "gold", "jelly", "artisan", "meal_veg", "meal_egg", "meal_fish", "meal_feast"];
-var CHEST_KEYS = [...PACK_KEYS, "seeds", ...Object.keys(BUILDS).filter((k) => k !== "chests")];
+var chestable = (k) => typeof k === "string" && k.length < 24 && (!!item(k) || k === "seeds" || k.startsWith("s_") && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2)) || Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== "chests");
+var inBag = (k) => !!item(k);
+var SPINS = /* @__PURE__ */ new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST]);
 var CHEST_MAX = 9999;
 var MAX_ANIMALS = 24;
-var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE]);
+var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX]);
 var MINUTES_PER_SECOND = 2.5;
 var ANIMAL_NAMES = ["Pippin", "Buttercup", "Nutmeg", "Daisy", "Pebble", "Maple", "Biscuit", "Cloud"];
 var ORE = { [B.COPPER_ORE]: "copper", [B.IRON_ORE]: "iron", [B.GOLD_ORE]: "gold" };
@@ -470,8 +663,9 @@ var DIG_GIVES = {
   [B.KEG]: "kegs",
   [B.CHEST]: "chests"
 };
+for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 var LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] };
-var GUESTS_MAY = /* @__PURE__ */ new Set(["slime"]);
+var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer"]);
 var whole = (n) => Number.isInteger(n);
 var no = (why) => ({ ok: false, why });
 var Valley = class {
@@ -481,12 +675,15 @@ var Valley = class {
     this.kegs = /* @__PURE__ */ new Map();
     this.hives = /* @__PURE__ */ new Map();
     this.chests = /* @__PURE__ */ new Map();
+    this.spins = /* @__PURE__ */ new Map();
+    this.shrine = {};
     this.fresh(seed);
   }
   fresh(seed) {
     this.world.reset(seed);
     this.world.loadEdits([]);
-    for (const m of [this.crops, this.kegs, this.hives, this.chests]) m.clear();
+    for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear();
+    this.shrine = {};
     this.day = 1;
     this.seasonIdx = 0;
     this.minutes = 8 * 60 + 20;
@@ -510,18 +707,34 @@ var Valley = class {
       crops: [...this.crops],
       kegs: [...this.kegs],
       hives: [...this.hives],
-      chests: [...this.chests]
+      chests: [...this.chests],
+      spins: [...this.spins],
+      shrine: this.shrine
     };
   }
   fromSave(s, edits) {
+    this.moved = (s.gen || 1) < 2;
+    if (this.moved) edits = (edits || []).map(([cx, cz, flat]) => {
+      const keep = [];
+      for (let i = 0; i < flat.length; i += 2) {
+        const x = cx * 16 + (flat[i] & 15), z = cz * 16 + (flat[i] >> 4 & 15), y = (flat[i] >> 8) + Y_MIN;
+        if (y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d)) keep.push(flat[i], flat[i + 1]);
+      }
+      return [cx, cz, keep];
+    });
     this.fresh(s.seed);
     this.world.loadEdits(edits);
+    this.shrine = s.shrine || {};
     Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map((a) => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
-    for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests]]) {
+    for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) {
       map.clear();
       for (const [k, v] of list || []) map.set(k, v);
+    }
+    if (this.moved) for (const map of [this.crops, this.kegs, this.hives, this.chests]) for (const k of [...map.keys()]) {
+      const [x, y, z] = k.split(",").map(Number), under = this.world.getBlock(x, y, z);
+      if (map === this.crops ? this.world.getBlock(x, y - 1, z) !== B.TILLED && this.world.getBlock(x, y - 1, z) !== B.WET_TILLED : under !== B.KEG && under !== B.BEEHIVE && under !== B.CHEST) map.delete(k);
     }
   }
   // ---- changing things (every change is noted so it can be sent on)
@@ -554,6 +767,21 @@ var Valley = class {
   setChest(k, v) {
     this.put("x", this.chests, k, v);
   }
+  setSpin(k, r) {
+    if (r) this.spins.set(k, r);
+    else if (!this.spins.delete(k)) return;
+    this.note("r", [k, r || 0]);
+  }
+  setShrine(id, v) {
+    this.shrine[id] = v;
+    this.note("o", [id, { ...v }]);
+  }
+  blessed(id) {
+    return bundleDone(this.shrine, id);
+  }
+  rainy(day = this.day) {
+    return rainOn(hash3, this.world.seed, day, this.seasonIdx);
+  }
   noteWhen() {
     const d = this.delta || (this.delta = {});
     d.v = { day: this.day, season: this.seasonIdx, festival: this.festival, minutes: this.minutes };
@@ -570,6 +798,11 @@ var Valley = class {
       if (old) Object.assign(old, v);
       else list.push({ ...v });
     }
+    for (const [k, r] of d.r || []) {
+      if (r) this.spins.set(k, r);
+      else this.spins.delete(k);
+    }
+    for (const [id, v] of d.o || []) this.shrine[id] = v;
     if (d.v) Object.assign(this, { day: d.v.day, seasonIdx: d.v.season, festival: d.v.festival, minutes: d.v.minutes });
   }
   // How things really stand around an action, to put right a phone that guessed wrong
@@ -585,6 +818,7 @@ var Valley = class {
     }
     if (a.t === "pet") d.a = this.animals.filter((q) => q.id === a.id);
     if (a.t === "slime") d.s = this.slimes.filter((q) => q.id === a.id);
+    if (a.t === "offer") d.o = Object.entries(this.shrine);
     return d;
   }
   hasNear(x, y, z, id, r) {
@@ -611,11 +845,11 @@ var Valley = class {
   newDay() {
     const w = this.world;
     this.day++;
-    if ((this.day - 1) % 4 === 0) this.seasonIdx = (this.seasonIdx + 1) % 4;
+    if ((this.day - 1) % SEASON_DAYS === 0) this.seasonIdx = (this.seasonIdx + 1) % 4;
     this.minutes = 7 * 60 + 30;
-    const report = { grown: 0, frosted: 0, watered: 0, kegs: 0, honey: 0 };
+    const report = { grown: 0, frosted: 0, watered: 0, kegs: 0, honey: 0, rain: false, dew: 0 };
     if (this.festival) this.setB(24, 9, 20, B.AIR);
-    this.festival = this.day % 4 === 0;
+    this.festival = this.day % SEASON_DAYS === 0;
     if (this.festival) this.setB(24, 9, 20, B.FESTIVAL_BOOTH);
     for (const [k, keg] of this.kegs) if (keg.item && !keg.ready) {
       this.setKeg(k, { ...keg, ready: true });
@@ -639,8 +873,8 @@ var Valley = class {
       const [x, y, z] = k.split(",").map(Number);
       const next = { ...c, wateredToday: false };
       if (c.wateredToday || w.getBlock(x, y - 1, z) === B.WET_TILLED) {
-        if (this.seasonIdx === 3 && c.id !== "frostroot" && !this.underGlass(x, y, z)) report.frosted++;
-        else if (c.stage < GROW_DAYS[c.id]) {
+        if (CROPS[c.id].season !== this.seasonIdx && !this.underGlass(x, y, z)) report.frosted++;
+        else if (c.stage < CROPS[c.id].days) {
           next.stage++;
           report.grown++;
         }
@@ -648,6 +882,15 @@ var Valley = class {
       this.setCrop(k, next);
     }
     for (const [x, y, z] of w.all(B.WET_TILLED)) this.setB(x, y, z, B.TILLED);
+    if (this.rainy()) {
+      report.rain = true;
+      for (const [x, y, z] of w.all(B.TILLED)) this.wet(x, y, z);
+    } else if (this.blessed("garden")) {
+      for (const [x, y, z] of w.all(B.TILLED)) if (this.crops.has(`${x},${y + 1},${z}`) && hash3(x, this.day, z, w.seed) < 0.4) {
+        this.wet(x, y, z);
+        report.dew++;
+      }
+    }
     for (const [x, y, z] of w.all(B.SPRINKLER)) report.watered += this.sprinkle(x, y, z);
     const regrow = [];
     for (const e of w.edits.values()) for (const [i, id] of e.cells) {
@@ -689,7 +932,7 @@ var ACTIONS = {
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no("fixture");
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null;
     let note = null;
-    if (ORE[block]) got.pack[ORE[block]] = lv >= 2 ? 2 : 1;
+    if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed("deep") ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
     else if (DIG_GIVES[block]) got.inv[DIG_GIVES[block]] = 1;
     if (tree) note = "tree";
@@ -717,6 +960,7 @@ var ACTIONS = {
       }
       v.setKeg(key, null);
     }
+    if (v.spins.has(key)) v.setSpin(key, 0);
     const above = `${x},${y + 1},${z}`;
     if (v.crops.has(above)) v.setCrop(above, null);
     if (tree) {
@@ -728,12 +972,13 @@ var ACTIONS = {
     }
     return { ok: true, got, note, block };
   },
-  place(v, { x, y, z, i }, key) {
+  place(v, { x, y, z, i, r }, key) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
     if (!id) return no("huh");
     if (!w.canEdit(x, y, z) || now !== B.AIR && now !== B.WATER || v.crops.has(key)) return no("taken");
     v.setB(x, y, z, id);
     let n = 0;
+    if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
     if (id === B.BEEHIVE) v.setHive(key, { ready: false });
     if (id === B.KEG) v.setKeg(key, { item: null, ready: false });
@@ -761,19 +1006,23 @@ var ACTIONS = {
     }
     if (!n) return no("gone");
   },
-  plant(v, { x, y, z }) {
+  plant(v, { x, y, z, i }) {
     const b = v.world.getBlock(x, y, z), key = `${x},${y + 1},${z}`;
     if (b !== B.TILLED && b !== B.WET_TILLED) return no("gone");
     if (v.crops.has(key) || v.world.getBlock(x, y + 1, z) !== B.AIR) return no("taken");
-    v.setCrop(key, { id: SEASON_CROPS[v.seasonIdx], stage: 0, wateredToday: b === B.WET_TILLED });
+    const crop = i == null ? SEASON_CROPS[v.seasonIdx] : i;
+    if (typeof crop !== "string" || !Object.prototype.hasOwnProperty.call(CROPS, crop)) return no("huh");
+    if (CROPS[crop].season !== v.seasonIdx && !v.underGlass(x, y + 1, z)) return no("season");
+    v.setCrop(key, { id: crop, stage: 0, wateredToday: b === B.WET_TILLED });
     return { ok: true, covers: v.underGlass(x, y + 1, z) };
   },
   harvest(v, { x, y, z }, key) {
     const c = v.crops.get(key);
     if (!c) return no("gone");
-    if (c.stage < GROW_DAYS[c.id]) return no("unripe");
+    const def = CROPS[c.id];
+    if (c.stage < def.days) return no("unripe");
     const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1;
-    v.setCrop(key, null);
+    v.setCrop(key, def.again ? { ...c, stage: def.days - def.again } : null);
     return { ok: true, got: { pack: { [c.id]: n } }, crop: c.id, n };
   },
   keg(v, { x, y, z, i }, key) {
@@ -784,7 +1033,7 @@ var ACTIONS = {
       v.setKeg(key, { item: null, ready: false });
       return { ok: true, got: { pack: { artisan: 1 } } };
     }
-    if (k.item || !BREWABLE.includes(i)) return no("taken");
+    if (k.item || typeof i !== "string" || !brewable(i)) return no("taken");
     v.setKeg(key, { item: i, ready: false });
   },
   hive(v, { x, y, z }, key) {
@@ -797,14 +1046,14 @@ var ACTIONS = {
     const an = v.animals.find((q) => q.id === id);
     if (!an) return no("gone");
     if (!an.readyDrop && an.pettedToday) return no("petted");
-    const item = an.kind === "chicken" ? "egg" : "wool", n = an.readyDrop ? v.world.all(B.COOP).length ? 2 : 1 : 0, first = !an.pettedToday;
+    const item2 = an.kind === "chicken" ? "egg" : "wool", n = an.readyDrop ? v.world.all(B.COOP).length ? 2 : 1 : 0, first = !an.pettedToday;
     an.readyDrop = false;
     if (first) {
       an.pettedToday = true;
       an.hearts = Math.min(5, an.hearts + 1);
     }
     v.note("a", { ...an });
-    return { ok: true, got: n ? { pack: { [item]: n } } : null, item, n, first };
+    return { ok: true, got: n ? { pack: { [item2]: n } } : null, item: item2, n, first };
   },
   slime(v, { id, lv }) {
     const s = v.slimes.find((q) => q.id === id);
@@ -827,7 +1076,7 @@ var ACTIONS = {
   put(v, { x, y, z, i, n }, key) {
     const c = v.chests.get(key);
     if (!c || v.world.getBlock(x, y, z) !== B.CHEST) return no("gone");
-    if (!CHEST_KEYS.includes(i) || !whole(n) || n < 1) return no("huh");
+    if (!chestable(i) || !whole(n) || n < 1) return no("huh");
     const have = c.items[i] || 0;
     if (have + n > CHEST_MAX) return no("full");
     v.setChest(key, { items: { ...c.items, [i]: have + n } });
@@ -835,11 +1084,21 @@ var ACTIONS = {
   take(v, { x, y, z, i, n }, key) {
     const c = v.chests.get(key);
     if (!c || v.world.getBlock(x, y, z) !== B.CHEST) return no("gone");
-    if (!CHEST_KEYS.includes(i) || !whole(n) || n < 1 || (c.items[i] || 0) < n) return no("gone");
+    if (!chestable(i) || !whole(n) || n < 1 || (c.items[i] || 0) < n) return no("gone");
     const items = { ...c.items, [i]: c.items[i] - n };
     if (!items[i]) delete items[i];
     v.setChest(key, { items });
-    return { ok: true, got: { [PACK_KEYS.includes(i) ? "pack" : "inv"]: { [i]: n } } };
+    return { ok: true, raw: true, got: { [inBag(i) ? "pack" : "inv"]: { [i]: n } } };
+  },
+  // Giving something to the Old Turnip: it goes to the first project that still needs it
+  offer(v, { b, i, n }) {
+    if (typeof b !== "string" || !Object.prototype.hasOwnProperty.call(BUNDLES, b) || typeof i !== "string" || !item(i) || !whole(n) || n < 1) return no("huh");
+    const need = Object.keys(BUNDLES[b].needs).find((g) => inGroup(i, g) && ((v.shrine[b] || {})[g] || 0) < BUNDLES[b].needs[g]);
+    if (!need) return no("full");
+    const have = (v.shrine[b] || {})[need] || 0;
+    if (n > BUNDLES[b].needs[need] - have) return no("full");
+    v.setShrine(b, { ...v.shrine[b], [need]: have + n });
+    return { ok: true, need, finished: v.blessed(b) ? b : null };
   },
   festival(v) {
     if (v.festival) return no("taken");
@@ -853,7 +1112,7 @@ for (const k of ["dig", "place", "till", "water", "plant", "harvest", "keg", "hi
 // src/server/room.js
 var MAX_ONLINE = 9;
 var FLUSH_MS = 3e3;
-var STUFF_MAX = 24e3;
+var STUFF_MAX = 4e4;
 var CHAT_KEEP = 25;
 var tidy = (t, n) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
 var mild = (t) => t.split(" ").map((w) => isRude(w) ? "*".repeat(w.length) : w).join(" ");
@@ -887,6 +1146,11 @@ var ValleyRoom = class {
     if (this.valley) return;
     const saved = this.get("valley"), v = new Valley(saved ? saved.seed : seed);
     if (saved) v.fromSave(saved, [...this.sql.exec("SELECT d FROM edits")].map((r) => JSON.parse(r.d)));
+    if (v.moved) {
+      for (const e of v.world.edits.values()) this.dirty.add(e.cx + "," + e.cz);
+      this.stateDirty = true;
+      this.later();
+    }
     this.valley = v;
     this.chat = this.get("chat") || [];
     this.clock = this.get("clock") || { minutes: v.minutes, at: 0 };
@@ -991,7 +1255,7 @@ var ValleyRoom = class {
       const stuff = [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0];
       if (stuff) {
         try {
-          p.look = num(JSON.parse(stuff.d).look, 0, 7) | 0;
+          p.look = num(JSON.parse(stuff.d).look, 0, 32767) | 0;
         } catch (_) {
         }
       }
@@ -1000,7 +1264,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "c5eb79d562", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "46603e22c2", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1087,11 +1351,15 @@ var ValleyRoom = class {
       this.send(ws, { t: "r", n: m.n, r, d: d || void 0, fix: r.ok ? void 0 : this.valley.truthNear(m.a || {}) });
     } else if (m.t === "stuff") {
       if (!m.d || typeof m.d !== "object") return;
-      const look = num(m.d.look, 0, 7) | 0;
+      const look = num(m.d.look, 0, 32767) | 0;
       if (look !== p.look) {
         p.look = look;
         keep();
         this.all({ t: "in", p: this.card(p) }, ws);
+      }
+      if (!m.d.life) {
+        const was = [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0], old = was && JSON.parse(was.d);
+        if (old && old.life) m.d.life = old.life;
       }
       this.sql.exec("INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d", p.uid, JSON.stringify(m.d));
     } else if (m.t === "say") {
@@ -1261,7 +1529,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "c5eb79d562", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "46603e22c2", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");

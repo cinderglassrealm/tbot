@@ -42,7 +42,7 @@ async def main():
             await G(bob, 'g.digBlock(13,8,31,w.getBlock(13,8,31))'); check('visitors can\'t dig', await G(bob, 'return w.getBlock(13,8,31)!==B.AIR&&s.inv.dirt===0'))
             await ann.click('#btn-friends'); await ann.click('.p-role[data-r="1"]'); await ann.wait_for_timeout(300); await pic(ann, 'friends'); await ann.click('#p-x'); check('now they can build', await until(bob, 'link.role===1'))
             await G(bob, 'g.digBlock(13,8,31,w.getBlock(13,8,31))'); check('dig, and the owner sees it', await until(ann, 'w.getBlock(13,8,31)===B.AIR') and await until(bob, 's.inv.dirt===1'))
-            await G(bob, 'g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==="chest"));g.interactTarget({type:"block",x:13,y:8,z:32,nx:0,ny:1,nz:0,block:w.getBlock(13,8,32)})'); check('place a chest', await until(ann, 'w.getBlock(13,9,32)===B.CHEST'))
+            await G(bob, 'g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==="chests"));g.interactTarget({type:"block",x:13,y:8,z:32,nx:0,ny:1,nz:0,block:w.getBlock(13,8,32)})'); check('place a chest', await until(ann, 'w.getBlock(13,9,32)===B.CHEST'))
 
             # sharing through the chest, with both looking at it
             await G(ann, 'Object.assign(P,{x:11.8,y:9.001,z:30.5,vy:0,yaw:-2.6});g.selectSlot(0)'); await G(bob, 'g.selectSlot(0)'); await ann.wait_for_timeout(500)
@@ -52,13 +52,16 @@ async def main():
 
             # both grab one ripe turnip at the same moment
             await G(ann, 'Object.assign(P,{x:11.5,y:9.001,z:23.5})'); await G(bob, 'Object.assign(P,{x:11.5,y:9.001,z:21.5})'); await ann.wait_for_timeout(500)
-            t0 = await G(ann, 'return s.inv.pack.turnip') + await G(bob, 'return s.inv.pack.turnip')
+            t0 = await G(ann, 'return g.life.have("turnip")') + await G(bob, 'return g.life.have("turnip")')
             await asyncio.gather(*[G(pg, 'g.interactTarget({type:"crop",x:9,y:9,z:22,nx:0,ny:1,nz:0,block:0})') for pg in (ann, bob)]); await ann.wait_for_timeout(600)
-            check('one turnip, one owner', await G(ann, 'return s.inv.pack.turnip') + await G(bob, 'return s.inv.pack.turnip') == t0 + 1 and not await G(ann, 'return g.crops.has("9,9,22")'))
+            check('one turnip, one owner', await G(ann, 'return g.life.have("turnip")') + await G(bob, 'return g.life.have("turnip")') == t0 + 1 and not await G(ann, 'return g.crops.has("9,9,22")'))
+
+            # the Old Turnip is everyone's
+            await G(ann, 's.inv.pack.sunmelon=2;g.life.screens.shrine()'); await ann.click('[data-do="offer|garden|sunmelon"]'); check('gifts to the Old Turnip are shared', await until(bob, 'g.valley.shrine.garden&&g.valley.shrine.garden.sunmelon===2') and await until(ann, '!s.inv.pack.sunmelon')); await ann.click('#modal-card [data-do="close"]')
 
             # chat, walking and what it looks like
             await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:3.0,pitch:-0.15,vy:0})'); await G(bob, 'Object.assign(P,{x:12.6,y:9.001,z:32.5,yaw:0.3,vy:0})')
-            await bob.click('#btn-friends'); await bob.click('.p-look[data-i="5"]'); await bob.click('#p-x'); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
+            await bob.click('#btn-friends'); await bob.click('#p-look'); await bob.click('[data-do="look|shirt|5"]'); await bob.click('#modal-card [data-do="close"]'); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
             check('chat arrives as plain text', await until(ann, 'document.getElementById("chat-lines").textContent.includes("Nice turnips <b>friend</b>!")')); await ann.wait_for_timeout(900); await pic(ann, 'together')
             await bob.keyboard.down('w'); await bob.wait_for_timeout(900); await bob.keyboard.up('w'); q = await G(bob, 'return [P.x,P.y,P.z]'); check('friends move', await until(ann, 'Math.hypot([...link.people.values()][0].at[0]-a[0],[...link.people.values()][0].at[2]-a[2])<0.3', q))
             a1, a2 = await asyncio.gather(*[G(pg, 'return s.npcs.map(n=>[n.x,n.z]).concat(s.animals.map(n=>[n.x,n.z]))') for pg in (ann, bob)]); far = max(abs(x[0]-y[0]) + abs(x[1]-y[1]) for x, y in zip(a1, a2)); check('villagers and animals in the same spots', far < 2.5, far)      # they walk slowly here because the test browser is slow, but head for the same places
@@ -66,7 +69,7 @@ async def main():
 
             # night: it takes both
             await ann.click('#btn-sleep'); check('waiting for the other', await until(ann, 'document.getElementById("bed-text").textContent.includes("1 of 2")')); await ann.wait_for_timeout(300); await pic(ann, 'bed'); check('still today', await G(ann, 'return s.day') == 1)
-            await bob.click('#btn-sleep'); check('morning for both', await until(ann, 's.day===2') and await until(bob, 's.day===2') and await G(ann, 'return s.energy===100&&!link.asleep'))
+            await bob.click('#btn-sleep'); check('morning for both', await until(ann, 's.day===2') and await until(bob, 's.day===2') and await G(ann, 'return s.energy>=100&&!link.asleep'))
 
             # losing the connection: the server restarts, a phone drops off
             await bob.evaluate('()=>fetch("/__sleep",{method:"POST"})'); await G(ann, 'g.act({t:"animal",kind:"sheep"})'); check('server naps are not noticed', await until(bob, 's.animals.length===3'))

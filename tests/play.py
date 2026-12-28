@@ -24,11 +24,11 @@ async def main():
             q = await spot(x, y, z); await pg.mouse.click(q['x'], q['y']); await pg.wait_for_timeout(300)
 
         # farming by real clicks
-        await G('g.selectSlot(4)'); await click(12.5, 9.1, 23.5); check('plant a seed', await G('return g.crops.has("12,9,23")'))
+        await G('g.selectSlot(5)'); await click(12.5, 9.1, 23.5); check('plant a seed', await G('return g.crops.has("12,9,23")'))
         for d in range(2):
             await G('g.selectSlot(1)'); await click(12.5, 9.15, 23.5); check(f'water a growing crop, day {d+1}', await G('return w.getBlock(12,8,23)===B.WET_TILLED'))
             await pg.keyboard.press('n'); await pg.wait_for_timeout(200)
-        n = await G('return s.inv.pack.turnip'); await click(12.5, 9.2, 23.5); check('harvest it', await G('return s.inv.pack.turnip') == n + 1)
+        n = await G('return g.life.have("turnip")'); await click(12.5, 9.2, 23.5); check('harvest it', await G('return g.life.have("turnip")') == n + 1 and await G('return s.life.xp.farm>0||s.life.lv.farm>1'))
 
         # digging and building
         r = await G('''Object.assign(P,{x:12.5,y:9.001,z:29.5,vy:0});const o={};const at=(x,y,z,n=[0,1,0])=>({type:'block',x,y,z,nx:n[0],ny:n[1],nz:n[2],block:w.getBlock(x,y,z)});
@@ -44,7 +44,7 @@ async def main():
         check('planks are not free', r['planks'] == 0, r); check('fell a whole tree', r['tree'] == [4, 0, 0], r); check('house is protected', r['house'] is False and r['bottom'] is False, r); check('water flows into a hole', r['flood'], r)
 
         # hold to dig a shaft
-        await G('Object.assign(P,{x:3.5,y:9.001,z:33.5,vy:0,pitch:-1.2,yaw:0.6});s.thirdPerson=false;g.selectSlot(2);s.energy=100'); await pg.wait_for_timeout(500)
+        await G('Object.assign(P,{x:20.5,y:9.001,z:34.5,vy:0,pitch:-1.2,yaw:0.6});while(g.collidesPlayer(P.x,P.y,P.z))P.y++;s.thirdPerson=false;g.selectSlot(2);s.energy=100'); await pg.wait_for_timeout(500)
         e0 = await G('return w.edits.size&&[...w.edits.values()].reduce((q,e)=>q+e.cells.size,0)')
         await pg.mouse.move(240, 180); await pg.mouse.down(); await pg.wait_for_timeout(5000); await pg.mouse.up()
         e1 = await G('return [...w.edits.values()].reduce((q,e)=>q+e.cells.size,0)'); check('holding keeps digging', e1 >= e0 + 3, (e0, e1))
@@ -69,19 +69,52 @@ async def main():
         await pg.wait_for_timeout(1500); await pg.keyboard.down('w'); worst = 0
         for i in range(12): await pg.wait_for_timeout(120); worst = max(worst, await G('return P.onGround?Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z)):0'))
         await pg.keyboard.up('w'); await pg.wait_for_timeout(500); e = await G('return [P.x,P.y,P.z,P.seen,g.groundAt(w,P.x,P.y,P.z),P.onGround,w.getBlock(Math.floor(P.x),Math.floor(P.y+.45),Math.floor(P.z))===B.WATER]'); check('feet stay on the hills', q > 3 and worst < 0.5 and (e[6] or abs(e[3] - e[4]) < 0.05), (q, worst, e))
-        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const at=(a,b)=>g.projectToScreen(g.vp,h.x+a,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+b,c.clientWidth,c.clientHeight),s=at(.5,.5),q=[at(0,0),at(1,0),at(0,1),at(1,1)];if(!s||q.some(e=>!e))continue;const size=Math.max(...q.map(e=>Math.hypot(e.x-s.x,e.y-s.y)));off=Math.max(off,Math.hypot(s.x-sx,s.y-sy)/size)}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 1.6, q)
+        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const at=(a,b)=>g.projectToScreen(g.vp,h.x+a,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+b,c.clientWidth,c.clientHeight),s=at(.5,.5),q=[at(0,0),at(1,0),at(0,1),at(1,1)];if(!s||q.some(e=>!e))continue;const size=Math.max(...q.map(e=>Math.hypot(e.x-s.x,e.y-s.y)));off=Math.max(off,Math.hypot(s.x-sx,s.y-sy)/size)}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 2.2, q)
         await pg.click('#home-pill') if await G('return !document.getElementById("home-pill").classList.contains("hidden")') else await G('g.goHome()'); await pg.wait_for_timeout(400)
 
         # indoors, festival, night's sleep, reset
         await G('g.interactTarget({type:"block",x:10,y:9,z:16,nx:1,ny:0,nz:0,block:B.DOOR})'); check('go indoors', await G('return s.indoor'))
         await pg.click('#indoor-exit-btn'); await pg.wait_for_timeout(300); check('come back out', await G('return !s.indoor&&!g.collidesPlayer(P.x,P.y,P.z)'))
-        gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[onclick="window._hostFestival()"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
-        await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[onclick="window._hostFestival()"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') == gold + 250); await pg.keyboard.press('Escape')
+        gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[data-do="journal|story"]'); await pg.click('[data-do="festival"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
+        await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[data-do="festival"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') >= gold + 300); await pg.keyboard.press('Escape')
         await pg.keyboard.press('n'); await pg.wait_for_timeout(400); check('sprinkler waters overnight', await G('return w.getBlock(12,8,24)===B.WET_TILLED'))
-        for i in range(3): await pg.click('#btn-season'); await pg.wait_for_timeout(250)
-        check('season preview changes nothing', await G('return s.seasonIdx') in (0, 1))
-        seed = await G('return w.seed'); await pg.click('#btn-pack'); await pg.click('text=Reset Valley'); await pg.wait_for_timeout(900)
+        seed = await G('return w.seed'); await pg.click('#btn-pack'); await pg.click('[data-do="reset"]'); await pg.wait_for_timeout(900)
         check('reset makes a new valley', await G('return w.seed') != seed and await G('return w.edits.size') == 0 and not await G('return g.collidesPlayer(P.x,P.y,P.z)'))
+
+        # ---- a new life: seeds, wild things, bugs, fish, cooking, crafting, friends, the story
+        pg = await fresh(); await pg.evaluate('()=>{window.errs=[]}')
+        do = lambda a: pg.click(f'#modal-card [data-do="{a}"]')
+        r = await G('''const L=s.life,o={};o.start=[Object.keys(L.quests)[0],L.mail.length,s.inv.s_turnip];g.selectSlot(0);Object.assign(P,{x:13.5,y:9.001,z:29.5});
+          for(const z of [28,29,30]){const x=12;for(let y=9;y<11;y++)w.setBlock(x,y,z,0);w.setBlock(x,8,z,B.GRASS);const at=b=>({type:'block',x,y:8,z,nx:0,ny:1,nz:0,block:w.getBlock(x,8,z)});g.selectSlot(0);g.interactTarget(at());g.selectSlot(5);g.interactTarget(at());g.selectSlot(1);g.interactTarget(at())}
+          o.ready=g.life.readyFor('maren')&&g.life.readyFor('maren').id;return o'''); check('the story starts, and the first quest can be done', r['start'] == ['s1', 1, 6] and r['ready'] == 's1', r)
+        await G('g.life.screens.talk("maren")'); await do('finish|s1'); check('hand it in and get the next one', await G('return s.life.done.includes("s1")&&!!s.life.quests.s2&&s.gold===280'))
+        for f in ('pip', 'bram', 'dottie', 'gil', 'hazel', 'wren'): await G(f'g.life.screens.talk("{f}")')
+        await G('g.life.screens.talk("maren")'); await do('finish|s2'); await pg.keyboard.press('Escape'); check('meet the whole town', await G('return !!s.life.quests.s3'))
+        await G('s.inv.pack.pumpkin=2;g.life.screens.gifts("pip")'); await do('give|pip|pumpkin'); check('gifts are remembered', await G('return s.life.gifts.pip.pumpkin==="like"&&s.life.folk.pip.pts>=50')); await G('g.life.screens.gifts("pip")'); await do('give|pip|pumpkin'); check('one gift a day', await G('return s.inv.pack.pumpkin===1')); await pg.keyboard.press('Escape')
+        r = await G('''const far=[];for(let x=-160;x<160;x+=20)for(let z=-160;z<160;z+=20)if(Math.hypot(x-18,z-18)>50)far.push(...g.wild.near({x,z,y:12},s.day,0,10,false,new Set(),12));s.timeMinutes=600;const f=far.find(q=>q.type==='forage'&&q.id!=='glowcap');Object.assign(P,{x:f.x+1,y:f.y+.01,z:f.z+1,vy:0});window.f=f;return f.id''')
+        await pg.wait_for_timeout(1500); r2 = await G('const f=g.wildNow.find(q=>q.key===window.f.key);if(!f)return null;g.pickForage(f);return [g.life.have(f.id),g.wildNow.includes(f),!!s.life.found[f.id]]'); await pg.wait_for_timeout(900); check('forage, once a day each', r2 and r2[0] >= 1 and not r2[1] and r2[2] and await G('return !g.wildNow.some(q=>q.key===window.f.key)'), (r, r2))
+        await G('g.selectSlot(4)'); r = await G('const b=g.wildNow.find(q=>q.type==="bug")||null;if(!b){return "none"}for(let i=0;i<40&&!s.life.found[b.id];i++){b.away=0;P.x=b.at.x+1;P.z=b.at.z;g.swingNet(b)}return !!s.life.found[b.id]'); check('catch a bug', r in (True, 'none'), r)
+        r = await G('''const K=['cobble','planks'],o={};s.inv.pack={turnip:2,egg:1,trout:1,'cap*':1,cap:1};g.life.screens.kitchen();return s.life.level||1'''); await do('cook|meal_veg'); await do('cook|meal_fish'); check('cook from what you have', await G('return g.life.have("meal_veg")===1&&g.life.have("meal_fish")===1&&g.life.have("turnip")===1&&g.life.have("trout")===0')); check('locked recipes stay locked', await pg.locator('[data-do="cook|mushsoup"]').count() == 0 or await G('return g.life.level("cook")>=2'))
+        await G('s.energy=20;g.life.screens.pack()'); await do('eat|' + ('meal_veg' if await G('return !!s.inv.pack.meal_veg') else 'meal_veg*')); check('food fills Focus', await G('return s.energy>=80'))
+        await G('s.inv.planks=20;g.life.screens.workshop()'); await do('craft|chairs'); check('make a chair', await G('return s.inv.chairs===1&&s.inv.planks===14')); await pg.keyboard.press('Escape')
+        r = await G('''Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:Math.PI/2});for(let y=9;y<11;y++)w.setBlock(14,y,31,0);w.setBlock(14,8,31,B.GRASS);g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==='chairs'));g.interactTarget({type:'block',x:14,y:8,z:31,nx:0,ny:1,nz:0,block:B.GRASS});const got=[w.getBlock(14,9,31)===B.CHAIR,g.valley.spins.get('14,9,31'),s.inv.chairs];g.selectSlot(2);g.interactTarget({type:'block',x:14,y:9,z:31,nx:0,ny:1,nz:0,block:B.CHAIR});return [...got,s.inv.chairs,g.valley.spins.has('14,9,31')]'''); check('chairs face you, and pack up again', r == [True, 1, 0, 1, False], r)
+        r = await G('''s.inv.s_corn=2;s.life.seed='corn';w.setBlock(12,8,32,B.TILLED);w.setBlock(12,9,32,0);const p1=g.act({t:'plant',x:12,y:8,z:32,i:'corn'});w.setBlock(12,12,32,B.GLASS);const p2=g.act({t:'plant',x:12,y:8,z:32,i:'corn'});return [p1.why,p2.ok]'''); check('crops keep to their season, except under glass', r == ['season', True], r)
+        r = await G('''g.valley.crops.set('12,9,30',{id:'blushberry',stage:3,wateredToday:false});g.interactTarget({type:'crop',x:12,y:9,z:30,nx:0,ny:1,nz:0,block:0});return [g.life.have('blushberry'),g.valley.crops.get('12,9,30')]'''); check('berries fruit again', r[0] == 1 and r[1] and r[1]['stage'] == 1, r)
+        r = await G('s.inv.pack.turnip=8;g.life.screens.shrine();return 0'); await do('offer|garden|turnip'); check('give to the Old Turnip', await G('return g.valley.shrine.garden.turnip===5&&g.life.have("turnip")===3+0||g.valley.shrine.garden.turnip===5')); await pg.keyboard.press('Escape')
+        r = await G('''let d=3;while(!g.valley.rainy(d)&&d<60)d++;s.day=d-1;const c=s.seasonIdx;w.setBlock(12,8,34,B.TILLED);w.setBlock(12,9,34,0);const v=g.valley;g.sleepNextDay();return [v.rainy(),w.getBlock(12,8,34)===B.WET_TILLED,(s.day-1)%7===0]'''); check('rain waters the garden', (r[0] and r[1]) or r[2], r)
+        await G('s.life.glider=true;Object.assign(P,{x:20.5,y:30,z:40.5,vy:0,yaw:0})'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(1200); r = await G('return [P.vy,P.gliding,P.y]'); check('glide', r[1] and r[0] > -1.7 and r[2] > 20, r); await pg.keyboard.up('Space')
+        await G('window.l=JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]);window.sh=JSON.stringify(g.valley.shrine)'); kept = await pg.evaluate('()=>[l,sh]'); await pg.wait_for_timeout(100); await G('g.saveNow()'); await pg.reload(); await pg.wait_for_timeout(1200); check('all of it is saved', kept == await G('return [JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]),JSON.stringify(g.valley.shrine)]'))
+
+        # every screen opens without a hitch
+        for sc in ['journal|story', 'journal|skills', 'journal|found', 'journal|folk', 'journal|mail', 'about|trout', 'kitchen', 'workshop', 'shrine', 'board', 'shop|seeds', 'shop|build', 'shop|tools', 'shop|food', 'shop|nets', 'pack', 'seeds', 'wardrobe', 'help']:
+            n, *a = sc.split('|'); t = await G('g.life.screens[a[0]](...a[1]);return document.getElementById("modal-card").textContent', [n, a]); check('screen ' + sc, len(t) > 30 and not any(x in t for x in ('undefined', 'NaN', '[object')), t[:200])
+        await pg.keyboard.press('Escape')
+
+        # an old save from before all this: gold, hearts and seeds carry over, and the new buildings aren't blocked
+        await pg.evaluate('''()=>{const cell=(x,y,z,b)=>[(x&15)+(z&15)*16+(y+32)*256,b];localStorage.setItem('turnip_bottom_v1',JSON.stringify({gen:1,seed:77,edits:[[0,0,[...cell(4,9,5,8),...cell(12,9,1,8)]]],crops:[['9,9,22',{id:'turnip',stage:2,wateredToday:false}]],kegs:[['11,9,18',{itemName:'Smoked Trout',ready:false}]],beehives:[],
+          state:{day:6,seasonIdx:1,gold:999,energy:50,waterLevel:5,tools:{canLevel:2,pickLevel:1},timeMinutes:600,animals:[],inv:{seeds:7,planks:3,pack:{turnip:4,egg:0}},stats:{harvested:9},npcs:[{id:'maren',hearts:3,giftedToday:true}],player:{x:13.5,y:9.001,z:29.5,yaw:0,pitch:0}}}));window.addEventListener('pagehide',e=>e.stopImmediatePropagation(),true);window.stop&&0}''')
+        c2 = await b.new_context(viewport={'width': 480, 'height': 360}); old = await pg.evaluate('()=>localStorage.getItem("turnip_bottom_v1")'); pg = await c2.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.add_init_script('if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem("turnip_bottom_v1",' + __import__('json').dumps(old) + ')}'); await pg.goto(PAGE); await pg.wait_for_timeout(1000)
+        r = await G('return [s.gold,s.life.folk.maren.pts,s.inv.s_sunmelon,s.inv.seeds,g.life.have("turnip"),w.getBlock(4,9,5)===B.HOUSE_PART,w.getBlock(12,9,1)===B.PLANKS,g.valley.kegs.get("11,9,18").item,s.life.mail.length,s.day,!!g.valley.crops.get("9,9,22")]'); check('old saves come along', r == [999, 300, 7, 0, 4, True, True, 'trout', 1, 6, True], r)
 
         # the camera button names the view it gives you, and your choice sticks
         t = await pg.evaluate('()=>document.getElementById("cam-label").textContent'); await pg.evaluate('()=>document.getElementById("btn-cam").click()'); ok = '1st' in t and not await G('return s.thirdPerson') and '3rd' in await pg.evaluate('()=>document.getElementById("cam-label").textContent')

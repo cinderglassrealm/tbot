@@ -1,0 +1,240 @@
+// Your life in the valley: skills, Focus, quests, friendships, mail, cooking, crafting, shopping and the journal.
+// `G` is what main.js lets this file use. Buttons in the screens here carry data-do="name|arg|arg" and are handled in one place.
+import { CROPS, ITEMS, CATS, GROUPS, SUPPLIES, CRAFTS, DISHES, PERKS, SKILLS, MAX_LEVEL, BUNDLES, CAN_STAR, SEASON_NAMES, SEASON_DAYS, xpFor, item, plain, inGroup, bundleDone, bundlesDone, seedKey } from './content.js';
+import { FOLK, folkById, LOOKS, readLook, writeLook } from './folk.js';
+import { STORY, FAVORS, questById, requestsFor, COLLECT, countKinds } from './quests.js';
+import { esc } from './online.js';
+
+export const HEART = 100, MAX_HEARTS = 10;
+export const freshLife = () => ({
+  xp: {}, lv: {}, found: {}, quests: { s1: [] }, done: [], mail: [], taken: { day: 0, keys: [] }, asked: { day: 0, done: [] }, claimed: [], perk: null, glider: false, seed: 'turnip', title: '', dug: 0, gifts: {}, started: false,
+  folk: Object.fromEntries(FOLK.map(f => [f.id, { pts: 0, met: false, talked: 0, gifted: 0 }]))
+});
+const X = '<button data-do="close" class="text-white/70 hover:text-white text-xl w-10 h-10 -mr-2 -mt-1 shrink-0 cursor-pointer" aria-label="Close">✕</button>';
+const BTN = 'px-3 py-2 rounded-xl font-bold text-xs cursor-pointer shrink-0 ', GO = BTN + 'bg-amber-400 hover:bg-amber-300 text-slate-950', SOFT = BTN + 'bg-white/12 hover:bg-white/22 text-white', OFF = BTN + 'bg-white/8 text-white/45 pointer-events-none', GOOD = BTN + 'bg-emerald-400 hover:bg-emerald-300 text-slate-950';
+const ROW = 'flex items-center justify-between gap-2 bg-white/6 border border-white/10 rounded-2xl p-2.5';
+const head = (t, extra = '') => `<div class="flex items-start justify-between gap-2 mb-3"><h2 class="text-lg font-bold text-white leading-tight pt-1">${t}</h2><div class="flex items-center gap-2">${extra}${X}</div></div>`;
+const bar = (p, col = 'bg-amber-300') => `<div class="h-2 rounded-full bg-white/15 overflow-hidden"><div class="h-full ${col}" style="width:${Math.max(0, Math.min(100, p * 100)).toFixed(1)}%"></div></div>`;
+const note = (t) => `<p class="text-xs text-white/75 leading-relaxed mb-3">${t}</p>`;
+
+export function createLife(G) {
+  const S = () => G.state, L = () => G.state.life, F = (id) => L().folk[id];
+  const level = (s) => L().lv[s] || 1, hearts = (id) => Math.min(MAX_HEARTS, Math.floor(F(id).pts / HEART));
+  let tab = 'story', open = null;                               // which screen is showing, so it can be redrawn
+
+  // ---------------------------------------------------------------- things
+  const pack = () => S().inv.pack, isSupply = (k) => k in SUPPLIES || k.startsWith('s_') || k === 'seeds';
+  const look = (k) => { if (k.startsWith('s_')) { const c = CROPS[k.slice(2)]; return [c.icon, c.name + ' Seeds']; } if (SUPPLIES[k]) return SUPPLIES[k]; const i = item(k); return i ? [i.icon, i.name + (i.star ? ' ⭐' : '')] : ['❔', k]; };
+  const word = (k) => GROUPS[k] ? ({ CROP: '🌾', FISH: '🐟', BERRY: '🍒', SHROOM: '🍄' })[k] + ' ' + GROUPS[k] : look(k).join(' ');
+  function have(k) { if (isSupply(k)) return S().inv[k] || 0; let n = 0; for (const [q, v] of Object.entries(pack())) if (v > 0 && inGroup(q, k)) n += v; return n; }
+  // Works out exactly what to use for a list of needs, cheapest first, or null if something's missing
+  function plan(needs, or = {}) {
+    const use = {}, left = { ...pack() };
+    const order = Object.entries(needs).sort((a, b) => (GROUPS[a[0]] ? 1 : 0) - (GROUPS[b[0]] ? 1 : 0));
+    for (const [k, n] of order) {
+      if (isSupply(k)) { if ((S().inv[k] || 0) < n) return null; use[k] = n; continue; }
+      let want = n; const any = [k, ...(or[k] || [])], fits = Object.keys(left).filter(q => left[q] > 0 && any.some(a => inGroup(q, a))).sort((a, b) => item(a).sell - item(b).sell);
+      for (const q of fits) { const t = Math.min(want, left[q]); use[q] = (use[q] || 0) + t; left[q] -= t; want -= t; if (!want) break; } if (want) return null;
+    }
+    return use;
+  }
+  function spend(use) { for (const [k, n] of Object.entries(use)) { const bag = isSupply(k) ? S().inv : pack(); bag[k] -= n; if (bag === pack() && bag[k] <= 0) delete bag[k]; } }
+  function supply(k, n) { S().inv[k] = (S().inv[k] || 0) + n; }
+  const lucky = () => (L().perk && L().perk.id === 'lucky') ? 0.15 : 0;
+  // Puts something in the bag, maybe with a star on it. Returns how it reads.
+  function give(k, n = 1, skill = null) {
+    let stars = 0; const it = item(k); if (!it) return '';
+    if (skill && CAN_STAR.has(it.cat)) { const odds = 0.05 + level(skill) * 0.03 + lucky(); for (let i = 0; i < n; i++) if (Math.random() < odds) stars++; }
+    if (stars) pack()[k + '*'] = (pack()[k + '*'] || 0) + stars; if (n > stars) pack()[k] = (pack()[k] || 0) + n - stars;
+    const p = plain(k), first = !L().found[p]; L().found[p] = (L().found[p] || 0) + n; if (stars) { L().found[p + '*'] = 1; event('star', it.cat, stars); }
+    if (first) { G.sfx('found'); G.toast(`New in your journal: ${it.icon} ${it.name}!`, 'gold'); collected(it.cat); check(); }
+    return `+${n} ${it.icon} ${it.name}${stars ? ' ⭐' : ''}`;
+  }
+  const kinds = (cat) => Object.keys(L().found).filter(k => ITEMS[k] && ITEMS[k].cat === cat).length;
+  function collected(cat) { if (COLLECT[cat] && kinds(cat) >= countKinds(cat) && !L().claimed.includes(cat)) { L().claimed.push(cat); S().gold += COLLECT[cat]; G.banner('📖', `Every one! ${CATS[cat][1]} complete`, `+${COLLECT[cat]} gold`); } }
+
+  // ---------------------------------------------------------------- skills and Focus
+  // Focus never stops you doing anything. While you have some, you learn half as fast again.
+  function tire(n) { S().energy = Math.max(0, S().energy - n); }
+  function learn(skill, xp) {
+    if (level(skill) >= MAX_LEVEL) return; const friends = G.friendsNear(), k = (S().energy > 0 ? 1.5 : 1) * (friends ? 1.2 : 1), add = Math.max(1, Math.round(xp * k));
+    let have = (L().xp[skill] || 0) + add, up = false; while (level(skill) < MAX_LEVEL && have >= xpFor(level(skill))) { have -= xpFor(level(skill)); L().lv[skill] = level(skill) + 1; up = true; }
+    L().xp[skill] = have; G.xpChip(SKILLS[skill].icon, SKILLS[skill].name, level(skill), have / xpFor(level(skill)), add, friends);
+    if (up) {
+      const lv = level(skill), news = skill === 'cook' ? Object.values(DISHES).filter(d => d.level === lv).map(d => `${d.icon} ${d.name}`) : skill === 'craft' ? Object.entries(CRAFTS).filter(([, c]) => c.level === lv).map(([k2]) => SUPPLIES[k2].join(' ')) : [];
+      S().energy = Math.min(maxFocus(), S().energy + 40); G.sfx('level'); G.banner(SKILLS[skill].icon, `${SKILLS[skill].name} level ${lv}!`, news.length ? 'You can now make ' + news.join(', ') : SKILLS[skill].perk);
+    }
+  }
+  const maxFocus = () => 100 + Object.values(L().lv).reduce((a, b) => a + (b - 1) * 2, 0);
+
+  // ---------------------------------------------------------------- quests
+  const prog = (q, i) => { const [ev, id, n] = q.goals[i], at = (L().quests[q.id] || [])[i] || 0; return Math.min(n, ev === 'bring' ? have(id) : ev === 'bundles' ? bundlesDone(G.valley.shrine) : ev === 'kinds' ? kinds(id) : ev === 'meet' ? FOLK.filter(f => F(f.id).met).length : at); };
+  const ready = (q) => q.goals.every((g, i) => prog(q, i) >= g[2]);
+  const active = () => Object.keys(L().quests).map(id => questById[id]).filter(Boolean);
+  const readyFor = (id) => active().find(q => q.from === id && ready(q));
+  const favorFor = (id) => FAVORS.find(q => q.from === id && !L().done.includes(q.id) && !L().quests[q.id] && hearts(id) >= q.hearts);
+  let wasReady = new Set();
+  function event(ev, id = null, n = 1) {
+    for (const q of active()) q.goals.forEach((g, i) => { if (g[0] === ev && (!g[1] || g[1] === id)) { const at = L().quests[q.id]; at[i] = Math.min(g[2], (at[i] || 0) + n); } });
+    check();
+  }
+  function check() { for (const q of active()) if (ready(q)) { if (!wasReady.has(q.id)) { wasReady.add(q.id); G.sfx('found'); G.toast(`"${q.name}" is done! Go and see ${folkById[q.from].name}.`, 'gold'); } } else wasReady.delete(q.id); G.tracker(); }
+  function begin(q) { L().quests[q.id] = L().quests[q.id] || q.goals.map(() => 0); wasReady.delete(q.id); G.tracker(); }
+  function finish(q) {
+    for (const [ev, id, n] of q.goals) if (ev === 'bring') { const use = plan({ [id]: n }); if (!use) return; spend(use); }
+    delete L().quests[q.id]; L().done.push(q.id); S().gold += q.gold || 0;
+    for (const [k, n] of Object.entries(q.items || {})) give(k, n); for (const [k, n] of Object.entries(q.supplies || {})) supply(k, n);
+    if (q.glider) L().glider = true; if (q.title) L().title = q.title; friend(q.from, 60);
+    const s = STORY.indexOf(q); if (s >= 0 && STORY[s + 1]) begin(STORY[s + 1]);
+    for (const [k, n] of Object.entries(q.xp || {})) learn(k, n); G.sfx('festival'); G.hud(); G.save(); return true;
+  }
+  const prizes = (q) => [q.gold ? `🪙 ${q.gold}` : '', q.glider ? '🪂 Glider' : '', ...Object.entries(q.items || {}).map(([k, n]) => `${look(k)[0]} ${n}`), ...Object.entries(q.supplies || {}).map(([k, n]) => `${look(k).join(' ')} ×${n}`), q.title ? `👑 "${q.title}"` : ''].filter(Boolean).join(' · ');
+  // The one line shown on screen: something finished first, then the story
+  function tracked() { const all = active(); if (!all.length) return null; const q = all.find(ready) || all.find(a => a.id[0] === 's') || all[0]; if (ready(q)) return { icon: '❗', text: `See ${folkById[q.from].name}`, name: q.name, ready: true }; const i = q.goals.findIndex((g, k) => prog(q, k) < g[2]), g = q.goals[i]; return { icon: '📖', name: q.name, text: `${g[3]}${g[2] > 1 ? ` (${prog(q, i)}/${g[2]})` : ''}` }; }
+
+  // ---------------------------------------------------------------- friends and mail
+  const NOTES = {
+    3: { maren: ['Made one too many. Honest.', { chairs: 2 }], pip: ['Extra seeds! Mallow sat on them, but they\'re fine.', { s_potato: 4 }], bram: ['Found these. Don\'t make it weird.', { iron: 4 }], dottie: ['You looked peaky. Eat.', { meal_feast: 1 }], gil: ['Caught too many. That\'s never true. Here.', { trout: 3 }], hazel: ['Pressed these for you, then thought you\'d rather eat them.', { cap: 4 }], wren: ['ITS A PRESENT. its not alive. i checked', { pots: 2 }] },
+    6: { maren: ['For your place. Every home needs a bad idea with good cushions.', { benches: 1, lamps: 1 }], pip: ['A hive! The bees picked you. I just did the carrying.', { beehives: 1 }], bram: ['Forge was hot anyway.', { gold: 4 }], dottie: ['Mother\'s recipe. I made it for you, so don\'t ask what\'s in it.', { chowder: 2 }], gil: ['For the wall. Or for soup.', { salmon: 1, eel: 1 }], hazel: ['I finished the book. You\'re in chapter four.', { shelves: 1 }], wren: ['this is my SECOND best rock', { amethyst: 1 }] },
+    9: { maren: ['A bed, so you\'ll stay. That\'s the whole trick to being mayor.', { beds: 1 }], pip: ['A keg! We\'ll call it farm business.', { kegs: 1 }], bram: ['Told you to check your mail.', { starquartz: 1 }], dottie: ['The good one. For company, or for a bad Tuesday.', { grandroast: 1 }], gil: ['Never showed anyone this.', { lanternfish: 1, pike: 1 }], hazel: ['From my own garden wall. It hums a little.', { gnomes: 1 }], wren: ['this is my FIRST best rock. dont lose it', { sunstone: 1 }] }
+  };
+  function friend(id, pts) { const f = F(id), was = hearts(id); f.pts = Math.min(MAX_HEARTS * HEART, f.pts + pts); const now = hearts(id); if (now > was) { G.sfx('level'); G.toast(`${folkById[id].name} is closer to you now ${'❤️'.repeat(Math.min(5, now))}${now > 5 ? '💛'.repeat(now - 5) : ''}`, 'gold'); for (let h = was + 1; h <= now; h++) if (NOTES[h]) post(id, ...NOTES[h][id]); } }
+  function post(from, text, gift = null) { L().mail.unshift({ from, text, gift, day: S().day, read: false }); if (L().mail.length > 30) L().mail.pop(); G.toast('📬 You have mail!', 'info'); G.tracker(); }
+  function taste(id, k) { const f = folkById[id], p = plain(k), c = ITEMS[p].cat; return f.loves.includes(p) ? 'love' : f.hates.includes(p) ? 'hate' : f.likes.includes(c) ? 'like' : 'fine'; }
+  const FACES = { love: '😍', like: '🙂', fine: '😐', hate: '😬' };
+
+  // A new morning: letters, the first one included
+  function morning() { L().taken = { day: S().day, keys: [] }; if (S().day % SEASON_DAYS === 1 && S().day > 1) post('pip', `It's ${SEASON_NAMES[S().seasonIdx]}! New seeds are in at the stall. Last season's crops will wait for next year, or grow on under glass.`, null); }
+  function start() { if (L().started) return; L().started = true; L().mail.unshift({ from: 'maren', text: 'Welcome to Turnip Bottom! The farmhouse is yours. The stove works if you\'re polite to it. There\'s a chicken called Clover and a sheep called Mallow, and they\'re in charge. Come and see me across the bridge when you\'ve got a bit of dirt on you. Maren', gift: { egg: 2, torches: 2 }, day: S().day, read: false }); check(); }
+
+  // ---------------------------------------------------------------- screens
+  function show(name, html, keep) { const at = keep ? G.scroll() : 0; open = name; G.modal(html); G.scroll(at); }
+  const redraw = () => { if (open && S().modalOpen && screens[open.split('|')[0]]) screens[open.split('|')[0]](...open.split('|').slice(1), true); };
+  const TABS = [['story', '📖', 'Story'], ['skills', '⭐', 'Skills'], ['found', '🦋', 'Finds'], ['folk', '❤️', 'Friends'], ['mail', '📬', 'Mail']];
+  const unread = () => L().mail.filter(m => !m.read || m.gift).length;
+
+  const pages = {
+    story() {
+      const quest = (q) => `<div class="bg-white/6 border ${ready(q) ? 'border-amber-300/70' : 'border-white/10'} rounded-2xl p-3"><div class="flex justify-between gap-2 items-baseline"><b class="text-sm text-white">${q.name}</b><span class="text-[11px] text-white/65">${folkById[q.from].emoji} ${folkById[q.from].name}</span></div><p class="text-xs text-white/75 leading-relaxed my-1.5">${q.text}</p>${q.goals.map((g, i) => { const p = prog(q, i), d = p >= g[2]; return `<div class="text-xs flex justify-between gap-2 py-0.5 ${d ? 'text-emerald-300' : 'text-white'}"><span>${d ? '✓' : '○'} ${g[3]}</span>${g[2] > 1 ? `<span class="font-mono">${p}/${g[2]}</span>` : ''}</div>`; }).join('')}<div class="text-[11px] text-amber-200/90 mt-1.5">${ready(q) ? `<b>Done! Go and see ${folkById[q.from].name}.</b>` : prizes(q)}</div></div>`;
+      const s = STORY.filter(q => L().done.includes(q.id)).length, fair = S().festivalActive, left = SEASON_DAYS - ((S().day - 1) % SEASON_DAYS) - 1;
+      return `${active().map(quest).join('<div class="h-2"></div>') || note('Nothing on your list right now. Talk to people. They always want something.')}
+        <div class="text-[11px] text-white/65 mt-3 mb-1">Story ${s} of ${STORY.length}${L().title ? ` · 👑 ${L().title}` : ''}</div>${bar(s / STORY.length)}
+        <div class="${ROW} mt-3 text-xs"><span><b class="text-amber-200">${G.season().festivalIcon} ${G.season().festivalName}</b><br><span class="text-white/70">${fair ? 'Today, in Turnip Square!' : left === 0 ? 'Today!' : `In ${left} day${left === 1 ? '' : 's'}, or have it now`}</span></span><button data-do="festival" class="${GO}">${fair ? 'Go' : 'Start it'}</button></div>`;
+    },
+    skills() {
+      return `<div class="mb-3">${note(`✨ <b>Focus</b> is the bar at the top. While you have some, you learn faster. Food and sleep fill it. Running out never stops you.`)}</div>` + Object.entries(SKILLS).map(([k, s]) => { const lv = level(k), x = L().xp[k] || 0, max = lv >= MAX_LEVEL; return `<div class="bg-white/6 border border-white/10 rounded-2xl p-3 mb-2"><div class="flex justify-between items-baseline text-sm"><b class="text-white">${s.icon} ${s.name}</b><span class="text-amber-200 font-bold">Level ${lv}</span></div><div class="my-1.5">${bar(max ? 1 : x / xpFor(lv))}</div><div class="text-[11px] text-white/70 flex justify-between gap-2"><span>${s.perk}</span><span class="shrink-0">${max ? 'Mastered!' : `${x}/${xpFor(lv)}`}</span></div></div>`; }).join('');
+    },
+    found() {
+      return Object.entries(CATS).filter(([c]) => COLLECT[c]).map(([c, [icon, name]]) => { const all = Object.entries(ITEMS).filter(([, i]) => i.cat === c); return `<div class="flex justify-between text-xs font-bold text-amber-200 mt-3 mb-1.5"><span>${icon} ${name}</span><span>${kinds(c)}/${all.length}${L().claimed.includes(c) ? ' 🏆' : ''}</span></div><div class="grid grid-cols-5 sm:grid-cols-7 gap-1.5">${all.map(([k, i]) => { const n = L().found[k]; return `<button data-do="about|${k}" class="aspect-square rounded-xl border flex flex-col items-center justify-center cursor-pointer ${n ? 'bg-white/10 border-white/20' : 'bg-black/25 border-white/5'}" aria-label="${n ? i.name : 'Not found yet'}"><span class="text-2xl leading-none ${n ? '' : 'brightness-0 invert opacity-25'}">${i.icon}</span>${L().found[k + '*'] ? '<span class="text-[9px] leading-none mt-0.5">⭐</span>' : ''}</button>`; }).join('')}</div>`; }).join('');
+    },
+    folk() {
+      return FOLK.map(f => { const h = hearts(f.id), me = F(f.id), known = Object.entries(L().gifts[f.id] || {}).filter(([, t]) => t === 'love').map(([k]) => ITEMS[k] ? ITEMS[k].icon : '').join(' '); return `<div class="bg-white/6 border border-white/10 rounded-2xl p-3 mb-2"><div class="flex justify-between gap-2 items-baseline"><b class="text-sm text-white">${me.met ? `${f.emoji} ${f.name}` : '❔ Someone new'}</b><span class="text-[11px] text-white/65 text-right">${me.met ? f.role : 'Not met yet'}</span></div>${me.met ? `<div class="text-xs mt-1">${heartRow(h)}</div><div class="mt-1.5">${bar(h >= MAX_HEARTS ? 1 : (me.pts % HEART) / HEART, 'bg-rose-400')}</div><div class="text-[11px] text-white/70 mt-1.5">Teaches ${SKILLS[f.teaches].icon} ${SKILLS[f.teaches].name}${known ? ` · Loves ${known}` : ''}${me.gifted === S().day ? ' · 🎁 given today' : ''}</div>` : ''}</div>`; }).join('');
+    },
+    mail() {
+      const m = L().mail; if (!m.length) return note('No letters. Make some friends!');
+      const html = m.map((l, i) => `<div class="bg-amber-50/95 text-slate-900 rounded-2xl p-3 mb-2"><div class="text-[11px] font-bold text-slate-600 mb-1">${folkById[l.from] ? folkById[l.from].emoji + ' ' + folkById[l.from].name : ''} · Day ${l.day}${l.read ? '' : ' · new'}</div><p class="text-sm leading-relaxed">${l.text}</p>${l.gift ? `<button data-do="gift|${i}" class="${GO} mt-2 w-full">Take ${Object.entries(l.gift).map(([k, n]) => `${look(k).join(' ')} ×${n}`).join(', ')}</button>` : ''}</div>`).join('');
+      m.forEach(l => { l.read = true; }); G.tracker(); return html;
+    }
+  };
+  const heartRow = (h) => '❤️'.repeat(Math.min(h, 10)) + '<span class="opacity-30">' + '🤍'.repeat(10 - h) + '</span>';
+
+  // What's still to come: just the next level's worth, and how many after that
+  const locked = (levels, lv, name) => { const more = levels.filter(l => l > lv); if (!more.length) return ''; const nx = Math.min(...more), n = more.filter(l => l === nx).length; return `<div class="${ROW} opacity-75"><span>🔒 ${n} more at ${name} level ${nx}</span><span class="text-[11px]">${more.length - n ? `${more.length - n} later` : ''}</span></div>`; };
+  const screens = {
+    journal(t, keep) { if (t && pages[t]) tab = t; const n = unread(); show('journal|' + tab, `${head('Journal')}<div class="grid grid-cols-5 gap-1 mb-3">${TABS.map(([id, ic, nm]) => `<button data-do="journal|${id}" class="relative py-1.5 rounded-xl text-[11px] font-bold cursor-pointer ${tab === id ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white/85'}"><div class="text-base leading-tight">${ic}</div>${nm}${id === 'mail' && n ? `<span class="absolute -top-1 -right-0.5 bg-rose-500 text-white rounded-full text-[10px] px-1.5">${n}</span>` : ''}</button>`).join('')}</div>${pages[tab]()}`, keep === true); },
+    about(k) { const i = ITEMS[k], n = L().found[k]; const where = i.where ? 'Found: ' + i.where.map(w => ({ meadow: 'meadows', forest: 'the woods', dunes: 'the dunes', highland: 'high hills', cave: 'caves', pond: 'the pond', river: 'the river in town', wild: 'the river out of town' })[w]).join(', ') : ''; const when = i.when && i.when.length < 4 ? i.when.map(s => SEASON_NAMES[s]).join(', ') : i.cat === 'crop' ? SEASON_NAMES[i.season] : ''; const hours = i.hours && i.hours[1] - i.hours[0] !== 24 ? (i.hours[0] > 15 ? 'After dark' : 'Daytime') : ''; show('about|' + k, `${head(n ? `${i.icon} ${i.name}` : '❔ Not found yet')}<p class="text-sm text-white/90 leading-relaxed mb-2">${n ? i.note || '' : 'You\'ll have to go and look.'}</p><div class="text-xs text-white/75 space-y-1 mb-3">${[where, when, hours, i.rain ? 'Only in the rain' : '', i.cat === 'meal' && level('cook') < i.level ? `Learned at Cooking level ${i.level}` : '', n ? `Found ${n} · Sells for ${i.sell}g` : ''].filter(Boolean).map(t2 => `<div>${t2}</div>`).join('')}</div><button data-do="journal|found" class="${SOFT} w-full">Back</button>`); },
+
+    // Talking to somebody
+    talk(id, line, keep) {
+      const f = folkById[id], me = F(id), h = hearts(id), first = !me.met, day = S().day;
+      if (first) { me.met = true; check(); friend(id, 20); } if (me.talked !== day) { me.talked = day; if (!first) friend(id, 14); event('talk', id); }
+      const done = readyFor(id), fav = favorFor(id), can = me.gifted !== day; let say = line;
+      if (!say || say === true) { const extra = Object.entries(f.hearts).filter(([n]) => h >= +n).map(([, t]) => t), all = G.raining() ? [...f.rain, ...f.lines] : [f.seasons[S().seasonIdx], ...f.lines]; const list = [...all, ...extra], n = (day * 7 + (me.n || 0)) % list.length; me.n = (me.n || 0) + 1; say = first ? f.lines[0] : list[n]; }
+      show('talk|' + id + '|', `<div class="flex items-start gap-3"><div class="w-14 h-14 rounded-2xl bg-white/12 flex items-center justify-center text-3xl shrink-0">${f.emoji}</div><div class="flex-1 min-w-0"><h2 class="text-lg font-bold text-white leading-tight">${f.name}</h2><div class="text-xs text-amber-200">${f.role}</div><div class="text-[11px] mt-1">${heartRow(h)}</div></div>${X}</div>
+        <div class="mt-3 bg-white/10 rounded-2xl p-3.5 text-[15px] text-white leading-relaxed">${say}</div>
+        <div class="mt-3 flex flex-col gap-2">
+          ${done ? `<button data-do="finish|${done.id}" class="${GOOD} py-3 text-sm">✅ ${done.name}: all done!</button>` : ''}
+          ${fav ? `<button data-do="favor|${fav.id}" class="${GO} py-3 text-sm">❗ Can you do something for me?</button>` : ''}
+          <div class="grid grid-cols-2 gap-2"><button data-do="talk|${id}" class="${SOFT} py-2.5">💬 Chat</button><button data-do="${can ? 'gifts|' + id : 'none'}" class="${can ? SOFT : OFF} py-2.5">🎁 ${can ? 'Give a gift' : 'Gift given today'}</button><button data-do="shop|${f.shop}" class="${SOFT} py-2.5 col-span-2">🛒 ${({ build: 'Building supplies', seeds: 'Seeds and animals', tools: 'Tools', food: 'Food', fishing: 'Fishing gear', herbs: 'Herbs and flowers', nets: 'Bug nets' })[f.shop]}</button></div>
+        </div>`, false);
+    },
+    gifts(id) { const f = folkById[id], known = L().gifts[id] || {}, list = Object.entries(pack()).filter(([k, n]) => n > 0 && item(k)).sort((a, b) => 'love like fine hate'.indexOf(known[plain(a[0])] || 'fine') - 'love like fine hate'.indexOf(known[plain(b[0])] || 'fine')); show('gifts|' + id, `${head(`A gift for ${f.name}`)}${note('One gift a day. You\'ll remember what they thought of it.')}<div class="grid grid-cols-2 gap-1.5 text-xs">${list.map(([k, n]) => `<button data-do="give|${id}|${k}" class="${ROW} text-left cursor-pointer hover:bg-white/15"><span>${look(k)[0]} ${look(k)[1]} <span class="text-white/60">×${n}</span></span><span>${known[plain(k)] ? FACES[known[plain(k)]] : ''}</span></button>`).join('') || note('Your bag is empty.')}</div>`); },
+
+    kitchen(keep) {
+      const lv = level('cook'); show('kitchen', `${head('🍳 Cook something', `<span class="text-xs text-amber-200 font-bold">Level ${lv}</span>`)}<div class="space-y-1.5 text-xs">${Object.entries(DISHES).map(([k, d]) => { const ok = lv >= d.level, use = ok && plan(d.needs); return ok ? `<div class="${ROW}"><div class="flex gap-2.5 items-center min-w-0"><span class="text-2xl">${d.icon}</span><div class="min-w-0"><b class="text-white">${d.name}</b><div class="text-[11px] ${use ? 'text-white/75' : 'text-white/60'}">${Object.entries(d.needs).map(([q, n]) => `<span class="${have(q) >= n ? 'text-emerald-300' : ''}">${word(q)} ${have(q)}/${n}</span>`).join(' · ')}</div><div class="text-[11px] text-amber-200/90">✨ ${d.focus}${d.perk ? ` · ${PERKS[d.perk].icon} ${PERKS[d.perk].name}` : ''}</div></div></div><button data-do="cook|${k}" class="${use ? GO : OFF}">Cook</button></div>` : ``; }).join('')}${locked(Object.values(DISHES).map(d => d.level), lv, 'Cooking')}</div>`, keep === true);
+    },
+    workshop(keep) {
+      const lv = level('craft'); show('workshop', `${head('🔨 Workbench', `<span class="text-xs text-amber-200 font-bold">Level ${lv}</span>`)}<div class="space-y-1.5 text-xs">${Object.entries(CRAFTS).map(([k, c]) => { const ok = lv >= c.level, use = ok && plan(c.needs, c.or); return ok ? `<div class="${ROW}"><div class="flex gap-2.5 items-center min-w-0"><span class="text-2xl">${SUPPLIES[k][0]}</span><div class="min-w-0"><b class="text-white">${SUPPLIES[k][1]}${c.n > 1 ? ` ×${c.n}` : ''}</b> <span class="text-white/60">have ${S().inv[k] || 0}</span><div class="text-[11px]">${Object.entries(c.needs).map(([q, n]) => { const got = have(q) + ((c.or && c.or[q]) || []).reduce((a, o) => a + have(o), 0); return `<span class="${got >= n ? 'text-emerald-300' : 'text-white/60'}">${c.or && c.or[q] ? '🌼 any flower' : word(q)} ${got}/${n}</span>`; }).join(' · ')}</div></div></div><button data-do="craft|${k}" class="${use ? GO : OFF}">Make</button></div>` : ``; }).join('')}${locked(Object.values(CRAFTS).map(c => c.level), lv, 'Crafting')}</div>`, keep === true);
+    },
+    shrine(keep) {
+      const v = G.valley, n = bundlesDone(v.shrine);
+      show('shrine', `${head('The Old Turnip')}${note(n === 4 ? 'It\'s wide awake, and humming. Everyone in the valley can feel it.' : 'It\'s older than the town. Everyone in the valley can bring it gifts, and everyone shares the blessing.')}${Object.entries(BUNDLES).map(([id, b]) => { const d = bundleDone(v.shrine, id); return `<div class="bg-white/6 border ${d ? 'border-emerald-300/60' : 'border-white/10'} rounded-2xl p-3 mb-2 text-xs"><div class="flex justify-between items-baseline"><b class="text-sm text-white">${b.icon} ${b.name}</b><span class="${d ? 'text-emerald-300' : 'text-amber-200'} font-bold">${d ? '✓ ' : ''}${b.gift}</span></div><div class="text-[11px] text-white/70 mb-2">${b.text}</div>${d ? '' : `<div class="space-y-1">${Object.entries(b.needs).map(([k, need]) => { const got = (v.shrine[id] || {})[k] || 0, mine = have(k), full = got >= need; return `<div class="flex items-center justify-between gap-2 min-h-9"><span class="${full ? 'text-emerald-300' : 'text-white'}">${full ? '✓ ' : ''}${word(k)} <span class="font-mono">${got}/${need}</span></span>${full ? '' : `<button data-do="offer|${id}|${k}" class="${mine ? GO : OFF}">${mine ? `Give ${Math.min(mine, need - got)}` : 'None yet'}</button>`}</div>`; }).join('')}</div>`}</div>`; }).join('')}`, keep === true);
+    },
+    board(keep) {
+      const list = requestsFor(G.world.seed, S().day, S().seasonIdx), did = L().asked.day === S().day ? L().asked.done : [];
+      show('board', `${head('📌 Notice Board')}${note('Small jobs for today. New ones every morning.')}${list.map(q => { const f = folkById[q.from], ok = have(q.item) >= q.n, d = did.includes(q.id); return `<div class="bg-amber-50/95 text-slate-900 rounded-2xl p-3 mb-2"><div class="flex justify-between text-xs font-bold text-slate-600"><span>${f.emoji} ${f.name}</span><span>🪙 ${q.gold} · ❤️</span></div><div class="text-sm font-bold my-1">${q.n} ${look(q.item).join(' ')}</div><div class="flex justify-between items-center gap-2"><span class="text-xs italic text-slate-600">"${q.words}"</span><button data-do="request|${q.id}" class="${d || !ok ? BTN + 'bg-slate-300 text-slate-600 pointer-events-none' : GO}">${d ? 'Done ✓' : ok ? 'Hand over' : `Have ${have(q.item)}/${q.n}`}</button></div></div>`; }).join('')}`, keep === true);
+    },
+    shop(t = 'seeds', keep) {
+      const st = S(), s = st.seasonIdx, buy = (icon, name, text, price, act, ok = true) => `<div class="${ROW}"><div class="flex gap-2.5 items-center min-w-0"><span class="text-2xl">${icon}</span><div class="min-w-0"><b class="text-white">${name}</b><div class="text-[11px] text-white/70">${text}</div></div></div><button data-do="${act}" class="${ok && st.gold >= price ? GO : OFF}">${price}g</button></div>`;
+      const tool = (k, icon, names, costs) => { const lv = st.tools[k] || 1; if (lv >= 3) return `<div class="${ROW}"><span>${icon} <b>${names[2][0]}</b></span><span class="text-emerald-300 text-[11px]">Best there is ✓</span></div>`; const [g, ore, n] = costs[lv - 1], ok = have(ore) >= n && st.gold >= g; return `<div class="${ROW}"><div class="flex gap-2.5 items-center min-w-0"><span class="text-2xl">${icon}</span><div class="min-w-0"><b class="text-white">${names[lv][0]}</b><div class="text-[11px] text-white/70">${names[lv][1]}</div><div class="text-[11px] ${have(ore) >= n ? 'text-emerald-300' : 'text-white/60'}">${look(ore).join(' ')} ${have(ore)}/${n}</div></div></div><button data-do="upgrade|${k}" class="${ok ? GO : OFF}">${g}g</button></div>`; };
+      const T = {
+        seeds: () => Object.entries(CROPS).filter(([, c]) => c.season === s).map(([k, c]) => `<div class="${ROW}"><div class="flex gap-2.5 items-center min-w-0"><span class="text-2xl">${c.icon}</span><div class="min-w-0"><b class="text-white">${c.name}</b> <span class="text-white/60">have ${st.inv[seedKey(k)] || 0}</span><div class="text-[11px] text-white/70">${c.days} days${c.again ? `, then every ${c.again}` : ''} · sells for ${c.sell}g</div></div></div><span class="flex gap-1 shrink-0"><button data-do="seeds|${k}|1" class="${st.gold >= c.seed ? SOFT : OFF}">${c.seed}g</button><button data-do="seeds|${k}|5" class="${st.gold >= c.seed * 5 ? GO : OFF}">×5</button></span></div>`).join('') + '<div class="text-xs font-bold text-amber-200 pt-2">🐑 Animals</div>' + buy('🐔', 'Chicken', 'An egg every morning', 120, 'animal|chicken|120') + buy('🐑', 'Sheep', 'Wool every morning', 220, 'animal|sheep|220'),
+        build: () => [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]].map(([k, n, g]) => buy(SUPPLIES[k][0], `${SUPPLIES[k][1]}${n > 1 ? ` ×${n}` : ''}`, ({ sprinklers: 'Waters the 8 beds around it', scarecrows: 'Doubles crops nearby', beehives: 'Honey every morning', kegs: 'Turns food into 175g brews', coops: 'One more egg and wool each day', chests: 'Store and share things' })[k] || `Have ${st.inv[k] || 0}`, g, `stock|${k}|${n}|${g}`)).join(''),
+        tools: () => tool('pickLevel', '🪓', [0, ['Copper Pickaxe', 'Twice the ore'], ['Gold Pickaxe', 'Digs fastest'], ].map((x, i) => i ? x : ['Iron Pickaxe']), [[180, 'copper', 2], [340, 'iron', 2]]) + tool('canLevel', '💧', [['Iron Can'], ['Copper Watering Can', 'Three beds in a row'], ['Gold Watering Can', 'Nine beds at once']], [[180, 'copper', 2], [320, 'gold', 2]]) + tool('rodLevel', '🎣', [['Bamboo Rod'], ['Cedar Rod', 'A bigger green bar'], ['Silver Rod', 'Bigger still, and quicker bites']], [[220, 'copper', 3], [420, 'iron', 4]]) + tool('netLevel', '🥅', [['String Net'], ['Silk Net', 'Reach further'], ['Moonsilk Net', 'Bugs hardly notice']], [[200, 'jelly', 2], [400, 'amethyst', 1]]),
+        food: () => [['meal_veg', 130], ['meal_egg', 150], ['egg', 80], ['honey', 130]].map(([k, g]) => buy(ITEMS[k].icon, ITEMS[k].name, ITEMS[k].focus ? `✨ ${ITEMS[k].focus} Focus` : 'For cooking', g, `ware|${k}|${g}`)).join('')
+      };
+      T.fishing = T.nets = T.tools; T.herbs = T.food; const menu = [['seeds', '🌱 Farm'], ['build', '🪵 Build'], ['tools', '⚒️ Tools'], ['food', '🥧 Food']], cur = ({ fishing: 'tools', nets: 'tools', herbs: 'food' })[t] || t;
+      show('shop|' + t, `${head('🛒 Shop', `<span class="text-amber-300 font-bold text-sm">🪙 ${st.gold}</span>`)}<div class="grid grid-cols-4 gap-1 mb-3">${menu.map(([id, nm]) => `<button data-do="shop|${id}" class="py-2 rounded-xl text-xs font-bold cursor-pointer ${cur === id ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white/85'}">${nm}</button>`).join('')}</div><div class="space-y-1.5 text-xs">${T[t]()}</div>`, keep === true);
+    },
+    pack(keep) {
+      const st = S(), groups = Object.entries(CATS).map(([c, [ic, nm]]) => [c, ic, nm, Object.entries(pack()).filter(([k, n]) => n > 0 && item(k) && item(k).cat === c)]).filter(g => g[3].length), worth = (l) => l.reduce((a, [k, n]) => a + item(k).sell * n, 0);
+      show('pack', `${head('🎒 Your bag', `<span class="text-amber-300 font-bold text-sm">🪙 ${st.gold}</span>`)}<div class="grid grid-cols-3 gap-1.5 mb-3"><button data-do="workshop" class="${SOFT} py-2.5">🔨 Craft</button><button data-do="wardrobe" class="${SOFT} py-2.5">👕 Your look</button><button data-do="help" class="${SOFT} py-2.5">❓ How to play</button></div>
+        ${groups.map(([c, ic, nm, list]) => `<div class="flex justify-between items-center text-xs font-bold text-amber-200 mt-3 mb-1.5"><span>${ic} ${nm}</span><button data-do="sellall|${c}" class="${SOFT}">Sell all · ${worth(list)}g</button></div><div class="space-y-1 text-xs">${list.map(([k, n]) => `<div class="${ROW} py-1.5"><span class="min-w-0">${look(k)[0]} <b class="text-white">${look(k)[1]}</b> <span class="text-white/60">×${n}</span></span><span class="flex gap-1 shrink-0">${item(k).focus ? `<button data-do="eat|${k}" class="${GOOD}">Eat</button>` : ''}<button data-do="sell|${k}" class="${SOFT}">${item(k).sell}g</button></span></div>`).join('')}</div>`).join('') || note('Nothing in here yet. Go outside! It\'s nice out.')}
+        <div class="mt-4 pt-3 border-t border-white/10 flex justify-between items-center text-[11px] text-white/65">${G.link() ? '<span>This valley saves itself.</span>' : `<span>Saves on this device.${G.canDoor() ? ' <button data-do="door" class="text-amber-300 underline cursor-pointer py-1">Play with friends</button>' : ''}</span><button data-do="reset" class="text-rose-300 underline cursor-pointer py-1">Reset Valley</button>`}</div>`, keep === true);
+    },
+    seeds() { const s = S().seasonIdx, list = Object.keys(CROPS).filter(k => (S().inv[seedKey(k)] || 0) > 0); show('seeds', `${head('🌱 Which seeds?')}<div class="space-y-1.5 text-xs">${list.map(k => { const c = CROPS[k], now = c.season === s; return `<button data-do="pick|${k}" class="${ROW} w-full text-left cursor-pointer ${L().seed === k ? '!border-amber-300' : ''}"><span class="flex gap-2 items-center"><span class="text-2xl">${c.icon}</span><span><b class="text-white">${c.name}</b><br><span class="text-[11px] ${now ? 'text-emerald-300' : 'text-white/60'}">${now ? `Ready in ${c.days} watered days` : `Grows in ${SEASON_NAMES[c.season]}, or under glass now`}</span></span></span><b class="text-white">×${S().inv[seedKey(k)]}</b></button>`; }).join('') || note('No seeds! Pip sells them.')}</div><button data-do="shop|seeds" class="${GO} w-full mt-3 py-2.5">Buy seeds</button>`); },
+    wardrobe(keep) { const now = readLook(S().look); show('wardrobe', `${head('👕 Your look')}${Object.entries(LOOKS).map(([part, o]) => `<div class="text-xs font-bold text-amber-200 mb-1.5">${o.name}</div><div class="flex flex-wrap gap-1.5 mb-3">${o.list.map(([nm, col], i) => col[0] === '#' ? `<button data-do="look|${part}|${i}" aria-label="${nm}" class="w-9 h-9 rounded-full border-2 cursor-pointer ${now[part] === i ? 'border-white' : 'border-white/20'}" style="background:${col}"></button>` : `<button data-do="look|${part}|${i}" class="${now[part] === i ? GO : SOFT}">${col} ${nm}</button>`).join('')}</div>`).join('')}`, keep === true); },
+    help() {
+      const tip = (ic, t, x) => `<div class="flex gap-2.5 bg-white/6 rounded-2xl p-2.5"><span class="text-xl">${ic}</span><div><b class="text-white">${t}</b><div class="text-white/75">${x}</div></div></div>`;
+      show('help', `${head('How to play')}<div class="space-y-1.5 text-xs leading-relaxed">${tip('🕹️', 'Getting around', 'Left stick to walk, drag to look, JUMP to jump. With a glider, hold JUMP in the air. The Home button brings you back.')}${tip('🌱', 'Farming', 'Hoe, plant, water, sleep. Tap your seeds twice to switch kinds.')}${tip('🍄', 'Wild finds', 'Sparkles in the grass. Tap to pick. Everyone gets their own.')}${tip('🦋', 'Bugs', 'Take out your net and walk slowly. If you rush, they fly off.')}${tip('🎣', 'Fishing', 'Cast at water. When it bites, tap. Then hold to raise the green bar and let go to drop it. Keep the fish inside.')}${tip('⛏️', 'Digging and building', 'Hold the pickaxe on anything. Everything you dig can be placed again. Stack planks like stairs for a roof.')}${tip('🍳', 'Cooking', 'At your stove or a campfire. Eating fills your Focus, and you learn faster with Focus.')}${tip('🔨', 'Crafting', 'Open your bag, then Craft.')}${tip('❤️', 'Friends', 'Talk every day and bring gifts. Good friends write letters.')}${tip('🥬', 'The Old Turnip', 'The statue north of your house. The whole valley fills it together.')}</div>`);
+    }
+  };
+
+  // ---------------------------------------------------------------- what the buttons do
+  const DO = {
+    none() {}, close() { G.close(); }, festival() { G.close(); G.festival(); }, reset() { G.reset(); }, door() { G.door(); },
+    finish(id) { const q = questById[id]; if (finish(q)) screens.talk(q.from, `${q.end}<div class="mt-2 text-sm text-amber-200">${prizes(q)}</div>`); },
+    favor(id) { const q = questById[id]; begin(q); check(); G.save(); screens.talk(q.from, `${q.text}<div class="mt-2 text-sm text-amber-200">${q.goals.map(g => g[3]).join(' · ')}</div>`); },
+    give(id, k) {
+      if (F(id).gifted === S().day || !(pack()[k] > 0)) return; const t = taste(id, k), star = k.endsWith('*'); spend({ [k]: 1 }); F(id).gifted = S().day; (L().gifts[id] || (L().gifts[id] = {}))[plain(k)] = t;
+      friend(id, ({ love: 70, like: 35, fine: 16, hate: 2 })[t] * (star ? 1.4 : 1)); event('gift', id); G.sfx(t === 'hate' ? 'place' : 'pet'); G.hud(); G.save();
+      screens.talk(id, ({ love: `For me? ${item(k).icon} I LOVE these! How did you know?`, like: `Oh, ${item(k).icon} ${item(k).name}! That\'s really kind of you.`, fine: `A ${item(k).name}. Thank you! I\'ll find a place for it.`, hate: `Oh. A ${item(k).name}. That\'s... certainly one of those. Thank you for thinking of me.` })[t]);
+    },
+    cook(k) { const d = DISHES[k], use = plan(d.needs); if (!use || level('cook') < d.level) return; spend(use); const t = give(k, 1, 'cook'); S().stats.cooked++; G.sfx('harvest'); G.toast(t, 'good'); event('cook', k); learn('cook', 10 + d.level * 6); done('kitchen'); },
+    craft(k) { const c = CRAFTS[k], use = plan(c.needs, c.or); if (!use || level('craft') < c.level) return; spend(use); supply(k, c.n); G.sfx('place'); G.toast(`Made ${SUPPLIES[k].join(' ')}${c.n > 1 ? ` ×${c.n}` : ''}!`, 'good'); event('make', k); learn('craft', c.xp); done('workshop'); },
+    offer(b, need) {
+      const v = G.valley, left = BUNDLES[b].needs[need] - ((v.shrine[b] || {})[need] || 0), k = Object.keys(pack()).filter(q => pack()[q] > 0 && inGroup(q, need)).sort((x, y) => item(x).sell - item(y).sell)[0]; if (!k) return; const n = Math.min(left, pack()[k]);
+      G.act({ t: 'offer', b, i: k, n }, { pay: (s) => { pack()[k] = (pack()[k] || 0) - s * n; if (pack()[k] <= 0) delete pack()[k]; }, now() { G.sfx('found'); }, done(r) { event('offer', b, 1); if (r.finished) G.blessing(r.finished); check(); redraw(); } }); done('shrine');
+    },
+    request(id) { const q = requestsFor(G.world.seed, S().day, S().seasonIdx).find(r => r.id === id); if (L().asked.day !== S().day) L().asked = { day: S().day, done: [] }; if (!q || L().asked.done.includes(id)) return; const use = plan({ [q.item]: q.n }); if (!use) return; spend(use); L().asked.done.push(id); S().gold += q.gold; friend(q.from, 30); event('request', q.from); G.sfx('coin'); G.toast(`+${q.gold} gold. ${folkById[q.from].name} says thank you!`, 'gold'); done('board'); },
+    seeds(k, n) { const c = CROPS[k]; n = +n; if (!pay(c.seed * n)) return; supply(seedKey(k), n); L().seed = k; done('shop|seeds'); },
+    stock(k, n, g) { if (!pay(+g)) return; supply(k, +n); done('shop|build'); },
+    ware(k, g) { if (!pay(+g)) return; give(k, 1); done('shop|food'); },
+    animal(kind, g) { if (S().gold < +g) return; G.act({ t: 'animal', kind }, { pay: (s) => { S().gold -= s * +g; }, now() { G.sfx('coin'); }, done(r) { G.toast(`Welcome, ${r.name}!`, 'good'); redraw(); } }); done('shop|seeds'); },
+    upgrade(k) { const costs = { pickLevel: [[180, 'copper', 2], [340, 'iron', 2]], canLevel: [[180, 'copper', 2], [320, 'gold', 2]], rodLevel: [[220, 'copper', 3], [420, 'iron', 4]], netLevel: [[200, 'jelly', 2], [400, 'amethyst', 1]] }[k], lv = S().tools[k] || 1; if (lv >= 3) return; const [g, ore, n] = costs[lv - 1], use = plan({ [ore]: n }); if (!use || !pay(g)) return; spend(use); S().tools[k] = lv + 1; if (k === 'canLevel') S().maxWater = S().waterLevel = lv === 1 ? 24 : 40; G.sfx('level'); G.toast('Ooh, shiny! Tool upgraded.', 'gold'); done('shop|tools'); },
+    sell(k) { if (!(pack()[k] > 0)) return; S().gold += item(k).sell; spend({ [k]: 1 }); G.sfx('coin'); done('pack'); },
+    sellall(c) { let g = 0; for (const [k, n] of Object.entries(pack())) if (n > 0 && item(k) && item(k).cat === c) { g += item(k).sell * n; delete pack()[k]; } if (!g) return; S().gold += g; G.sfx('coin'); G.toast(`Sold for ${g} gold!`, 'gold'); done('pack'); },
+    eat(k) { const d = item(k); if (!(pack()[k] > 0) || !d.focus) return; spend({ [k]: 1 }); S().energy = Math.min(maxFocus(), S().energy + Math.round(d.focus * (d.star ? 1.3 : 1))); if (d.perk) L().perk = { id: d.perk, left: d.star ? 300 : 200 }; event('eat', plain(k)); G.sfx('harvest'); G.toast(`Mmm! ✨ Focus${d.perk ? ` and ${PERKS[d.perk].icon} ${PERKS[d.perk].name}: ${PERKS[d.perk].text.toLowerCase()}` : ''}`, 'good'); done('pack'); },
+    pick(k) { L().seed = k; G.close(); G.hud(); }, look(part, i) { S().look = writeLook({ ...readLook(S().look), [part]: +i }); if (G.link()) G.link().saveStuff(true); G.save(); screens.wardrobe(true); },
+    gift(i) { const m = L().mail[+i]; if (!m || !m.gift) return; for (const [k, n] of Object.entries(m.gift)) if (isSupply(k)) supply(k, n); else give(k, n); m.gift = null; G.sfx('coin'); done('journal|mail'); }
+  };
+  function pay(g) { if (S().gold < g) return false; S().gold -= g; G.sfx('coin'); return true; }
+  function done(name) { check(); G.hud(); G.save(); const [s, ...a] = name.split('|'); screens[s](...a, true); }
+  G.card.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (!b) return; const [name, ...a] = b.dataset.do.split('|'); if (DO[name] && !(name === 'seeds' && !a.length)) DO[name](...a); else if (screens[name]) screens[name](...a); });
+
+  // Older saves: hearts were 1 to 5, seeds were all one kind
+  function upgrade(old) { const st = S(); if (old.npcs) for (const n of old.npcs) if (L().folk[n.id]) L().folk[n.id].pts = Math.max(L().folk[n.id].pts, (n.hearts || 0) * HEART); sortSeeds(st); for (const k of Object.keys(pack())) if (pack()[k] > 0 && ITEMS[k]) L().found[k] = L().found[k] || pack()[k]; }
+  function sortSeeds() { const inv = S().inv; if (inv.seeds > 0) { const k = seedKey(['turnip', 'sunmelon', 'pumpkin', 'frostroot'][S().seasonIdx]); inv[k] = (inv[k] || 0) + inv.seeds; } inv.seeds = 0; if (!((inv[seedKey(L().seed)] || 0) > 0)) { const any = Object.keys(CROPS).find(k => inv[seedKey(k)] > 0 && CROPS[k].season === S().seasonIdx) || Object.keys(CROPS).find(k => inv[seedKey(k)] > 0); if (any) L().seed = any; } }
+
+  return { level, hearts, have, give, supply, spend, plan, tire, learn, maxFocus, event, check, tracked, friend, post, morning, start, screens, redraw, readyFor, favorFor, unread, look, upgrade, sortSeeds, esc, closed() { open = null; }, perk: (id) => !!(L().perk && L().perk.id === id), readyCount: () => active().filter(ready).length };
+}
