@@ -1,10 +1,16 @@
+/* No pinching or double-tapping the whole page bigger; two fingers on the game move the camera instead */
+* { touch-action: pan-x pan-y; }
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%;
   overflow: hidden; user-select: none; -webkit-user-select: none;
   touch-action: none; background: #233346;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-#game-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+#game-canvas { touch-action: none; display: block; width: 100%; height: 100%; cursor: crosshair; }
+/* Taps on the empty space around panels and buttons belong to the game */
+.tap-through { pointer-events: none; }
+.tap-through > * { pointer-events: auto; }
+#hover-pill, #perk { pointer-events: none; }
 .hud-glass {
   background: rgba(24, 21, 28, 0.75);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);

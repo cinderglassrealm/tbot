@@ -5,6 +5,7 @@ import { CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable
 import { FOLK, whereIs } from './folk.js';
 import { NEW_LOOK, personFor, isMade, readLook, writeLook, randomLook } from './looks.js';
 import { createPeople } from './person.js';
+import { findWay } from './walk.js';
 import { createCreator } from './creator.js';
 import { createWild, drawWild } from './wild.js';
 import { createLife, freshLife } from './life.js';
@@ -175,7 +176,7 @@ function createDefaultState() {
   const st = {
     gold: 200, energy: 100, maxEnergy: 100,
     waterLevel: 14, maxWater: 14,
-    selectedSlot: 0, selectedId: 'hoe', modalOpen: false,
+    selectedSlot: 0, selectedId: 'walk', modalOpen: false,
     indoor: false,
     festivalEnteredToday: false,
     festivalTreatToday: false,
@@ -490,7 +491,9 @@ const FS_WORLD = `
   #endif
   uniform sampler2D uAtlas; uniform vec3 uFogColor; uniform vec2 uFog; uniform vec3 uSunDir; uniform vec3 uSunWarmth; uniform vec3 uShadowTint; uniform vec3 uEyePos; uniform float uDaylight; uniform float uTime;
   varying vec3 vNormal; varying vec2 vUv; varying vec3 vColor; varying float vGlow; varying float vFlags; varying float vDist; varying vec3 vWorldPos;
+  uniform float uFade;      // 0 to 1: how see-through (trees between you and the camera)
   void main() {
+    if (uFade > 0.01 && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < uFade) discard;
     vec4 tex = texture2D(uAtlas, vUv);
     if (vFlags > 2.5 && vFlags < 3.5) {
       if (tex.a < 0.02) discard;
@@ -534,7 +537,7 @@ function createProgram(vs, fs) { const p = gl.createProgram(); gl.attachShader(p
 
 const progSky = createProgram(VS_SKY, FS_SKY), progWorld = createProgram(VS_WORLD, FS_WORLD), progLine = createProgram(VS_LINE, FS_LINE), progPart = createProgram(VS_PARTICLE, FS_PARTICLE);
 const locSky = { aQuad: gl.getAttribLocation(progSky,'aQuad'), uInvVP: gl.getUniformLocation(progSky,'uInvVP'), uZenith: gl.getUniformLocation(progSky,'uZenith'), uHorizon: gl.getUniformLocation(progSky,'uHorizon'), uSunDir: gl.getUniformLocation(progSky,'uSunDir'), uDaylight: gl.getUniformLocation(progSky,'uDaylight') };
-const locWorld = { aPos: gl.getAttribLocation(progWorld,'aPos'), aNormal: gl.getAttribLocation(progWorld,'aNormal'), aUv: gl.getAttribLocation(progWorld,'aUv'), aColor: gl.getAttribLocation(progWorld,'aColor'), aGlow: gl.getAttribLocation(progWorld,'aGlow'), aFlags: gl.getAttribLocation(progWorld,'aFlags'), uVP: gl.getUniformLocation(progWorld,'uVP'), uTime: gl.getUniformLocation(progWorld,'uTime'), uAtlas: gl.getUniformLocation(progWorld,'uAtlas'), uFogColor: gl.getUniformLocation(progWorld,'uFogColor'), uFog: gl.getUniformLocation(progWorld,'uFog'), uPlace: gl.getUniformLocation(progWorld,'uPlace'), uTurn: gl.getUniformLocation(progWorld,'uTurn'), uJoint: gl.getUniformLocation(progWorld,'uJoint'), uTint: gl.getUniformLocation(progWorld,'uTint'), uSunDir: gl.getUniformLocation(progWorld,'uSunDir'), uSunWarmth: gl.getUniformLocation(progWorld,'uSunWarmth'), uShadowTint: gl.getUniformLocation(progWorld,'uShadowTint'), uEyePos: gl.getUniformLocation(progWorld,'uEyePos'), uDaylight: gl.getUniformLocation(progWorld,'uDaylight') };
+const locWorld = { aPos: gl.getAttribLocation(progWorld,'aPos'), aNormal: gl.getAttribLocation(progWorld,'aNormal'), aUv: gl.getAttribLocation(progWorld,'aUv'), aColor: gl.getAttribLocation(progWorld,'aColor'), aGlow: gl.getAttribLocation(progWorld,'aGlow'), aFlags: gl.getAttribLocation(progWorld,'aFlags'), uVP: gl.getUniformLocation(progWorld,'uVP'), uTime: gl.getUniformLocation(progWorld,'uTime'), uAtlas: gl.getUniformLocation(progWorld,'uAtlas'), uFogColor: gl.getUniformLocation(progWorld,'uFogColor'), uFog: gl.getUniformLocation(progWorld,'uFog'), uPlace: gl.getUniformLocation(progWorld,'uPlace'), uTurn: gl.getUniformLocation(progWorld,'uTurn'), uJoint: gl.getUniformLocation(progWorld,'uJoint'), uTint: gl.getUniformLocation(progWorld,'uTint'), uFade: gl.getUniformLocation(progWorld,'uFade'), uSunDir: gl.getUniformLocation(progWorld,'uSunDir'), uSunWarmth: gl.getUniformLocation(progWorld,'uSunWarmth'), uShadowTint: gl.getUniformLocation(progWorld,'uShadowTint'), uEyePos: gl.getUniformLocation(progWorld,'uEyePos'), uDaylight: gl.getUniformLocation(progWorld,'uDaylight') };
 const locLine = { aPos: gl.getAttribLocation(progLine,'aPos'), uVP: gl.getUniformLocation(progLine,'uVP'), uColor: gl.getUniformLocation(progLine,'uColor') };
 const locPart = { aPos: gl.getAttribLocation(progPart,'aPos'), aColor: gl.getAttribLocation(progPart,'aColor'), aSize: gl.getAttribLocation(progPart,'aSize'), uVP: gl.getUniformLocation(progPart,'uVP') };
 
@@ -697,6 +700,8 @@ function buildIndoorMesh() {
   indoorVertCount = f32.length / 13;
 }
 
+const roofs = new Map();                 // where the cottage roofs are, so the camera stays out of them
+const inRoof = (x, y, z) => { for (const r of roofs.values()) { const s = Math.abs(x - r.cx) / r.half; if (s < 1.06 && z > r.z0 && z < r.z1 && y > r.low && y < r.eave + (r.peak - r.eave) * (1 - Math.min(1, s)) + 0.4) return true; } return false; };
 function pushStorybookCottage(arr, shArr, x0, y0, z0, w, d, wallH, roofH, doorSide, hasChimney, tl, tint = [1, 1, 1]) {
   const x1 = x0+w, z1 = z0+d, yTop = y0+wallH, ov = 0.55, cx = (x0+x1)*0.5, cz = (z0+z1)*0.5;
   pushShadowDisc(shArr, cx, y0, cz, w*0.72);
@@ -704,7 +709,7 @@ function pushStorybookCottage(arr, shArr, x0, y0, z0, w, d, wallH, roofH, doorSi
   pushBox(arr, x0, y0+0.45, z0, x1, yTop, z1, T.PLASTER, 1, 1, 1, tl);
   [[x0,z0],[x1,z0],[x0,z1],[x1,z1]].forEach(([px,pz]) => pushCylinder(arr, px, y0, pz, 0.16, 0.16, wallH+0.05, 0.52, 0.34, 0.21, 8, tl));
   pushBox(arr, x0-0.12, yTop-0.18, z0-0.12, x1+0.12, yTop+0.06, z1+0.12, T.PLANKS, 0.84, 0.72, 0.58, tl);
-  const peakY = yTop+roofH, eaveY = yTop-0.22, rx0 = x0-ov, rx1 = x1+ov, rz0 = z0-ov, rz1 = z1+ov, thick = 0.22;
+  const peakY = yTop+roofH, eaveY = yTop-0.22, rx0 = x0-ov, rx1 = x1+ov, rz0 = z0-ov, rz1 = z1+ov, thick = 0.22; roofs.set(`${x0},${z0}`, { cx, half: w * 0.5 + ov, z0: rz0 - 0.3, z1: rz1 + 0.3, low: eaveY - 0.5, eave: eaveY, peak: peakY + thick });
   pushTri(arr, [x0,yTop,z1], [x1,yTop,z1], [cx,peakY,z1], T.PLASTER, 0.98, 0.96, 0.92, tl, 0, [0,0,1]);
   pushTri(arr, [x1,yTop,z0], [x0,yTop,z0], [cx,peakY,z0], T.PLASTER, 0.98, 0.96, 0.92, tl, 0, [0,0,-1]);
   pushQuad(arr, [rx0,eaveY,rz1], [cx,peakY+thick,rz1], [cx,peakY+thick,rz0], [rx0,eaveY,rz0], T.ROOF, ...tint, tl);
@@ -1141,9 +1146,10 @@ function groundHit(o, d, maxT, hit) {
   return hit;
 }
 
-function pickTarget(sx, sy) {
+// What's under your finger. With `far` it can be anything in sight, and says if it's too far to touch from here
+function pickTarget(sx, sy, far = false) {
   if (state.indoor) return pickIndoorTarget(sx, sy);
-  const ray = screenToRay(sx, sy), maxDist = state.thirdPerson ? 15.5 : 8.5;
+  const ray = screenToRay(sx, sy), maxDist = far ? 60 : state.thirdPerson ? Math.max(15.5, 10.5 + eyeGap) : 8.5;
   let bestEntity = null, bestDist = maxDist;
   const checkSphereEntity = (list, type, yOff, rad) => {
     for (const ent of list) {
@@ -1153,7 +1159,7 @@ function pickTarget(sx, sy) {
       const t = ocx*ray.dir[0] + ocy*ray.dir[1] + ocz*ray.dir[2];
       if (t < 0.2 || t > bestDist) continue;
       const px = ray.origin[0]+ray.dir[0]*t-cx, py = ray.origin[1]+ray.dir[1]*t-cy, pz = ray.origin[2]+ray.dir[2]*t-cz;
-      if (px*px+py*py+pz*pz < rad*rad && Math.hypot(ent.x-player.x, ent.z-player.z) < 8.5) { bestDist = t; bestEntity = { type, entity: ent }; }
+      if (px*px+py*py+pz*pz < rad*rad) { const tooFar = Math.hypot(ent.x-player.x, ent.z-player.z) >= 8.5; if (!tooFar || far) { bestDist = t; bestEntity = { type, entity: ent, tooFar }; } }
     }
   };
   checkSphereEntity(state.npcs, 'npc', 0.9, 0.72);
@@ -1161,11 +1167,12 @@ function pickTarget(sx, sy) {
   checkSphereEntity(state.slimes, 'slime', 0.42, 0.68);
   checkSphereEntity(wildNow.filter(w => w.type === 'forage'), 'forage', 0.2, 0.42); checkSphereEntity(wildNow.filter(w => w.type === 'bug' && w.at).map(w => ({ w, x: w.at.x, y: w.at.y, z: w.at.z })), 'bug', 0.05, 0.55);
 
-  const hit = groundHit(ray.origin, ray.dir, bestDist, castRay(ray.origin, ray.dir, bestDist, toolWantsWater()));
+  let from = ray.origin, past = 0; if (state.thirdPerson) while (past < eyeGap + 2) { const h = castRay(from, ray.dir, eyeGap + 2 - past, false); if (!h || (h.block !== B.WOOD && h.block !== B.LEAVES)) break; if (past + h.t > eyeGap - 1 && !(currentSlot().id !== 'pick' && terrain.visible.some(m => m.extras.trees.some(t => t.x === h.x && t.z === h.z && t.fade > 0.3)))) break; past += h.t + 1.3; from = ray.origin.map((v, i) => v + ray.dir[i] * past); }      // past any see-through tree
+  const hit = groundHit(from, ray.dir, bestDist - past, castRay(from, ray.dir, bestDist - past, toolWantsWater()));
   if (hit) {
     const { x, y, z } = hit;
-    if (Math.hypot(x + 0.5 - player.x, y + 0.5 - (player.y + 0.9), z + 0.5 - player.z) > REACH) return null;
-    return { type: hit.crop ? 'crop' : 'block', x, y, z, nx: hit.nx, ny: hit.ny, nz: hit.nz, block: hit.block };
+    const tooFar = Math.hypot(x + 0.5 - player.x, y + 0.5 - (player.y + 0.9), z + 0.5 - player.z) > REACH; if (tooFar && !far) return null;
+    return { tooFar, type: hit.crop ? 'crop' : 'block', x, y, z, nx: hit.nx, ny: hit.ny, nz: hit.nz, block: hit.block };
   }
   return bestEntity;
 }
@@ -1208,7 +1215,7 @@ function keep(r) {
 function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o) terrain.decorChanged(10, 7); for (const [k] of d.r || []) { const [x, , z] = k.split(',').map(Number); terrain.decorChanged(x, z); } }
 
 function enterFarmhouse() {
-  stopFishing();
+  stopFishing(); trip = null;
   player.savedOut = { x: player.x, y: player.y, z: player.z, yaw: player.yaw };
   state.indoor = true;
   player.x = 4.0; player.y = 0.001; player.z = 5.9; player.yaw = 0.0; player.pitch = -0.14;
@@ -1218,12 +1225,13 @@ function enterFarmhouse() {
 }
 
 function goHome() {
-  stopFishing(); state.indoor = false;
+  stopFishing(); trip = null; state.indoor = false;
   Object.assign(player, { x: 12.2, y: 9.001, z: 16.5, vx: 0, vy: 0, vz: 0, yaw: 1.55, pitch: -0.2, camY: null, seen: null });
   freePlayer(); terrain.update(player.x, player.z, 250); playSfx('sleep'); showToast('🏠 Home sweet home!', 'good'); updateHUD(); saveGame();
 }
 
 function exitFarmhouse() {
+  trip = null;
   state.indoor = false;
   player.x = 12.2; player.y = 9.001; player.z = 16.5; player.yaw = -1.55; player.pitch = -0.22;
   playSfx('place');
@@ -1249,6 +1257,7 @@ const getPackCount = () => Object.values(state.inv.pack).reduce((a, b) => a + b,
 function getHotbarSlots() {
   const tier = (lv) => ['', 'Iron', 'Copper', 'Gold'][lv], crop = CROPS[state.life.seed], seeds = state.inv[seedKey(state.life.seed)] || 0, now = crop.season === state.seasonIdx;
   const base = [
+    { id: 'walk',  icon: '👣', name: 'Just walking', badge: '', hint: 'Tap anywhere to walk there' },
     { id: 'hoe',   icon: '⛏️', name: 'Iron Hoe', badge: '', hint: 'Tap grass to make a garden bed' },
     { id: 'water', icon: '💧', name: `${tier(state.tools.canLevel)} Watering Can`, badge: `${state.waterLevel}/${state.maxWater}`, hint: 'Tap a bed to water it, or tap water to refill' },
     { id: 'pick',  icon: '🪓', name: `${tier(state.tools.pickLevel)} Pickaxe`, badge: '', hint: 'Hold on anything to dig. Chops trees too' },
@@ -1402,7 +1411,7 @@ function harvestCropAt(x, y, z) {
 }
 
 function interactTarget(hit, secondaryBreak = false) {
-  if (fishing.active || !hit) return;
+  if (fishing.active || !hit) return; trip = null; faceAt(hit);
   player.swingTimer = 0.25;
 
   // Indoor Farmhouse Interactions
@@ -1715,7 +1724,7 @@ function updateDigging(dt) {
 let joyPointerId = null, jumpPointerId = null, lookPointerId = null, lookDragDist = 0, lastPtrX = 0, lastPtrY = 0, touchOverride = null;
 
 const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target && e.target.tagName);
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+window.addEventListener('blur', () => { fingers.clear(); pinch = null; for (const k in keys) keys[k] = false; });
 window.addEventListener('focusin', (e) => { if (typing(e)) for (const k in keys) keys[k] = false; });
 window.addEventListener('keydown', (e) => {
   if (paused || creator.on || typing(e)) return;
@@ -1733,11 +1742,96 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
+// ---- tap to move
+// Would a tap here do something with what you're holding? If not, it means "walk there"
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST]);
+function useful(hit) {
+  if (hit.type !== 'block' && hit.type !== 'crop') return true;
+  const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
+  if (OPENS.has(block) || (c && c.stage >= CROPS[c.id].days)) return true; if (touchMineMode || id === 'pick') return true;
+  if (id === 'hoe') return (block === B.GRASS || block === B.DIRT) && getBlock(x, y + 1, z) === B.AIR; if (id === 'water') return bed || hit.type === 'crop' || block === B.WATER;
+  if (id === 'seeds') return bed; if (id === 'rod') return block === B.WATER; return id !== 'walk' && id !== 'net';
+}
+let trip = null;                         // where you're walking to: way (steps), goal, then (what to do on arrival)
+const feet = () => { let y = Math.floor(player.y + 0.05); const x = Math.floor(player.x), z = Math.floor(player.z); for (let n = 0; n < 12 && !solidBlock(x, y - 1, z); n++) y--; return [x, y, z]; };
+const solidBlock = (x, y, z) => !NON_SOLID_BLOCKS.has(getBlock(x, y, z)), wetBlock = (x, y, z) => getBlock(x, y, z) === B.WATER;
+function tapAt(sx, sy) {
+  if (fishing.active) return; if (state.indoor) { const hit = pickIndoorTarget(sx, sy); if (hit) return interactTarget(hit); return walkIndoors(sx, sy); }
+  const hit = pickTarget(sx, sy, true); if (!hit) { trip = null; return; } const use = useful(hit), id = currentSlot().id;
+  if (use && !hit.tooFar) return interactTarget(hit, touchMineMode);
+  // Too far to reach: walk up to it. People, animals, finds, chests, crops and beds get used on arrival; digging, building and new beds wait for another tap
+  const thing = hit.type !== 'block' && hit.type !== 'crop', then = use && (thing || OPENS.has(hit.block) || (!touchMineMode && ['water', 'seeds', 'rod'].includes(id)) || (id !== 'pick' && !touchMineMode && hit.type === 'crop')) ? hit : null;
+  startTrip(hit, then);
+}
+function startTrip(hit, then) {
+  const thing = hit.entity; let goal, near = 0;
+  if (thing) { goal = [Math.floor(thing.x), Math.floor(thing.y + 0.2), Math.floor(thing.z)]; near = hit.type === 'forage' ? 1.5 : 2.2; }
+  else { goal = [hit.x + hit.nx, hit.y + hit.ny, hit.z + hit.nz]; if (!hit.nx && !hit.ny && !hit.nz) goal = [hit.x, hit.y, hit.z]; if (then) near = hit.block === B.WATER ? 3.5 : 2.3; else for (let n = 0; n < 24 && !solidBlock(goal[0], goal[1] - 1, goal[2]); n++) goal[1]--; }
+  const from = feet(), way = findWay(solidBlock, wetBlock, from, goal, near); if (!way.length && !then) { trip = null; if (Math.hypot(goal[0] - from[0], goal[2] - from[2]) > 1.5) showToast('There\'s no way to walk there.', 'info'); return; }
+  const end = way.length ? way[way.length - 1] : from; trip = { way, then, at: thing ? [thing.x, thing.z] : null, slot: currentSlot().id, end: [end[0] + 0.5, end[1], end[2] + 0.5], age: 0, stuck: 0, was: [player.x, player.z] };
+}
+function walkIndoors(sx, sy) {
+  const r = screenToRay(sx, sy); if (r.dir[1] > -0.02) return; const t = -r.origin[1] / r.dir[1], x = Math.max(1.2, Math.min(6.4, r.origin[0] + r.dir[0] * t)), z = Math.max(1.6, Math.min(7.1, r.origin[2] + r.dir[2] * t));
+  trip = { way: [], then: null, slot: currentSlot().id, end: [x, 0, z], age: 0, stuck: 0, was: [player.x, player.z], indoor: true };
+}
+// Is this tree between the camera and you? (Then it goes see-through, and taps pass it by)
+function inTheWay(t, eye) {
+  const x = t.x + 0.5, z = t.z + 0.5, dx = player.x - eye[0], dz = player.z - eye[2], l = dx * dx + dz * dz; if (Math.hypot(x - player.x, z - player.z) > eyeGap + 3) return false;
+  const k = l < 0.01 ? 1 : Math.max(0, Math.min(0.96, ((x - eye[0]) * dx + (z - eye[2]) * dz) / l)), y = eye[1] + (player.y + 1 - eye[1]) * k, off = Math.hypot(eye[0] + dx * k - x, eye[2] + dz * k - z); if (l > 0.01 && ((x - eye[0]) * dx + (z - eye[2]) * dz) / l > 1) return false;
+  return y > t.y - 0.5 && y < t.y + 5.5 * t.size && off < (y > t.y + 1.6 ? 2.1 : 0.7) * t.size;
+}
+// Which way to go this moment, cutting straight across wherever the ground is flat and clear
+function followTrip(dt) {
+  const w = trip.way; trip.age += dt; if (!!trip.indoor !== !!state.indoor || trip.slot !== currentSlot().id) { trip = null; return null; }
+  while (w.length > 1 && Math.hypot(w[0][0] + 0.5 - player.x, w[0][2] + 0.5 - player.z) < 0.3 && player.y >= w[0][1] - 0.6) w.shift();
+  for (let i = Math.min(w.length - 1, 7); i > 0; i--) if (clearRun(w[i])) { w.splice(0, i); break; }
+  const to = w.length ? [w[0][0] + 0.5, w[0][2] + 0.5] : [trip.end[0], trip.end[2]], x = to[0] - player.x, z = to[1] - player.z, left = Math.hypot(x, z);
+  trip.stuck += dt; if (trip.stuck > 0.8) { const moved = Math.hypot(player.x - trip.was[0], player.z - trip.was[1]); trip.was = [player.x, player.z]; trip.stuck = 0; if (moved < 0.25) { if (trip.tried || !trip.then) { trip = null; return null; } const t = trip.then; startTrip(t, t); if (trip) trip.tried = true; return null; } }
+  if (left < 0.06) { if (w.length) w.shift(); if (!w.length) trip.there = true; return null; } return { x: x / left, z: z / left, left };
+}
+function clearRun([a, h, b]) {
+  if (Math.abs(player.y - h) > 0.2) return false; const dx = a + 0.5 - player.x, dz = b + 0.5 - player.z, n = Math.ceil(Math.hypot(dx, dz) / 0.25);
+  for (let i = 1; i <= n; i++) { const x = player.x + dx * i / n, z = player.z + dz * i / n; if (collidesPlayer(x, h + 0.001, z) || !solidBlock(Math.floor(x), h - 1, Math.floor(z)) || wetBlock(Math.floor(x), h, Math.floor(z))) return false; } return true;
+}
+// Arrived? Then do what you came for. People and animals wander, so keep after them
+function tripDone() {
+  const t = trip.then; if (!t) { if (trip.there) trip = null; return; }
+  const e = t.entity; if (e && (e.alive === false || (t.type === 'forage' && !wildNow.includes(e)))) { trip = null; return; }
+  const gap = e ? Math.hypot(e.x - player.x, e.z - player.z) : Math.hypot(t.x + 0.5 - player.x, t.y + 0.5 - player.y - 0.9, t.z + 0.5 - player.z);
+  if (gap < (e ? 2.6 : t.block === B.WATER ? 4.6 : 3.2) || (trip.there && gap < REACH)) { trip = null; if (e || getBlock(t.x, t.y, t.z) === t.block || t.type === 'crop') interactTarget({ ...t, tooFar: false, block: e ? 0 : getBlock(t.x, t.y, t.z) }); return; }
+  if (e && trip.age > 0.6 && Math.hypot(e.x - trip.at[0], e.z - trip.at[1]) > 1) { const tries = (trip.tries || 0) + 1; if (tries > 25) { trip = null; return; } startTrip(t, t); if (trip) trip.tries = tries; } else if (trip.there) { trip = null; }
+}
+// Your body turns the way you walk, or toward what you tapped; the camera stays where you left it
+function turnBody(dt) { if (player.face == null) player.face = player.yaw; if (fishing.active || !state.thirdPerson) player.faceTo = player.yaw; if (player.faceTo == null) return; let d = (player.faceTo - player.face) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; player.face += d * (1 - Math.exp(-dt * 13)); }
+function faceAt(hit) { if (hit.type === 'indoor') return; const x = (hit.entity ? hit.entity.x : hit.x + 0.5) - player.x, z = (hit.entity ? hit.entity.z : hit.z + 0.5) - player.z; if (Math.hypot(x, z) > 0.3) player.faceTo = Math.atan2(-x, -z); }
+// A little ring where you're headed
+function drawTrip(arr, tSec) {
+  if (!trip || (trip.way.length < 1 && !trip.indoor)) return; const [x, , z] = trip.end, r = 0.30 + Math.sin(tSec * 6) * 0.035, n = 20, c = trip.then ? [1, 0.80, 0.34] : [1, 0.97, 0.84], y = (px, pz) => (trip.indoor ? 0 : groundAt(world, px, trip.end[1] + 0.001, pz)) + 0.05;
+  const p = (a, q) => { const px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q; return [px, y(px, pz), pz]; };
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; pushQuad(arr, p(b, r), p(a, r), p(a, r + 0.075), p(b, r + 0.075), T.WHITE, ...c, 0.55, 0, [0, 1, 0]); }
+}
+
 // The view is a choice for this device, so it stays the same from valley to valley. The button names the view you'd switch to.
+let zoom = 5.4; try { const z = +localStorage.getItem('tb_zoom'); if (z >= 3 && z <= 14) zoom = z; } catch (_) {}
 let thirdView = true; try { thirdView = localStorage.getItem('tb_view') !== '1'; } catch (_) {}
 function toggleCamera() { thirdView = !thirdView; try { localStorage.setItem('tb_view', thirdView ? '3' : '1'); } catch (_) {} cameraLabels(); }
 function cameraLabels() { const to = thirdView ? '1st person' : '3rd person'; document.getElementById('cam-label').textContent = `To ${to}`; document.getElementById('m-cam-label').textContent = `Switch to ${to}`; }
 cameraLabels();
+// How far back the camera sits. Zooming right in goes to 1st person, and zooming out of that comes back
+const ZOOM_IN = 2.6, ZOOM_OUT = 14, fingers = new Map(); let pinch = null, eyeGap = 5.4;
+function zoomTo(z) {
+  const near = z < ZOOM_IN; if (near === thirdView) toggleCamera(); if (near) return;
+  zoom = Math.max(3, Math.min(ZOOM_OUT, z)); try { localStorage.setItem('tb_zoom', zoom.toFixed(2)); } catch (_) {}
+}
+const zoomBy = (k) => zoomTo(thirdView ? (k < 1 && zoom <= 3.05 ? 0 : Math.max(3, zoom * k)) : k > 1 ? 3.4 : 0);
+const fingerGap = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])); };
+const endPinch = (e) => { if (fingers.delete(e.pointerId) && !fingers.size) pinch = null; };
+canvas.addEventListener('wheel', (e) => { if (state.modalOpen || paused) return; e.preventDefault(); zoomTo(e.deltaY < 0 && zoom <= 3.05 && thirdView ? 0 : !thirdView ? (e.deltaY > 0 ? 3.4 : 0) : Math.max(3, zoom * Math.exp(Math.max(-90, Math.min(90, e.deltaY)) * 0.0024))); }, { passive: false });
+document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(1.35)); document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(1 / 1.35));
+// Phones can also zoom the whole page (two fingers on a button, or a double tap), which is hard to get out of. Stop that, and undo it if it still happens
+for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+if (window.visualViewport) { const tag = document.querySelector('meta[name=viewport]'), usual = tag.content; let again = 0; visualViewport.addEventListener('resize', () => { if (visualViewport.scale < 1.03 || Date.now() < again) return; again = Date.now() + 700; tag.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1'; setTimeout(() => { tag.content = usual; }, 300); }); }
 function toggleMute() { muted = !muted; document.getElementById('btn-mute').textContent = muted ? '🔇' : '🔊'; const mi = document.getElementById('m-mute-icon'), ml = document.getElementById('m-mute-label'); if (mi) mi.textContent = muted ? '🔇' : '🔊'; if (ml) ml.textContent = muted ? 'Sound: OFF' : 'Sound: ON'; }
 function syncTouchVisibility() {
   const autoTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 768;
@@ -1748,13 +1842,15 @@ function syncTouchVisibility() {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  closeMobileMenu(); if (state.modalOpen) return;
+  closeMobileMenu(); if (typing({ target: document.activeElement })) document.activeElement.blur(); if (state.modalOpen) return;
   if (e.button === 2) { mouseX = e.clientX; mouseY = e.clientY; dig.right = true; dig.wait = digPace(); interactTarget(pickTarget(e.clientX, e.clientY), true); return; }
+  if (e.pointerType === 'touch') { if (e.isPrimary) { fingers.clear(); pinch = null; } fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { pinch = { gap: fingerGap(), zoom: thirdView ? zoom : ZOOM_IN }; lookPointerId = null; dig.on = false; } if (fingers.size > 1) return; }
   if (lookPointerId !== null || e.pointerId === joyPointerId || e.pointerId === jumpPointerId) return;
   lookPointerId = e.pointerId; lookDragDist = 0; dig.held = 0; dig.on = false; lastPtrX = e.clientX; lastPtrY = e.clientY; mouseX = e.clientX; mouseY = e.clientY;
 });
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') { mouseX = e.clientX; mouseY = e.clientY; }
+  if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (pinch) { if (fingers.size > 1 && !state.modalOpen) zoomTo(pinch.zoom * pinch.gap / fingerGap()); return; } }
   if (e.pointerId === lookPointerId && !state.modalOpen) {
     const dx = e.clientX - lastPtrX, dy = e.clientY - lastPtrY; lookDragDist += Math.hypot(dx, dy);
     const sens = e.pointerType === 'touch' ? 0.0068 : 0.0055;
@@ -1764,11 +1860,13 @@ window.addEventListener('pointermove', (e) => {
 });
 function finishLookPointer(e, cancelled) {
   if (e.pointerId !== lookPointerId) return; lookPointerId = null; const wasDigging = dig.on; dig.on = false; if (cancelled || state.modalOpen || wasDigging) return;
-  if (lookDragDist < (e.pointerType === 'touch' ? 14 : 7) && (e.button === 0 || e.pointerType === 'touch')) interactTarget(pickTarget(e.clientX, e.clientY), touchMineMode);
+  if (lookDragDist < (e.pointerType === 'touch' ? 14 : 7) && (e.button === 0 || e.pointerType === 'touch')) tapAt(e.clientX, e.clientY);
 }
-window.addEventListener('pointerup', (e) => { if (e.button === 2) dig.right = false; finishLookPointer(e, false); });
-window.addEventListener('pointercancel', (e) => finishLookPointer(e, true));
+window.addEventListener('pointerup', (e) => { if (e.button === 2) dig.right = false; endPinch(e); finishLookPointer(e, false); });
+window.addEventListener('pointercancel', (e) => { endPinch(e); finishLookPointer(e, true); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// After a tap, phones also send a pretend mouse click to whatever is there by then: it used to shut a villager's window the moment it opened
+canvas.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 
 const joyZone = document.getElementById('joy-zone'), joyKnob = document.getElementById('joy-knob'), JOY_MAX_R = 36;
 function updateJoystick(clientX, clientY) {
@@ -1879,20 +1977,23 @@ function updateSimulation(dt) {
   if (keys['KeyQ']) player.yaw += dt * 1.9;
   if (keys['KeyE']) player.yaw -= dt * 1.9;
 
-  let moving = false;
+  let moving = false; if (still || fishing.active) trip = null;
   if (!fishing.active) {
     const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw), rightX = Math.cos(player.yaw), rightZ = -Math.sin(player.yaw);
     let inputFwd = still ? 0 : joyVec.y, inputRight = still ? 0 : joyVec.x;
     if (keys['KeyW']||keys['ArrowUp']) inputFwd += 1; if (keys['KeyS']||keys['ArrowDown']) inputFwd -= 1;
     if (keys['KeyD']||keys['ArrowRight']) inputRight += 1; if (keys['KeyA']||keys['ArrowLeft']) inputRight -= 1;
+    if (trip && (inputFwd || inputRight)) trip = null;                       // taking the stick (or the keys) always wins
+    const toward = trip && followTrip(dt); if (toward) { inputFwd = toward.x * fwdX + toward.z * fwdZ; inputRight = toward.x * rightX + toward.z * rightZ; }
     const ilen = Math.hypot(inputFwd, inputRight), speed = (state.indoor ? 4.0 : 5.4) * (currentSlot().id === 'net' && !state.indoor ? 0.58 : 1) * (life.perk('swift') ? 1.2 : 1) * (player.gliding ? 1.6 : 1); moving = ilen > 0.01;
     let mx = 0, mz = 0;
     if (ilen > 0.01) {
-      const thr = Math.min(1, ilen);
+      const thr = toward ? Math.min(1, toward.left / (speed * dt)) : Math.min(1, ilen);      // stop right on the spot
       mx = (fwdX*(inputFwd/ilen)+rightX*(inputRight/ilen))*speed*thr;
       mz = (fwdZ*(inputFwd/ilen)+rightZ*(inputRight/ilen))*speed*thr;
-      player.walkPhase += dt * (11 * thr);
+      player.walkPhase += dt * (11 * thr); player.faceTo = Math.atan2(-mx, -mz);
     }
+    turnBody(dt);
 
     if (state.indoor) {
       player.x = Math.max(1.2, Math.min(6.4, player.x + mx * dt));
@@ -1927,7 +2028,7 @@ function updateSimulation(dt) {
       if (deep > state.stats.deepest) state.stats.deepest = deep;
     }
     // The camera glides over steps instead of jumping
-    seenHeight(dt);
+    seenHeight(dt); if (trip) tripDone();
     if (!(Math.abs(player.camY - player.seen) <= 2.5)) player.camY = player.seen;
     player.camY += (player.seen - player.camY) * Math.min(1, dt * 16);
   }
@@ -1953,7 +2054,7 @@ function updateSimulation(dt) {
     const h = SLIMES[i % 2]; sl.color = h.color; sl.phase = (t * 3.4 + i * 2.1) % 6283.2;
     sl.x = h.x + Math.sin(sl.phase * 0.45) * 1.1; sl.z = h.z + Math.cos(sl.phase * 0.35) * 0.8; sl.y = 3.0 + Math.abs(Math.sin(sl.phase)) * 0.45;
   });
-  if (link) link.tick([player.x, state.indoor ? player.y : player.seen ?? player.y, player.z, player.yaw, (state.indoor ? 1 : 0) | (player.swingTimer > 0 ? 2 : 0) | (player.gliding ? 4 : 0)], dt);
+  if (link) link.tick([player.x, state.indoor ? player.y : player.seen ?? player.y, player.z, player.face ?? player.yaw, (state.indoor ? 1 : 0) | (player.swingTimer > 0 ? 2 : 0) | (player.gliding ? 4 : 0)], dt);
   for (let i = burstParticles.length - 1; i >= 0; i--) { const p = burstParticles[i]; p.life -= dt; if (p.life <= 0) { burstParticles.splice(i, 1); continue; } p.vy -= 9.8*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt; }
   const fallSpeed = viewSeasonIdx() === 3 ? 1.45 : 0.65;
   for (const p of ambientParticles) {
@@ -2143,20 +2244,21 @@ function renderFrame(now) {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   const lookDir = [-Math.sin(player.yaw)*Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw)*Math.cos(player.pitch)];
-  let eye, target, camGap = 9;
+  let eye, target, camGap = 9; eyeGap = 0;
   if (state.thirdPerson) {
-    const camDist = state.indoor ? 3.2 : 5.4, head = [player.x, (state.indoor ? player.y : player.camY) + 1.50, player.z];
+    const camDist = state.indoor ? Math.max(1.6, Math.min(5, zoom * 0.6)) : zoom, head = [player.x, (state.indoor ? player.y : player.camY) + 1.50, player.z];
     eye = [head[0]-lookDir[0]*camDist, head[1]-lookDir[1]*camDist + (state.indoor ? 0.45 : 0.65), head[2]-lookDir[2]*camDist];
     if (state.indoor) {
       eye[0] = Math.max(0.45, Math.min(7.55, eye[0]));
       eye[1] = Math.max(0.8, Math.min(3.9, eye[1]));
       eye[2] = Math.max(0.45, Math.min(7.55, eye[2]));
     } else {
-      // Pull the camera in when a wall or hillside is in the way
-      const back = [eye[0]-head[0], eye[1]-head[1], eye[2]-head[2]], len = Math.hypot(...back);
-      let clear = 1;
-      for (let t = 0.2; t <= len + 0.2; t += 0.1) { const k = t / len; if (isSolidAt(head[0]+back[0]*k, head[1]+back[1]*k, head[2]+back[2]*k)) { clear = Math.max(0.06, (t - (getBlock(Math.floor(head[0]+back[0]*k), Math.floor(head[1]+back[1]*k), Math.floor(head[2]+back[2]*k)) === B.HOUSE_PART ? 1.1 : 0.3)) / len); break; } }
-      eye = [head[0]+back[0]*clear, head[1]+back[1]*clear, head[2]+back[2]*clear]; camGap = len * clear;
+      // When a wall or hillside is in the way, look from higher up if that helps, and only then move in. It goes in at once but eases back out
+      const flat = Math.hypot(eye[0]-head[0], eye[2]-head[2]) || 0.001, len = Math.hypot(flat, eye[1]-head[1]), tilt = Math.atan2(eye[1]-head[1], flat), ux = (eye[0]-head[0]) / flat, uz = (eye[2]-head[2]) / flat;
+      const way = (up) => [ux * Math.cos(up), Math.sin(up), uz * Math.cos(up)], roomAlong = (d) => { for (let t = 0.2; t <= len + 0.2; t += 0.1) { const b = getBlock(Math.floor(head[0]+d[0]*t), Math.floor(head[1]+d[1]*t), Math.floor(head[2]+d[2]*t)); if (inRoof(head[0]+d[0]*t, head[1]+d[1]*t, head[2]+d[2]*t)) return Math.max(0.3, t - 0.3); if (b !== B.LEAVES && b !== B.WOOD && !NON_SOLID_BLOCKS.has(b)) return Math.max(0.3, t - (b === B.HOUSE_PART ? 1.1 : 0.3)); } return len; };
+      let up = tilt, room = roomAlong(way(tilt)); for (let more = 0.2; room < len * 0.8 && tilt + more < 1.3; more += 0.2) { const r = roomAlong(way(tilt + more)); if (r > room + 0.6) { room = r; up = tilt + more; } }
+      const cam = player.cam || (player.cam = { lift: up - tilt, room }), k = 1 - Math.exp(-dt * 7); cam.lift += (up - tilt - cam.lift) * k;
+      const d = way(tilt + cam.lift), can = roomAlong(d); cam.room = can < cam.room ? can : cam.room + (can - cam.room) * k; eye = head.map((v, i) => v + d[i] * cam.room); camGap = eyeGap = cam.room;
     }
     target = [head[0]+lookDir[0]*3, head[1]+lookDir[1]*3, head[2]+lookDir[2]*3];
   } else {
@@ -2185,7 +2287,7 @@ function renderFrame(now) {
     drawWorldBuffer(indoorBuf, indoorVertCount);
 
     drawFriends(dyn, dynAlpha, tSec);
-    if (state.thirdPerson) drawPerson(dynAlpha, player.x, player.y, player.z, player.yaw, personFor(state.look), myPose(tSec));
+    drawTrip(dyn, tSec); if (state.thirdPerson) drawPerson(dynAlpha, player.x, player.y, player.z, player.face ?? player.yaw, personFor(state.look), myPose(tSec));
     if (dyn.length) { const dynF32 = dyn.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dynF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynBuf, dynF32.length/13); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     if (dynAlpha.length > 0) { const daF32 = dynAlpha.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynAlphaBuf); gl.bufferData(gl.ARRAY_BUFFER, daF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynAlphaBuf, daF32.length/13); }
@@ -2240,7 +2342,8 @@ function renderFrame(now) {
     for (const m of terrain.visible) for (const t of m.extras.trees) {
       if (state.thirdPerson && Math.hypot(t.x + 0.5 - eye[0], t.z + 0.5 - eye[2]) < 2.1 * t.size && eye[1] > t.y + 1.2) continue;     // the camera is inside this one
       const shape = treeShapes[t.kind + (Math.hypot(t.x - eye[0], t.z - eye[2]) > 30 ? 8 : 0)];
-      placeAt(t.x + 0.5, t.y, t.z + 0.5, t.size); drawWorldBuffer(shape.buf, shape.count);
+      t.fade = (t.fade || 0) + ((state.thirdPerson && inTheWay(t, eye) ? 0.84 : 0) - (t.fade || 0)) * (1 - Math.exp(-dt * 10)); const faded = t.fade > 0.02;
+      if (faded) gl.uniform1f(locWorld.uFade, t.fade); placeAt(t.x + 0.5, t.y, t.z + 0.5, t.size); drawWorldBuffer(shape.buf, shape.count); if (faded) gl.uniform1f(locWorld.uFade, 0);
     }
     const wrap = (v, w) => ((v % w) + w) % w;
     if (skyView > 0.05) for (const cl of clouds) { placeAt(player.x - 60 + wrap(cl.x * 2.2 - player.x, 120), 44 + (cl.y - 19) * 2, player.z - 60 + wrap(cl.z * 4 - player.z, 120), cl.scale * 2.2); drawWorldBuffer(treeShapes[14].buf, treeShapes[14].count); }
@@ -2252,10 +2355,11 @@ function renderFrame(now) {
     drawFinds();
     for (const w of wildNow) if (w.at && Math.hypot(w.x - player.x, w.z - player.z) < 34 && inView(w.at)) { const from = dyn.length; drawWild(SHAPES, dyn, w, tSec); shadeFrom(dyn, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); }
     drawFriends(dyn, dynAlpha, tSec);
+    drawTrip(dyn, tSec);
     if (state.thirdPerson && camGap > 1.1) {
       const from = dyn.length;
-      drawPerson(dynAlpha, player.x, player.seen, player.z, player.yaw, personFor(state.look), myPose(tSec), lightShade(player.x, player.y + 1, player.z));
-      if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.yaw, tSec);
+      drawPerson(dynAlpha, player.x, player.seen, player.z, player.face ?? player.yaw, personFor(state.look), myPose(tSec), lightShade(player.x, player.y + 1, player.z));
+      if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.face ?? player.yaw, tSec);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
     if (nearHome) for (const ani of state.animals) if (close(ani, 50)) pushFarmAnimal(dyn, dynAlpha, { ...ani, y: groundAt(world, ani.x, ani.y, ani.z) }, tSec);
@@ -2318,7 +2422,7 @@ function renderFrame(now) {
   }
 
   // Hover readout
-  hoveredHit = state.modalOpen ? null : pickTarget(mouseX, mouseY);
+  hoveredHit = state.modalOpen ? null : pickTarget(mouseX, mouseY); if (hoveredHit && currentSlot().id === 'walk' && !touchMineMode && !useful(hoveredHit)) hoveredHit = null;
   const hoverPill = document.getElementById('hover-pill'), hoverText = document.getElementById('hover-text');
   if (hoveredHit) {
     hoverPill.classList.remove('hidden');
@@ -2445,4 +2549,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

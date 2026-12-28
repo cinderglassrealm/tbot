@@ -21,7 +21,7 @@
   <!-- Top HUD Container -->
   <div class="fixed top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
     <!-- Top-Left: Season, Day, Time, Gold, Energy -->
-    <div class="flex flex-col gap-1.5 min-w-[156px] max-w-[220px] sm:min-w-[222px] sm:max-w-[276px] pointer-events-auto">
+    <div class="flex flex-col gap-1.5 min-w-[156px] max-w-[220px] sm:min-w-[222px] sm:max-w-[276px] tap-through">
       <div class="hud-glass rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2.5">
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1 font-semibold text-xs sm:text-sm whitespace-nowrap">
@@ -77,7 +77,7 @@
     </div>
 
     <!-- Top-Right: Menu & Controls -->
-    <div class="relative flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 pointer-events-auto shrink-0 sm:shrink max-w-[calc(100vw-180px)] sm:max-w-none">
+    <div class="relative flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 tap-through shrink-0 sm:shrink max-w-[calc(100vw-180px)] sm:max-w-none">
       <button id="btn-friends" class="hidden hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Friends, invite code and your shirt">
         <span>👥</span><span class="hidden sm:inline">Friends</span>
         <span id="friends-count" class="bg-sky-300 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">1</span>
@@ -173,7 +173,11 @@
       <div id="joy-knob" class="joy-knob absolute w-11 h-11 rounded-full pointer-events-none"></div>
     </div>
   </div>
-  <div id="touch-actions" class="hidden fixed bottom-[96px] sm:bottom-24 right-3 z-20 flex flex-col items-end gap-2 pointer-events-auto">
+  <div id="touch-actions" class="hidden fixed bottom-[96px] sm:bottom-24 right-3 z-20 flex flex-col items-end gap-2 tap-through">
+    <div class="hud-glass rounded-xl flex overflow-hidden" role="group" aria-label="Camera distance">
+      <button id="btn-zoom-out" class="w-11 h-10 text-lg font-bold leading-none active:bg-white/30 cursor-pointer" aria-label="Zoom out">−</button>
+      <button id="btn-zoom-in" class="w-11 h-10 text-lg font-bold leading-none border-l border-white/15 active:bg-white/30 cursor-pointer" aria-label="Zoom in">+</button>
+    </div>
     <button id="btn-touch-mine" class="hud-glass px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95 transition cursor-pointer" style="touch-action:none">
       <span>🪓</span><span id="touch-mine-label">Mine: OFF</span>
     </button>

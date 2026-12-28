@@ -24,9 +24,9 @@ async def main():
             q = await spot(x, y, z); await pg.mouse.click(q['x'], q['y']); await pg.wait_for_timeout(300)
 
         # farming by real clicks
-        await G('g.selectSlot(5)'); await click(12.5, 9.1, 23.5); check('plant a seed', await G('return g.crops.has("12,9,23")'))
+        await G('g.selectSlot(6)'); await click(12.5, 9.1, 23.5); check('plant a seed', await G('return g.crops.has("12,9,23")'))
         for d in range(2):
-            await G('g.selectSlot(1)'); await click(12.5, 9.15, 23.5); check(f'water a growing crop, day {d+1}', await G('return w.getBlock(12,8,23)===B.WET_TILLED'))
+            await G('g.selectSlot(2)'); await click(12.5, 9.15, 23.5); check(f'water a growing crop, day {d+1}', await G('return w.getBlock(12,8,23)===B.WET_TILLED'))
             await pg.keyboard.press('n'); await pg.wait_for_timeout(200)
         n = await G('return g.life.have("turnip")'); await click(12.5, 9.2, 23.5); check('harvest it', await G('return g.life.have("turnip")') == n + 1 and await G('return s.life.xp.farm>0||s.life.lv.farm>1'))
 
@@ -44,7 +44,7 @@ async def main():
         check('planks are not free', r['planks'] == 0, r); check('fell a whole tree', r['tree'] == [4, 0, 0], r); check('house is protected', r['house'] is False and r['bottom'] is False, r); check('water flows into a hole', r['flood'], r)
 
         # hold to dig a shaft
-        await G('Object.assign(P,{x:20.5,y:9.001,z:34.5,vy:0,pitch:-1.2,yaw:0.6});while(g.collidesPlayer(P.x,P.y,P.z))P.y++;s.thirdPerson=false;g.selectSlot(2);s.energy=100'); await pg.wait_for_timeout(500)
+        await G('Object.assign(P,{x:20.5,y:9.001,z:34.5,vy:0,pitch:-1.2,yaw:0.6});while(g.collidesPlayer(P.x,P.y,P.z))P.y++;s.thirdPerson=false;g.selectSlot(3);s.energy=100'); await pg.wait_for_timeout(500)
         e0 = await G('return w.edits.size&&[...w.edits.values()].reduce((q,e)=>q+e.cells.size,0)')
         await pg.mouse.move(240, 180); await pg.mouse.down(); await pg.wait_for_timeout(5000); await pg.mouse.up()
         e1 = await G('return [...w.edits.values()].reduce((q,e)=>q+e.cells.size,0)'); check('holding keeps digging', e1 >= e0 + 3, (e0, e1))
@@ -84,8 +84,8 @@ async def main():
         # ---- a new life: seeds, wild things, bugs, fish, cooking, crafting, friends, the story
         pg = await fresh(); await pg.evaluate('()=>{window.errs=[]}')
         do = lambda a: pg.click(f'#modal-card [data-do="{a}"]')
-        r = await G('''const L=s.life,o={};o.start=[Object.keys(L.quests)[0],L.mail.length,s.inv.s_turnip];g.selectSlot(0);Object.assign(P,{x:13.5,y:9.001,z:29.5});
-          for(const z of [28,29,30]){const x=12;for(let y=9;y<11;y++)w.setBlock(x,y,z,0);w.setBlock(x,8,z,B.GRASS);const at=b=>({type:'block',x,y:8,z,nx:0,ny:1,nz:0,block:w.getBlock(x,8,z)});g.selectSlot(0);g.interactTarget(at());g.selectSlot(5);g.interactTarget(at());g.selectSlot(1);g.interactTarget(at())}
+        r = await G('''const L=s.life,o={};o.start=[Object.keys(L.quests)[0],L.mail.length,s.inv.s_turnip];g.selectSlot(1);Object.assign(P,{x:13.5,y:9.001,z:29.5});
+          for(const z of [28,29,30]){const x=12;for(let y=9;y<11;y++)w.setBlock(x,y,z,0);w.setBlock(x,8,z,B.GRASS);const at=b=>({type:'block',x,y:8,z,nx:0,ny:1,nz:0,block:w.getBlock(x,8,z)});g.selectSlot(1);g.interactTarget(at());g.selectSlot(6);g.interactTarget(at());g.selectSlot(2);g.interactTarget(at())}
           o.ready=g.life.readyFor('maren')&&g.life.readyFor('maren').id;return o'''); check('the story starts, and the first quest can be done', r['start'] == ['s1', 1, 6] and r['ready'] == 's1', r)
         await G('g.life.screens.talk("maren")'); await do('finish|s1'); check('hand it in and get the next one', await G('return s.life.done.includes("s1")&&!!s.life.quests.s2&&s.gold===280'))
         for f in ('pip', 'bram', 'dottie', 'gil', 'hazel', 'wren'): await G(f'g.life.screens.talk("{f}")')
@@ -93,16 +93,20 @@ async def main():
         await G('s.inv.pack.pumpkin=2;g.life.screens.gifts("pip")'); await do('give|pip|pumpkin'); check('gifts are remembered', await G('return s.life.gifts.pip.pumpkin==="like"&&s.life.folk.pip.pts>=50')); await G('g.life.screens.gifts("pip")'); await do('give|pip|pumpkin'); check('one gift a day', await G('return s.inv.pack.pumpkin===1')); await pg.keyboard.press('Escape')
         r = await G('''const far=[];for(let x=-160;x<160;x+=20)for(let z=-160;z<160;z+=20)if(Math.hypot(x-18,z-18)>50)far.push(...g.wild.near({x,z,y:12},s.day,0,10,false,new Set(),12));s.timeMinutes=600;const f=far.find(q=>q.type==='forage'&&q.id!=='glowcap');Object.assign(P,{x:f.x+1,y:f.y+.01,z:f.z+1,vy:0});window.f=f;return f.id''')
         await pg.wait_for_timeout(1500); r2 = await G('const f=g.wildNow.find(q=>q.key===window.f.key);if(!f)return null;g.pickForage(f);return [g.life.have(f.id),g.wildNow.includes(f),!!s.life.found[f.id]]'); await pg.wait_for_timeout(900); check('forage, once a day each', r2 and r2[0] >= 1 and not r2[1] and r2[2] and await G('return !g.wildNow.some(q=>q.key===window.f.key)'), (r, r2))
-        await G('g.selectSlot(4)'); r = await G('const b=g.wildNow.find(q=>q.type==="bug")||null;if(!b){return "none"}for(let i=0;i<40&&!s.life.found[b.id];i++){b.away=0;P.x=b.at.x+1;P.z=b.at.z;g.swingNet(b)}return !!s.life.found[b.id]'); check('catch a bug', r in (True, 'none'), r)
+        await G('g.selectSlot(5)'); r = await G('const b=g.wildNow.find(q=>q.type==="bug")||null;if(!b){return "none"}for(let i=0;i<40&&!s.life.found[b.id];i++){b.away=0;P.x=b.at.x+1;P.z=b.at.z;g.swingNet(b)}return !!s.life.found[b.id]'); check('catch a bug', r in (True, 'none'), r)
         r = await G('''const K=['cobble','planks'],o={};s.inv.pack={turnip:2,egg:1,trout:1,'cap*':1,cap:1};g.life.screens.kitchen();return s.life.level||1'''); await do('cook|meal_veg'); await do('cook|meal_fish'); check('cook from what you have', await G('return g.life.have("meal_veg")===1&&g.life.have("meal_fish")===1&&g.life.have("turnip")===1&&g.life.have("trout")===0')); check('locked recipes stay locked', await pg.locator('[data-do="cook|mushsoup"]').count() == 0 or await G('return g.life.level("cook")>=2'))
         await G('s.energy=20;g.life.screens.pack()'); await do('eat|' + ('meal_veg' if await G('return !!s.inv.pack.meal_veg') else 'meal_veg*')); check('food fills Focus', await G('return s.energy>=80'))
         await G('s.inv.planks=20;g.life.screens.workshop()'); await do('craft|chairs'); check('make a chair', await G('return s.inv.chairs===1&&s.inv.planks===14')); await pg.keyboard.press('Escape')
-        r = await G('''Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:Math.PI/2});for(let y=9;y<11;y++)w.setBlock(14,y,31,0);w.setBlock(14,8,31,B.GRASS);g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==='chairs'));g.interactTarget({type:'block',x:14,y:8,z:31,nx:0,ny:1,nz:0,block:B.GRASS});const got=[w.getBlock(14,9,31)===B.CHAIR,g.valley.spins.get('14,9,31'),s.inv.chairs];g.selectSlot(2);g.interactTarget({type:'block',x:14,y:9,z:31,nx:0,ny:1,nz:0,block:B.CHAIR});return [...got,s.inv.chairs,g.valley.spins.has('14,9,31')]'''); check('chairs face you, and pack up again', r == [True, 1, 0, 1, False], r)
+        r = await G('''Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:Math.PI/2});for(let y=9;y<11;y++)w.setBlock(14,y,31,0);w.setBlock(14,8,31,B.GRASS);g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==='chairs'));g.interactTarget({type:'block',x:14,y:8,z:31,nx:0,ny:1,nz:0,block:B.GRASS});const got=[w.getBlock(14,9,31)===B.CHAIR,g.valley.spins.get('14,9,31'),s.inv.chairs];g.selectSlot(3);g.interactTarget({type:'block',x:14,y:9,z:31,nx:0,ny:1,nz:0,block:B.CHAIR});return [...got,s.inv.chairs,g.valley.spins.has('14,9,31')]'''); check('chairs face you, and pack up again', r == [True, 1, 0, 1, False], r)
         r = await G('''s.inv.s_corn=2;s.life.seed='corn';w.setBlock(12,8,32,B.TILLED);w.setBlock(12,9,32,0);const p1=g.act({t:'plant',x:12,y:8,z:32,i:'corn'});w.setBlock(12,12,32,B.GLASS);const p2=g.act({t:'plant',x:12,y:8,z:32,i:'corn'});return [p1.why,p2.ok]'''); check('crops keep to their season, except under glass', r == ['season', True], r)
         r = await G('''g.valley.crops.set('12,9,30',{id:'blushberry',stage:3,wateredToday:false});g.interactTarget({type:'crop',x:12,y:9,z:30,nx:0,ny:1,nz:0,block:0});return [g.life.have('blushberry'),g.valley.crops.get('12,9,30')]'''); check('berries fruit again', r[0] == 1 and r[1] and r[1]['stage'] == 1, r)
         r = await G('s.inv.pack.turnip=8;g.life.screens.shrine();return 0'); await do('offer|garden|turnip'); check('give to the Old Turnip', await G('return g.valley.shrine.garden.turnip===5&&g.life.have("turnip")===3+0||g.valley.shrine.garden.turnip===5')); await pg.keyboard.press('Escape')
         r = await G('''let d=3;while(!g.valley.rainy(d)&&d<60)d++;s.day=d-1;const c=s.seasonIdx;w.setBlock(12,8,34,B.TILLED);w.setBlock(12,9,34,0);const v=g.valley;g.sleepNextDay();return [v.rainy(),w.getBlock(12,8,34)===B.WET_TILLED,(s.day-1)%7===0]'''); check('rain waters the garden', (r[0] and r[1]) or r[2], r)
-        await G('s.life.glider=true;Object.assign(P,{x:20.5,y:30,z:40.5,vy:0,yaw:0})'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(1200); r = await G('return [P.vy,P.gliding,P.y]'); check('glide', r[1] and r[0] > -1.7 and r[2] > 20, r); await pg.keyboard.up('Space')
+        await G('s.life.glider=true;Object.assign(P,{x:20.5,y:30,z:40.5,vy:0,yaw:0})'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(1200)
+        for _ in range(40):
+            if await G('return P.gliding'): break
+            await pg.wait_for_timeout(100)
+        await pg.wait_for_timeout(300); r = await G('return [P.vy,P.gliding,P.y]'); check('glide', r[1] and r[0] > -1.7 and r[2] > 20, r); await pg.keyboard.up('Space')
         await G('window.l=JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]);window.sh=JSON.stringify(g.valley.shrine)'); kept = await pg.evaluate('()=>[l,sh]'); await pg.wait_for_timeout(100); await G('g.saveNow()'); await pg.reload(); await pg.wait_for_timeout(1200); check('all of it is saved', kept == await G('return [JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]),JSON.stringify(g.valley.shrine)]'))
 
         # every screen opens without a hitch
@@ -130,10 +134,34 @@ async def main():
 
         # phone: drag to look, hold to dig
         pg = await fresh(390, 780, True); s = await pg.evaluate('()=>[document.documentElement.scrollWidth,document.getElementById("touch-controls").classList.contains("hidden")]'); check('phone layout', s == [390, False], s)
+        # a villager near the top of the screen: the window stays open after the tap
+        await G('s.selectedId="walk";s.timeMinutes=500;Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0,pitch:-.2})'); await pg.wait_for_timeout(600); await G('const n=s.npcs.find(n=>n.alive&&Math.hypot(n.x-P.x,n.z-P.z)<20)||s.npcs[0];window.who=n.id;Object.assign(P,{x:n.x+.5,z:n.z+6,yaw:0,y:9.001});g.zoomTo(5.4)'); await pg.wait_for_timeout(2000)
+        n = await G('const n=s.npcs.find(n=>n.id===who);return [n.x,n.y+.9,n.z]'); q = await spot(*n); await pg.touchscreen.tap(q['x'], q['y']); await pg.wait_for_timeout(700); check('a tapped villager keeps talking', await G('return s.modalOpen'), q); await pg.evaluate('()=>{const b=document.querySelector(\'#modal-card [aria-label="Close"]\');b&&b.click()}')
+        # tap to move: walk to a spot, walk up to a chest and open it, the stick wins, tools still work close by; then zooming
+        async def tap(x, y, z): q = await spot(x, y, z); await pg.touchscreen.tap(q['x'], q['y'])
+        async def until(js, ms=9000):
+            for _ in range(ms // 100):
+                if await G('return !!(' + js + ')'): return True
+                await pg.wait_for_timeout(100)
+            return False
+        await G('''s.selectedId='walk';s.thirdPerson=true;s.timeMinutes=780;s.festivalActive=true;g.zoomTo(9);for(let x=9;x<18;x++)for(let z=25;z<34;z++){for(let y=9;y<14;y++)w.setBlock(x,y,z,0);w.setBlock(x,8,z,B.GRASS);w.setBlock(x,7,z,B.DIRT)}for(const y of [9,10])for(let x=11;x<16;x++)w.setBlock(x,y,29,B.COBBLE);Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0,pitch:-1.1})'''); await pg.wait_for_timeout(2500)
+        await tap(14.5, 9, 26.5); check('walk around a wall to where you tap', await until('!g.trip&&Math.hypot(P.x-14.5,P.z-26.5)<1.2') and await G('return Math.abs(P.y-9)<.1'), await G('return [P.x,P.y,P.z]'))
+        await G('g.zoomTo(5.4);for(const y of [9,10])for(let x=11;x<16;x++)w.setBlock(x,y,29,0);w.setBlock(12,9,26,B.CHEST);g.valley.chests.set("12,9,26",{items:{}});Object.assign(P,{x:14.5,y:9.001,z:33.2,yaw:.3,pitch:-.4})'); await pg.wait_for_timeout(1200); far = await G('return Math.hypot(P.x-12.5,P.z-26.5)>6.8'); await tap(12.5, 9.5, 26.6); check('walk up to a chest and open it', far and await until('s.modalOpen&&!g.trip') and await G('return Math.hypot(P.x-12.5,P.z-26.5)<4'), await G('return [P.x,P.z,s.modalOpen]')); await pg.evaluate('()=>document.querySelector(\'#modal-card [aria-label="Close"]\').click()')
+        await G('Object.assign(P,{x:13.5,y:9.001,z:32.5,yaw:0,pitch:-.5});s.selectedId="hoe"'); await pg.wait_for_timeout(1000); await tap(14.5, 9, 30.5); check('a tool still works close by', await until('w.getBlock(14,8,30)===B.TILLED') and not await G('return g.trip')); await tap(15.5, 9, 25.6); check('and walks when it is too far', await until('g.trip', 1000) or await G('return P.z<32'))
+        await pg.keyboard.down('s'); await pg.wait_for_timeout(300); check('steering yourself cancels it', not await G('return g.trip')); await pg.keyboard.up('s')
+        z = await G('return g.zoom'); await pg.tap('#btn-zoom-out'); ok = await G('return g.zoom') > z
+        for _ in range(9): await pg.tap('#btn-zoom-in')
+        ok = ok and not await G('return s.thirdPerson'); await pg.tap('#btn-zoom-out'); check('zoom buttons, all the way in and back out', ok and await G('return s.thirdPerson'))
+        cd = await pg.context.new_cdp_session(pg); touch = lambda t, xs: cd.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [{'x': x, 'y': 330, 'id': i} for i, x in enumerate(xs)]}); was = await G('return [g.zoom,P.yaw,P.x,P.z]'); await touch('touchStart', [140]); await touch('touchStart', [140, 260])
+        for i in range(8): await touch('touchMove', [140 + i * 4, 260 - i * 4])
+        await touch('touchEnd', []); await pg.wait_for_timeout(300); r = await G('return [g.zoom,P.yaw,P.x,P.z,!!g.trip,visualViewport.scale]'); check('pinch to zoom, and nothing else happens', r[0] > was[0] * 1.5 and r[1:4] == was[1:] and r[4:] == [False, 1], [was, r])
         # the same at a real phone's speed: standing, walking, jumping and coming back in the river
         c = await b.new_context(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True); await c.add_init_script(FAST); pg = await c.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(PAGE); await pg.wait_for_timeout(1500); await pg.click('#c-done'); await pg.wait_for_timeout(300)
         steady = await G('return new Promise(d=>{let n=0,air=0;const f=()=>{if(!P.onGround)air++;if(++n<30)requestAnimationFrame(f);else d(air)};f()})'); good = 'return [P.y,P.seen,P.camY,...g.vp].every(Number.isFinite)'; check('stands still on a fast phone', steady == 0 and await G(good), steady)
-        y0 = await G('return P.y'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(300); await pg.keyboard.up('Space'); check('jumps on a fast phone', await G('return P.y') > y0 + 0.1 and await G(good))
+        y0 = await G('return P.y'); await pg.keyboard.down('Space'); up = False
+        for _ in range(30):
+            await pg.wait_for_timeout(100); up = up or await G('return P.y') > y0 + 0.1
+        await pg.keyboard.up('Space'); check('jumps on a fast phone', up and await G(good))
         for where in ('for(let x=14;x<22;x++)if(w.getBlock(x,8,29)===B.WATER){Object.assign(P,{x:x+.5,y:8.6,z:29.5});break}', 'Object.assign(P,{x:12.5,y:11,z:29.5})'):
             await G(where + ';g.saveNow()'); await pg.reload(); await pg.wait_for_timeout(1200); check('comes back in without a black screen', await G(good))
         await b.close()

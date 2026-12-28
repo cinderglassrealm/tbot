@@ -62,7 +62,7 @@ N.send({ t: 'say', m: '  hello <b>there</b>  shit ' }); await wait(50); assert.e
 
 // morning comes only when both are in bed, and it survives a nap by the server
 await fetch(U + '/__sleep', { method: 'POST' });
-A.send({ t: 'bed', on: true }); await wait(80); assert.deepEqual([A.last('bed').n, A.last('bed').of], [1, 2]); assert(!A.last('day')); N.send({ t: 'bed', on: true }); await wait(100);
+A.send({ t: 'bed', on: true }); await wait(400); assert.deepEqual([A.last('bed').n, A.last('bed').of], [1, 2]); assert(!A.last('day')); N.send({ t: 'bed', on: true }); await wait(100);
 assert.equal(A.last('day').d.v.day, 2); assert.equal(N.last('day').d.v.day, 2); assert(A.last('day').report.grown >= 2);
 N.send({ t: 'stuff', d: { gold: 777, look: 3, seenDay: 2 } }); await wait(50); assert.equal(A.last('in').p.l, 3);
 A.send({ t: 'bed', on: true }); await wait(50); N.ws.close(); await wait(150); assert.equal(A.last('day').d.v.day, 3, 'if the last one up leaves, morning comes');

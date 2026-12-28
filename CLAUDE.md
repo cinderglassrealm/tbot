@@ -15,6 +15,7 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `src/js/online.js`: sign-in screens, valley list, the live connection, friends panel, chat.
 - `src/server/worker.js`: accounts, valleys, invite codes (D1). `src/server/room.js`: `ValleyRoom`, one Durable Object per valley; owns the land, the clock and the day. `names.js`: name and chat filter.
 - `src/js/mesher.js`: one 16x16 chunk of blocks -> packed triangles, plus sunlight and lantern light. **Natural land is drawn smooth** (Mike, 2026-12-26: it looked too much like Minecraft): gentle hills follow one rolling surface, dug edges are rounded. Built blocks (Mike: "the square" bugged him) have soft edges, boards and stones run on across blocks (`built()` in terrain.js), glass joins into one pane, grass creeps over the edges of beds and paths, and planks or paving stacked one step at a time turn into a slope (a roof). Only the picture: the blocks and what you stand on are unchanged. Use `groundAt()` to stand things on it.
+- `src/js/walk.js`: finds a way to walk (tap to move). In main.js, `tapAt()` decides: use the tool if that does something close by (`useful()`), otherwise walk there, and use villagers, chests, crops and beds on arrival. The 👣 slot only walks. `zoomTo()` sets the camera distance (pinch, − and +, mouse wheel); all the way in is 1st person. Trees and roofs in the way go see-through or push the camera up, never into your head.
 - `src/js/terrain.js`: streams chunks around the player, redraws changed ones, skips unseen ones. `painted()` in its shader colours the ground (no square tiles).
 - `src/js/main.js`: everything else, for one player's screen (tools, crops, villagers, festivals, menus, controls, physics, drawing).
 - `dist/`: the built game (`index.html` is one self-contained file) and the built server (`_worker.js`). **Run `node build.mjs` and commit `dist/` with every change.** The build uses `/opt/npm-tools` if there is no `node_modules`.
@@ -33,9 +34,11 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - People stay on the graphics chip (`drawPerson`, `bodyOf`): fewer points further away, and only one new shape a frame. Don't push them into the per-frame lists; a crowd got 10 times slower that way.
 - Shapes redrawn every frame go into a `Verts`, not a plain list. Don't rebuild big shapes every frame: use a stored buffer with `placeAt()` (see trees and clouds).
 
+- Taps are handled on `pointerup`, and the canvas swallows the pretend click phones send afterwards (it used to close a window the moment it opened).
+
 ## Tests
 Run all of these before pushing:
-`node tests/world.test.mjs`, then `node build.mjs --test`, `node --no-warnings tests/server.test.mjs` (server, honest and sneaky clients), `python3 tests/play.py` (alone), `python3 tests/together.py` (three devices in one valley). `tests/fake-cloudflare.mjs` stands in for Cloudflare. The test browser is slow (big time steps), which once hid a black screen that every real phone got, so tests also run with `FAST` (120 pictures a second). Test new movement or camera code that way too.
+`node tests/world.test.mjs`, then `node build.mjs --test`, `node --no-warnings tests/server.test.mjs` (server, honest and sneaky clients), `python3 tests/play.py` (alone, about 6 minutes), `python3 tests/together.py` (three devices in one valley). `tests/fake-cloudflare.mjs` stands in for Cloudflare. The test browser is slow (big time steps), which once hid a black screen that every real phone got, so tests also run with `FAST` (120 pictures a second). Test new movement or camera code that way too.
 
 ## Deploying
 `wrangler.jsonc`: Worker `tbot`, address `tbot.thatglasshouse.com`. Live since 2026-12-26: Mike connected the repo in Cloudflare, so **pushing to `main` publishes**. Check `https://tbot.thatglasshouse.com/api/health` for the build stamp (from `node build.mjs`). Claude's Cloudflare tools were blocked by auto mode, so deploy only by pushing. Don't touch Mike's other Workers.

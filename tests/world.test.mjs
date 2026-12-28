@@ -18,4 +18,13 @@ for (const seed of [1, 9, 4242, 123456789, 1999999999]) {                    // 
   for (const [x, z] of [[12, 16], [11, 26], [24, 21], [28, 13]]) { assert(w.getBlock(x, 8, z) !== B.AIR && w.getBlock(x, 8, z) !== B.WATER, `ground at ${x},${z} on ${seed}`); assert.equal(w.getBlock(x, 9, z), B.AIR, `room to stand at ${x},${z} on ${seed}`); }
   for (let y = 3; y < 9; y++) assert(w.getBlock(28, y, 14 - y + 0) !== undefined);
 }
+
+// finding a way to walk: around a wall, up a step, not into deep water, and as near as it can when there's no way
+{
+  const { findWay } = await import('../src/js/walk.js'); const at = new Map(), k = (x, y, z) => `${x},${y},${z}`, solid = (x, y, z) => at.get(k(x, y, z)) ?? y < 0, none = () => false;
+  assert.deepEqual(findWay(solid, none, [0, 0, 0], [3, 0, 0]), [[1, 0, 0], [2, 0, 0], [3, 0, 0]]); assert.deepEqual(findWay(solid, none, [0, 0, 0], [0, 0, 0]), []);
+  for (let z = -4; z <= 4; z++) for (const y of [0, 1]) at.set(k(2, y, z), true); let w = findWay(solid, none, [0, 0, 0], [4, 0, 0]); assert.deepEqual(w.at(-1), [4, 0, 0]); assert(w.length > 9 && w.every(([x, y, z]) => !solid(x, y, z)), 'goes around');
+  at.clear(); for (let x = 2; x < 6; x++) for (let z = -9; z <= 9; z++) at.set(k(x, 0, z), true); assert.deepEqual(findWay(solid, none, [0, 0, 0], [4, 1, 0]).at(-1), [4, 1, 0], 'climbs one');
+  at.clear(); for (let x = 2; x < 40; x++) for (let z = -60; z <= 60; z++) for (const y of [-1, -2]) at.set(k(x, y, z), false); const wet = (x, y, z) => x > 1 && x < 40 && Math.abs(z) <= 60 && y < 0 && y > -3; w = findWay(solid, wet, [0, 0, 0], [20, -3, 0], 0, 800); assert(w.every(([x]) => x < 2), 'stays out of deep water');
+}
 console.log('world tests pass');
