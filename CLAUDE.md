@@ -32,6 +32,7 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `GEN_VERSION` 2 added buildings to town; `NEW_IN_2` lists where, and older valleys drop edits there.
 - A player has one look for every valley: the server keeps it with the account (`looks` table, `POST /api/look`) and sends it in `hi`; `state.look` is this device's copy. Anyone without one is asked at sign-up, or once inside.
 - People stay on the graphics chip (`drawPerson`, `bodyOf`): fewer points further away, and only one new shape a frame. Don't push them into the per-frame lists; a crowd got 10 times slower that way.
+- Selling is in the bag (`sellNow`, `unsell` in life.js): one, all, or a group, with Undo for three minutes. Spare blocks and furniture sell at `SPARE` prices in content.js, always below what they cost to buy or make. Seeds can't be sold.
 - Walking: `player.pace` (set in `updateSimulation`) drives `myPose()`, then `pose()` in person.js swings hips and knees and keeps the lowest foot on the ground. Tests check the legs that are really drawn (`legsOf`), for you and for a friend.
 - Shapes redrawn every frame go into a `Verts`, not a plain list. Don't rebuild big shapes every frame: use a stored buffer with `placeAt()` (see trees and clouds).
 

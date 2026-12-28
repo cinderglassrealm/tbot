@@ -38,7 +38,7 @@ const BLOCK_NAMES = {
   [B.COPPER_ORE]: 'Copper Crystal Cluster',
   [B.IRON_ORE]: 'Silver-Iron Cluster',
   [B.GOLD_ORE]: 'Radiant Gold Cluster',
-  [B.SHIPPING_BIN]: 'Shipping Chest (Tap to Sell All)',
+  [B.SHIPPING_BIN]: 'Shipping Chest (Tap to Sell)',
   [B.TORCH]: 'Cozy Garden Lantern',
   [B.FURNACE]: 'Blacksmith Hearth (Forge & Upgrades)',
   [B.AWNING]: 'Market Canopy',

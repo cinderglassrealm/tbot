@@ -66,11 +66,15 @@ async def main():
 
         # hills are drawn smooth: feet follow the drawn ground, and taps hit it
         q = await G('''const hills=[];for(let r=45;r<170&&hills.length<25;r+=3)for(let a=0;a<6.2;a+=.4){const x=Math.round(18+Math.cos(a)*r),z=Math.round(18+Math.sin(a)*r),y=w.topAt(x,z)+1;if(w.getBlock(x,y-1,z)===B.GRASS&&w.getBlock(x,y,z)===B.AIR&&Math.abs(w.topAt(x+1,z)+1-y)===1)hills.push([x,y,z])}
-          const [x,y,z]=hills[0];Object.assign(P,{x:x+.5,y:y+.001,z:z+.5,vy:0,yaw:Math.PI/2*3,camY:null,seen:null});return hills.length''')
+          const [x,y,z]=hills[0];Object.assign(P,{x:x+.5,y:y+.001,z:z+.5,vy:0,yaw:Math.PI/2*3,camY:null,seen:null});window.hills=hills;return hills.length''')
         await pg.wait_for_timeout(1500); await pg.keyboard.down('w'); worst = 0
         for i in range(12): await pg.wait_for_timeout(120); worst = max(worst, await G('return P.onGround?Math.abs(P.seen-g.groundAt(w,P.x,P.y,P.z)):0'))
         await pg.keyboard.up('w'); await pg.wait_for_timeout(500); e = await G('return [P.x,P.y,P.z,P.seen,g.groundAt(w,P.x,P.y,P.z),P.onGround,w.getBlock(Math.floor(P.x),Math.floor(P.y+.45),Math.floor(P.z))===B.WATER]'); check('feet stay on the hills', q > 3 and worst < 0.5 and (e[6] or abs(e[3] - e[4]) < 0.05), (q, worst, e))
-        q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const at=(a,b)=>g.projectToScreen(g.vp,h.x+a,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+b,c.clientWidth,c.clientHeight),s=at(.5,.5),q=[at(0,0),at(1,0),at(0,1),at(1,1)];if(!s||q.some(e=>!e))continue;const size=Math.max(...q.map(e=>Math.hypot(e.x-s.x,e.y-s.y)));off=Math.max(off,Math.hypot(s.x-sx,s.y-sy)/size)}return [n,off]'''); check('taps land where you see', q[0] > 5 and q[1] < 2.2, q)
+        for hill in range(6):      # some hillsides are all trees or sand from where you stand: look down, and try the next one
+            await G('const [x,y,z]=hills[a%hills.length];Object.assign(P,{x:x+.5,y:y+.001,z:z+.5,vy:0,pitch:-.7,camY:null,seen:null})', hill); await pg.wait_for_timeout(1200)
+            q = await G('''const c=document.getElementById("game-canvas");let n=0,off=0;for(let sx=60;sx<440;sx+=24)for(let sy=150;sy<330;sy+=24){const h=g.pickTarget(sx,sy);if(!h||h.type!=="block"||h.block!==B.GRASS||h.ny!==1)continue;n++;const at=(a,b)=>g.projectToScreen(g.vp,h.x+a,g.groundAt(w,h.x+.5,h.y+1,h.z+.5),h.z+b,c.clientWidth,c.clientHeight),s=at(.5,.5),q=[at(0,0),at(1,0),at(0,1),at(1,1)];if(!s||q.some(e=>!e))continue;const size=Math.max(...q.map(e=>Math.hypot(e.x-s.x,e.y-s.y)));off=Math.max(off,Math.hypot(s.x-sx,s.y-sy)/size)}return [n,off]''')
+            if q[0] > 5: break
+        check('taps land where you see', q[0] > 5 and q[1] < 2.2, q)
         await pg.click('#home-pill') if await G('return !document.getElementById("home-pill").classList.contains("hidden")') else await G('g.goHome()'); await pg.wait_for_timeout(400)
 
         # indoors, festival, night's sleep, reset
@@ -115,8 +119,16 @@ async def main():
             n, *a = sc.split('|'); t = await G('g.life.screens[a[0]](...a[1]);return document.getElementById("modal-card").textContent', [n, a]); check('screen ' + sc, len(t) > 30 and not any(x in t for x in ('undefined', 'NaN', '[object')), t[:200])
         await pg.keyboard.press('Escape')
 
+        # selling: one, all, a whole group, spare blocks; undo gives it back, unless the gold is gone
+        await G('s.gold=100;Object.assign(s.inv,{planks:20,chairs:2});s.inv.pack={turnip:3,"turnip*":1,trout:2,egg:1}'); await pg.evaluate('()=>document.getElementById("btn-pack").click()'); tap = lambda q: pg.evaluate('(q)=>document.querySelector(`#modal-card [data-do="${q}"]`).click()', q); bag = lambda: G('return [s.gold,s.inv.planks,s.inv.chairs,s.inv.pack.turnip||0,s.inv.pack["turnip*"]||0,s.inv.pack.trout||0]')
+        await tap('sell|turnip'); a = await bag(); await tap('sell|trout|all'); b2 = await bag(); await tap('sellall|crop'); c2 = await bag(); await tap('sell|planks|all'); await tap('sell|chairs'); d2 = await bag()
+        check('sell one, all, a group, and spares', [a, b2, c2, d2] == [[145, 20, 2, 2, 1, 2], [265, 20, 2, 2, 1, 0], [423, 20, 2, 0, 0, 0], [455, 0, 1, 0, 0, 0]], [a, b2, c2, d2])
+        for _ in range(5): await tap('unsell')
+        check('undo gives it all back', await bag() == [100, 20, 2, 3, 1, 2] and not await pg.query_selector('#undo-sale'), await bag())
+        await tap('sell|trout|all'); await G('s.gold=5'); await tap('unsell'); check('no undo once the gold is spent', await bag() == [5, 20, 2, 3, 1, 0]); await G('s.gold=200')
+
         # the character creator: male and female, every choice draws, cancel puts it back, save keeps it
-        await pg.click('#btn-pack'); was = await G('return s.look'); await do('wardrobe'); await pg.click('[data-p="body"][data-i="1"]'); r = await G('return g.LOOKP.readLook(g.creator.look)'); check('changing to female brings long hair', r['body'] == 1 and r['style'] == 9 and r['eyes'] == 1, r)
+        was = await G('return s.look'); await do('wardrobe'); await pg.click('[data-p="body"][data-i="1"]'); r = await G('return g.LOOKP.readLook(g.creator.look)'); check('changing to female brings long hair', r['body'] == 1 and r['style'] == 9 and r['eyes'] == 1, r)
         n = 0
         for tab in ('body', 'face', 'hair', 'clothes'):
             await pg.click(f'[data-tab="{tab}"]'); n += await pg.evaluate('()=>{let n=0;const all=[...document.querySelectorAll("#c-list button")].map(b=>[b.dataset.p,b.dataset.i]);for(const [p,i] of all){const b=document.querySelector(`#c-list [data-p="${p}"][data-i="${i}"]`);if(b){b.click();n++}}return n}'); await pg.wait_for_timeout(150)

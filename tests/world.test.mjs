@@ -27,4 +27,11 @@ for (const seed of [1, 9, 4242, 123456789, 1999999999]) {                    // 
   at.clear(); for (let x = 2; x < 6; x++) for (let z = -9; z <= 9; z++) at.set(k(x, 0, z), true); assert.deepEqual(findWay(solid, none, [0, 0, 0], [4, 1, 0]).at(-1), [4, 1, 0], 'climbs one');
   at.clear(); for (let x = 2; x < 40; x++) for (let z = -60; z <= 60; z++) for (const y of [-1, -2]) at.set(k(x, y, z), false); const wet = (x, y, z) => x > 1 && x < 40 && Math.abs(z) <= 60 && y < 0 && y > -3; w = findWay(solid, wet, [0, 0, 0], [20, -3, 0], 0, 800); assert(w.every(([x]) => x < 2), 'stays out of deep water');
 }
+
+// selling spares never makes free money: cheaper than buying the thing, or than buying everything it's made of
+{
+  const { SUPPLIES, STOCK, SPARE, CRAFTS } = await import('../src/js/content.js'), cost = Object.fromEntries(STOCK.map(([k, n, g]) => [k, g / n]));
+  for (const k of Object.keys(SUPPLIES)) { assert(Number.isInteger(SPARE[k]) && SPARE[k] > 0, k + ' has a price'); if (cost[k]) assert(SPARE[k] < cost[k], k + ' sells for less than it costs'); }
+  for (const [k, c] of Object.entries(CRAFTS)) { const need = Object.entries(c.needs); if (need.every(([q]) => cost[q])) assert(SPARE[k] * c.n < need.reduce((a, [q, n]) => a + cost[q] * n, 0), 'making ' + k); }
+}
 console.log('world tests pass');
