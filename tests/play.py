@@ -16,7 +16,7 @@ async def main():
         async def fresh(w=480, h=360, phone=False):
             c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=phone, is_mobile=phone); pg = await c.new_page()
             pg.on('pageerror', lambda e: check('no page errors', False, str(e))); pg.on('request', lambda r: check('no internet needed', False, r.url) if r.url.startswith('http') else None)
-            await pg.goto(PAGE); await pg.wait_for_timeout(900); return pg
+            await pg.goto(PAGE); await pg.wait_for_timeout(900); await pg.click('#c-done'); await pg.wait_for_timeout(200); return pg
         pg = await fresh()
         G = lambda js, a=None: pg.evaluate('(a)=>{const g=__game,s=g.state,w=g.world,B=g.B,P=g.player;' + js + '}', a)
         async def spot(x, y, z): return await G('const c=document.getElementById("game-canvas");return g.projectToScreen(g.vp,a[0],a[1],a[2],c.clientWidth,c.clientHeight)', [x, y, z])
@@ -106,14 +106,22 @@ async def main():
         await G('window.l=JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]);window.sh=JSON.stringify(g.valley.shrine)'); kept = await pg.evaluate('()=>[l,sh]'); await pg.wait_for_timeout(100); await G('g.saveNow()'); await pg.reload(); await pg.wait_for_timeout(1200); check('all of it is saved', kept == await G('return [JSON.stringify([s.life.done,s.life.found,s.life.lv,s.life.gifts,s.inv]),JSON.stringify(g.valley.shrine)]'))
 
         # every screen opens without a hitch
-        for sc in ['journal|story', 'journal|skills', 'journal|found', 'journal|folk', 'journal|mail', 'about|trout', 'kitchen', 'workshop', 'shrine', 'board', 'shop|seeds', 'shop|build', 'shop|tools', 'shop|food', 'shop|nets', 'pack', 'seeds', 'wardrobe', 'help']:
+        for sc in ['journal|story', 'journal|skills', 'journal|found', 'journal|folk', 'journal|mail', 'about|trout', 'kitchen', 'workshop', 'shrine', 'board', 'shop|seeds', 'shop|build', 'shop|tools', 'shop|food', 'shop|nets', 'pack', 'seeds', 'help']:
             n, *a = sc.split('|'); t = await G('g.life.screens[a[0]](...a[1]);return document.getElementById("modal-card").textContent', [n, a]); check('screen ' + sc, len(t) > 30 and not any(x in t for x in ('undefined', 'NaN', '[object')), t[:200])
         await pg.keyboard.press('Escape')
+
+        # the character creator: male and female, every choice draws, cancel puts it back, save keeps it
+        await pg.click('#btn-pack'); was = await G('return s.look'); await do('wardrobe'); await pg.click('[data-p="body"][data-i="1"]'); r = await G('return g.LOOKP.readLook(g.creator.look)'); check('changing to female brings long hair', r['body'] == 1 and r['style'] == 9 and r['eyes'] == 1, r)
+        n = 0
+        for tab in ('body', 'face', 'hair', 'clothes'):
+            await pg.click(f'[data-tab="{tab}"]'); n += await pg.evaluate('()=>{let n=0;const all=[...document.querySelectorAll("#c-list button")].map(b=>[b.dataset.p,b.dataset.i]);for(const [p,i] of all){const b=document.querySelector(`#c-list [data-p="${p}"][data-i="${i}"]`);if(b){b.click();n++}}return n}'); await pg.wait_for_timeout(150)
+        check('every choice can be picked', n > 100, n); await pg.click('[data-c="dice"]'); await pg.click('[data-c="cancel"]'); check('cancel changes nothing', await G('return s.look') == was and not await G('return s.modalOpen'))
+        await pg.evaluate('()=>document.getElementById("m-btn-look").click()'); await pg.click('[data-c="dice"]'); r = await G('return g.creator.look'); await pg.click('#c-done'); check('save keeps the new look', await G('return s.look') == r and r != was)
 
         # an old save from before all this: gold, hearts and seeds carry over, and the new buildings aren't blocked
         await pg.evaluate('''()=>{const cell=(x,y,z,b)=>[(x&15)+(z&15)*16+(y+32)*256,b];localStorage.setItem('turnip_bottom_v1',JSON.stringify({gen:1,seed:77,edits:[[0,0,[...cell(4,9,5,8),...cell(12,9,1,8)]]],crops:[['9,9,22',{id:'turnip',stage:2,wateredToday:false}]],kegs:[['11,9,18',{itemName:'Smoked Trout',ready:false}]],beehives:[],
           state:{day:6,seasonIdx:1,gold:999,energy:50,waterLevel:5,tools:{canLevel:2,pickLevel:1},timeMinutes:600,animals:[],inv:{seeds:7,planks:3,pack:{turnip:4,egg:0}},stats:{harvested:9},npcs:[{id:'maren',hearts:3,giftedToday:true}],player:{x:13.5,y:9.001,z:29.5,yaw:0,pitch:0}}}));window.addEventListener('pagehide',e=>e.stopImmediatePropagation(),true);window.stop&&0}''')
-        c2 = await b.new_context(viewport={'width': 480, 'height': 360}); old = await pg.evaluate('()=>localStorage.getItem("turnip_bottom_v1")'); pg = await c2.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.add_init_script('if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem("turnip_bottom_v1",' + __import__('json').dumps(old) + ')}'); await pg.goto(PAGE); await pg.wait_for_timeout(1000)
+        c2 = await b.new_context(viewport={'width': 480, 'height': 360}); old = await pg.evaluate('()=>localStorage.getItem("turnip_bottom_v1")'); pg = await c2.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.add_init_script('if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem("turnip_bottom_v1",' + __import__('json').dumps(old) + ')}'); await pg.goto(PAGE); await pg.wait_for_timeout(1000); await pg.click('#c-done')
         r = await G('return [s.gold,s.life.folk.maren.pts,s.inv.s_sunmelon,s.inv.seeds,g.life.have("turnip"),w.getBlock(4,9,5)===B.HOUSE_PART,w.getBlock(12,9,1)===B.PLANKS,g.valley.kegs.get("11,9,18").item,s.life.mail.length,s.day,!!g.valley.crops.get("9,9,22")]'); check('old saves come along', r == [999, 300, 7, 0, 4, True, True, 'trout', 1, 6, True], r)
 
         # the camera button names the view it gives you, and your choice sticks
@@ -123,7 +131,7 @@ async def main():
         # phone: drag to look, hold to dig
         pg = await fresh(390, 780, True); s = await pg.evaluate('()=>[document.documentElement.scrollWidth,document.getElementById("touch-controls").classList.contains("hidden")]'); check('phone layout', s == [390, False], s)
         # the same at a real phone's speed: standing, walking, jumping and coming back in the river
-        c = await b.new_context(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True); await c.add_init_script(FAST); pg = await c.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(PAGE); await pg.wait_for_timeout(1500)
+        c = await b.new_context(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True); await c.add_init_script(FAST); pg = await c.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(PAGE); await pg.wait_for_timeout(1500); await pg.click('#c-done'); await pg.wait_for_timeout(300)
         steady = await G('return new Promise(d=>{let n=0,air=0;const f=()=>{if(!P.onGround)air++;if(++n<30)requestAnimationFrame(f);else d(air)};f()})'); good = 'return [P.y,P.seen,P.camY,...g.vp].every(Number.isFinite)'; check('stands still on a fast phone', steady == 0 and await G(good), steady)
         y0 = await G('return P.y'); await pg.keyboard.down('Space'); await pg.wait_for_timeout(300); await pg.keyboard.up('Space'); check('jumps on a fast phone', await G('return P.y') > y0 + 0.1 and await G(good))
         for where in ('for(let x=14;x<22;x++)if(w.getBlock(x,8,29)===B.WATER){Object.assign(P,{x:x+.5,y:8.6,z:29.5});break}', 'Object.assign(P,{x:12.5,y:11,z:29.5})'):

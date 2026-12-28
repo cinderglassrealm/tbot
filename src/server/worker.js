@@ -5,7 +5,8 @@
 //   POST /api/login {user, pass}             -> {token, user}
 //   POST /api/reset {user, code, pass}       forgotten password: recovery code + new password
 //   POST /api/logout | GET /api/me | POST /api/recovery | POST /api/account/delete {pass}
-//   GET  /api/valleys                        valleys you own or joined
+//   GET  /api/valleys                        valleys you own or joined, and your look (null if you haven't made one)
+//   POST /api/look {look}                    how your character looks, in every valley
 //   POST /api/valleys {name}                 start one        POST /api/join {code}   join a friend's
 //   GET  /api/valleys/:id                    its people, and its code if you own it
 //   POST /api/valleys/:id/code               new invite code (the old one stops working)
@@ -17,6 +18,7 @@
 //
 // Passwords: PBKDF2-SHA256, 100,000 rounds. Sign-in tokens are stored only as SHA-256. Five wrong tries lock an account for 5 minutes.
 import { NameFilter, isRude } from './names.js';
+import { cleanLook, isMade } from '../js/looks.js';
 export { ValleyRoom } from './room.js';
 
 const SCHEMA = [
@@ -25,6 +27,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS valleys(id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL, name TEXT NOT NULL, code TEXT UNIQUE NOT NULL, seed INTEGER NOT NULL, created INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS members(valley INTEGER NOT NULL, user_id INTEGER NOT NULL, role INTEGER NOT NULL, joined INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(valley, user_id))',
   'CREATE INDEX IF NOT EXISTS members_user ON members(user_id)',
+  'CREATE TABLE IF NOT EXISTS looks(user_id INTEGER PRIMARY KEY, look TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, k TEXT NOT NULL, n REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, k))',
   'CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter TEXT, who TEXT, t TEXT)',
   'CREATE TABLE IF NOT EXISTS signups(k TEXT PRIMARY KEY, n INTEGER NOT NULL)'
@@ -102,29 +105,31 @@ async function api(req, env, ctx, path) {
 
   if (live) {
     if ((req.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return fail('This address is for the game.', 426);
-    const id = +live[1], m = await db.prepare('SELECT m.role,v.seed FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
+    const id = +live[1], m = await db.prepare('SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
     if (!m) return fail('You\'re not part of that valley.', 403);
     ctx.waitUntil(db.prepare('UPDATE members SET seen=? WHERE valley=? AND user_id=?').bind(Date.now(), id, me.id).run());
-    const h = new Headers(req.headers); h.delete('sec-websocket-protocol'); h.set('x-uid', me.id); h.set('x-name', encodeURIComponent(me.name)); h.set('x-role', m.role); h.set('x-seed', m.seed);
+    const h = new Headers(req.headers); h.delete('sec-websocket-protocol'); h.set('x-uid', me.id); h.set('x-name', encodeURIComponent(me.name)); h.set('x-role', m.role); h.set('x-seed', m.seed); h.set('x-look', m.look || '');
     return room(env, id).fetch(new Request('https://room/ws', { headers: h }));
   }
 
   const isAdmin = async () => { const names = String(env.ADMIN || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean); return names.length ? names.includes(me.name.toLowerCase()) : (await db.prepare('SELECT MIN(id) AS id FROM users').first()).id === me.id; };
   if (path === '/api/me') return json({ user: me.name, id: me.id, admin: await isAdmin() });
   if (path === '/api/logout' && M === 'POST') { await db.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256(token)).run(); return json({ ok: true }); }
+  if (path === '/api/look' && M === 'POST') { const look = cleanLook((await body(req)).look); if (!isMade(look)) return fail('That look didn\'t work.'); await db.prepare('INSERT INTO looks(user_id,look) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET look=excluded.look').bind(me.id, look).run(); return json({ ok: true }); }
   if (path === '/api/recovery' && M === 'POST') return json({ recovery: await setRecovery(db, me.id) });
   if (path === '/api/account/delete' && M === 'POST') {
     const b = await body(req), u = await db.prepare('SELECT * FROM users WHERE id=?').bind(me.id).first(); const l = locked(u); if (l) return l;
     if (!same(await pbkdf2(String(b.pass || ''), u.salt), u.hash)) { await wrongTry(db, u); return fail('Wrong password.', 403); }
     for (const v of (await db.prepare('SELECT id FROM valleys WHERE owner=?').bind(me.id).all()).results) await dropValley(db, env, v.id);
     for (const m of (await db.prepare('SELECT valley FROM members WHERE user_id=?').bind(me.id).all()).results) await tellRoom(env, m.valley, '/role', { uid: me.id, role: null, wipe: true });
-    await db.batch([db.prepare('DELETE FROM members WHERE user_id=?').bind(me.id), db.prepare('DELETE FROM sessions WHERE user_id=?').bind(me.id), db.prepare('DELETE FROM users WHERE id=?').bind(me.id)]);
+    await db.batch([db.prepare('DELETE FROM members WHERE user_id=?').bind(me.id), db.prepare('DELETE FROM sessions WHERE user_id=?').bind(me.id), db.prepare('DELETE FROM looks WHERE user_id=?').bind(me.id), db.prepare('DELETE FROM users WHERE id=?').bind(me.id)]);
     return json({ ok: true });
   }
 
   if (path === '/api/valleys' && M === 'GET') {
     const r = await db.prepare('SELECT v.id,v.name,m.role,o.name AS owner,(SELECT COUNT(*) FROM members q WHERE q.valley=v.id) AS people FROM members m JOIN valleys v ON v.id=m.valley JOIN users o ON o.id=v.owner WHERE m.user_id=? ORDER BY m.seen DESC,v.id DESC').bind(me.id).all();
-    return json({ admin: await isAdmin(), valleys: r.results, canMake: r.results.filter(v => v.role === 2).length < MAX_VALLEYS });
+    const mine = await db.prepare('SELECT look FROM looks WHERE user_id=?').bind(me.id).first();
+    return json({ admin: await isAdmin(), look: mine ? mine.look : null, valleys: r.results, canMake: r.results.filter(v => v.role === 2).length < MAX_VALLEYS });
   }
   if (path === '/api/valleys' && M === 'POST') {
     const b = await body(req), name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 24) || `${me.name}'s Valley`;

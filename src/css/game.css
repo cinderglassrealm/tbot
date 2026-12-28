@@ -56,7 +56,15 @@ input, .select-text { user-select: text; -webkit-user-select: text; }
 input::placeholder { color: rgba(255, 244, 224, 0.55); }
 #modal-card, #screen-card, #hotbar { touch-action: pan-x pan-y; }
 /* Only the land shows behind the front door */
-body.at-door > :not(#game-canvas):not(#screen) { display: none !important; }
+body.at-door > :not(#game-canvas):not(#screen):not(#creator) { display: none !important; }
+/* The character creator: your person on top, choices below; side by side when the phone is held sideways */
+body.creating > :not(#game-canvas):not(#creator) { display: none !important; }
+#creator { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; }
+#creator.hidden { display: none; }
+#c-stage { flex: 1 1 0; min-height: 0; min-width: 0; touch-action: none; }
+#c-panel { flex: 0 0 min(56%, 470px); min-height: 0; background: rgba(24, 21, 28, 0.90); }
+#c-list { touch-action: pan-y; }
+@media (orientation: landscape) { #creator { flex-direction: row; } #c-panel { flex: 0 0 min(54%, 480px); height: 100%; border-radius: 24px 0 0 24px; } }
 button:focus-visible, input:focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }
 @keyframes bannerIn { 0% { opacity: 0; transform: translateY(14px) scale(0.9); } 10% { opacity: 1; transform: none; } 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
 .banner-in { animation: bannerIn 3.6s ease forwards; }

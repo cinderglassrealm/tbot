@@ -15,6 +15,36 @@ var NameFilter = /* @__PURE__ */ (function() {
 })();
 var isRude = (t) => /allowed/.test(NameFilter.check(t));
 
+// src/js/looks.js
+var CLOTH = [["Blue", "#478fd6"], ["Red", "#d65a4f"], ["Green", "#58ad5c"], ["Purple", "#9168cf"], ["Orange", "#e8953f"], ["Pink", "#e07fae"], ["Teal", "#3fa9a5"], ["Yellow", "#e2c044"], ["Cream", "#f1e8d6"], ["Charcoal", "#474a57"], ["Navy", "#3a4a78"], ["Cocoa", "#8a6142"]];
+var LOOKS = {
+  body: { name: "Body", tab: "body", list: ["Male", "Female"] },
+  build: { name: "Build", tab: "body", list: ["Medium", "Slim", "Sturdy", "Round"], order: [1, 0, 2, 3] },
+  height: { name: "Height", tab: "body", list: ["Medium", "Short", "Tall"], order: [1, 0, 2] },
+  skin: { name: "Skin", tab: "body", list: [["Peach", "#f7d4b8"], ["Rose", "#f0c0a0"], ["Honey", "#dca878"], ["Amber", "#c08a5c"], ["Chestnut", "#96643f"], ["Umber", "#6f4830"], ["Moss", "#a9c78c"], ["Dusk", "#b3a2d6"], ["Porcelain", "#fbe3d3"], ["Ebony", "#4f3325"]], order: [8, 0, 1, 2, 3, 4, 5, 9, 6, 7] },
+  eyes: { name: "Eyes", tab: "face", list: ["Round", "Lashes", "Big", "Dots", "Happy", "Sleepy", "Fierce", "Wink"] },
+  eyecol: { name: "Eye color", tab: "face", list: [["Brown", "#7a4a2a"], ["Dark", "#33272a"], ["Blue", "#3f86cf"], ["Green", "#4a9a58"], ["Hazel", "#a07a34"], ["Violet", "#8a63c4"], ["Gray", "#7d8a99"], ["Rose", "#cf5f7c"]] },
+  mouth: { name: "Mouth", tab: "face", list: ["Smile", "Grin", "Cat", "Calm", "Smirk", "Tongue", "Lips", "Surprised"] },
+  extra: { name: "Extras", tab: "face", list: ["None", "Freckles", "Rosy cheeks", "Round glasses", "Square glasses", "Sunglasses", "Plaster", "Star"] },
+  beard: { name: "Beard", tab: "face", list: ["None", "Stubble", "Mustache", "Short beard", "Big beard"] },
+  style: { name: "Hairstyle", tab: "hair", list: ["Short", "Messy", "Swept", "Buzz cut", "Bald", "Curls", "Afro", "Mohawk", "Bob", "Long", "Waves", "Ponytail", "Pigtails", "Braids", "Bun", "Two buns"] },
+  hair: { name: "Hair color", tab: "hair", list: [["Brown", "#5c3824"], ["Black", "#2a2226"], ["Gold", "#e0ae48"], ["Copper", "#b8552c"], ["Silver", "#c9ccd4"], ["Rose", "#e08aa8"], ["Sea", "#4a98a8"], ["Plum", "#6d4a8c"], ["Chestnut", "#84502c"], ["Sand", "#cfae7c"], ["Mint", "#86c9a4"], ["Scarlet", "#c23a34"]] },
+  hat: { name: "On your head", tab: "hair", list: ["Sun hat", "Nothing", "Bandana", "Cap", "Flowers", "Beanie", "Bow", "Turnip", "Cat ears", "Sprout"], order: [1, 0, 2, 3, 5, 6, 4, 8, 9, 7] },
+  hatcol: { name: "Its color", tab: "hair", list: [["Straw", "#f5d680"], ...CLOTH.slice(0, 10)] },
+  outfit: { name: "Outfit", tab: "clothes", list: ["T-shirt", "Dungarees", "Dress", "Skirt", "Shorts", "Jacket", "Jumper", "Apron", "Waistcoat"] },
+  shirt: { name: "Main color", tab: "clothes", list: CLOTH },
+  pants: { name: "Bottoms", tab: "clothes", list: [["Navy", "#3d4761"], ["Brown", "#6b5238"], ["Moss", "#5c7f57"], ["Plum", "#6d4a68"], ["Sand", "#c3a677"], ["Slate", "#6f7884"], ["Berry", "#9b3d52"], ["Cream", "#e6dcc6"], ["Denim", "#5279ab"], ["Black", "#35343c"], ["Rose", "#d58aa6"], ["Gold", "#d2a441"]] },
+  trim: { name: "Second color", tab: "clothes", list: [...CLOTH], order: [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11] },
+  shoes: { name: "Shoes", tab: "clothes", list: [["Leather", "#6b4630"], ["Black", "#34313a"], ["Red", "#b8453d"], ["Blue", "#3f6fa8"], ["Green", "#4d8a55"], ["Yellow", "#dcb13c"], ["Pink", "#d9799f"], ["White", "#ece6da"]] },
+  bag: { name: "Bag", tab: "clothes", list: ["Backpack", "None", "Satchel", "Basket"], order: [1, 0, 2, 3] }
+};
+var PARTS = ["body", "build", "height", "skin", "eyes", "eyecol", "mouth", "extra", "beard", "style", "hair", "hat", "hatcol", "outfit", "shirt", "pants", "trim", "shoes", "bag"];
+var PLAIN = { ...Object.fromEntries(PARTS.map((p) => [p, 0])), trim: 8 };
+var writeLook = (o) => PARTS.map((p) => (o[p] | 0).toString(36)).join("");
+var NEW_LOOK = writeLook({ ...PLAIN, hat: 1 });
+var cleanLook = (l) => typeof l === "string" && /^[0-9a-z]{1,32}$/.test(l) ? l : Number.isFinite(+l) && typeof l !== "string" ? Math.max(0, Math.min(32767, Math.trunc(+l))) : 0;
+var isMade = (look) => typeof look === "string";
+
 // src/js/world.js
 var GEN_VERSION = 2;
 var NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
@@ -1253,9 +1283,11 @@ var ValleyRoom = class {
       this.ctx.acceptWebSocket(server);
       if (!this.clock.at) this.setClock(this.minutes(), true);
       const stuff = [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0];
-      if (stuff) {
+      const own = cleanLook(h.get("x-look") || 0);
+      if (isMade(own)) p.look = own;
+      else if (stuff) {
         try {
-          p.look = num(JSON.parse(stuff.d).look, 0, 32767) | 0;
+          p.look = cleanLook(JSON.parse(stuff.d).look);
         } catch (_) {
         }
       }
@@ -1264,7 +1296,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "46603e22c2", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "5644ed4053", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1351,7 +1383,7 @@ var ValleyRoom = class {
       this.send(ws, { t: "r", n: m.n, r, d: d || void 0, fix: r.ok ? void 0 : this.valley.truthNear(m.a || {}) });
     } else if (m.t === "stuff") {
       if (!m.d || typeof m.d !== "object") return;
-      const look = num(m.d.look, 0, 32767) | 0;
+      const look = cleanLook(m.d.look);
       if (look !== p.look) {
         p.look = look;
         keep();
@@ -1444,6 +1476,7 @@ var SCHEMA = [
   "CREATE TABLE IF NOT EXISTS valleys(id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL, name TEXT NOT NULL, code TEXT UNIQUE NOT NULL, seed INTEGER NOT NULL, created INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS members(valley INTEGER NOT NULL, user_id INTEGER NOT NULL, role INTEGER NOT NULL, joined INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(valley, user_id))",
   "CREATE INDEX IF NOT EXISTS members_user ON members(user_id)",
+  "CREATE TABLE IF NOT EXISTS looks(user_id INTEGER PRIMARY KEY, look TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, k TEXT NOT NULL, n REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, k))",
   "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter TEXT, who TEXT, t TEXT)",
   "CREATE TABLE IF NOT EXISTS signups(k TEXT PRIMARY KEY, n INTEGER NOT NULL)"
@@ -1529,7 +1562,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "46603e22c2", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "5644ed4053", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");
@@ -1576,7 +1609,7 @@ async function api(req, env, ctx, path) {
   if (!me) return fail("Please sign in.", 401);
   if (live) {
     if ((req.headers.get("upgrade") || "").toLowerCase() !== "websocket") return fail("This address is for the game.", 426);
-    const id = +live[1], m = await db.prepare("SELECT m.role,v.seed FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
+    const id = +live[1], m = await db.prepare("SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
     if (!m) return fail("You're not part of that valley.", 403);
     ctx.waitUntil(db.prepare("UPDATE members SET seen=? WHERE valley=? AND user_id=?").bind(Date.now(), id, me.id).run());
     const h = new Headers(req.headers);
@@ -1585,6 +1618,7 @@ async function api(req, env, ctx, path) {
     h.set("x-name", encodeURIComponent(me.name));
     h.set("x-role", m.role);
     h.set("x-seed", m.seed);
+    h.set("x-look", m.look || "");
     return room(env, id).fetch(new Request("https://room/ws", { headers: h }));
   }
   const isAdmin = async () => {
@@ -1594,6 +1628,12 @@ async function api(req, env, ctx, path) {
   if (path === "/api/me") return json({ user: me.name, id: me.id, admin: await isAdmin() });
   if (path === "/api/logout" && M === "POST") {
     await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
+    return json({ ok: true });
+  }
+  if (path === "/api/look" && M === "POST") {
+    const look = cleanLook((await body(req)).look);
+    if (!isMade(look)) return fail("That look didn't work.");
+    await db.prepare("INSERT INTO looks(user_id,look) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET look=excluded.look").bind(me.id, look).run();
     return json({ ok: true });
   }
   if (path === "/api/recovery" && M === "POST") return json({ recovery: await setRecovery(db, me.id) });
@@ -1607,12 +1647,13 @@ async function api(req, env, ctx, path) {
     }
     for (const v of (await db.prepare("SELECT id FROM valleys WHERE owner=?").bind(me.id).all()).results) await dropValley(db, env, v.id);
     for (const m of (await db.prepare("SELECT valley FROM members WHERE user_id=?").bind(me.id).all()).results) await tellRoom(env, m.valley, "/role", { uid: me.id, role: null, wipe: true });
-    await db.batch([db.prepare("DELETE FROM members WHERE user_id=?").bind(me.id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id), db.prepare("DELETE FROM users WHERE id=?").bind(me.id)]);
+    await db.batch([db.prepare("DELETE FROM members WHERE user_id=?").bind(me.id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id), db.prepare("DELETE FROM looks WHERE user_id=?").bind(me.id), db.prepare("DELETE FROM users WHERE id=?").bind(me.id)]);
     return json({ ok: true });
   }
   if (path === "/api/valleys" && M === "GET") {
     const r = await db.prepare("SELECT v.id,v.name,m.role,o.name AS owner,(SELECT COUNT(*) FROM members q WHERE q.valley=v.id) AS people FROM members m JOIN valleys v ON v.id=m.valley JOIN users o ON o.id=v.owner WHERE m.user_id=? ORDER BY m.seen DESC,v.id DESC").bind(me.id).all();
-    return json({ admin: await isAdmin(), valleys: r.results, canMake: r.results.filter((v) => v.role === 2).length < MAX_VALLEYS });
+    const mine = await db.prepare("SELECT look FROM looks WHERE user_id=?").bind(me.id).first();
+    return json({ admin: await isAdmin(), look: mine ? mine.look : null, valleys: r.results, canMake: r.results.filter((v) => v.role === 2).length < MAX_VALLEYS });
   }
   if (path === "/api/valleys" && M === "POST") {
     const b = await body(req), name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 24) || `${me.name}'s Valley`;

@@ -67,9 +67,16 @@ assert.equal(A.last('day').d.v.day, 2); assert.equal(N.last('day').d.v.day, 2); 
 N.send({ t: 'stuff', d: { gold: 777, look: 3, seenDay: 2 } }); await wait(50); assert.equal(A.last('in').p.l, 3);
 A.send({ t: 'bed', on: true }); await wait(50); N.ws.close(); await wait(150); assert.equal(A.last('day').d.v.day, 3, 'if the last one up leaves, morning comes');
 
+// one look for every valley: kept with the account, sent on arrival, and only the right sort of thing is taken
+{
+  const send = (look) => fetch(U + '/api/look', { method: 'POST', headers: { authorization: 'Bearer ' + ann.token, 'content-type': 'application/json' }, body: JSON.stringify({ look }) }), mine = async () => (await (await fetch(U + '/api/valleys', { headers: { authorization: 'Bearer ' + ann.token } })).json()).look;
+  assert.equal(await mine(), null); assert.equal(A.last('hi').look, null); for (const bad of [5, '', '<b>', 'x'.repeat(40), null, { a: 1 }]) assert.equal((await send(bad)).status, 400, 'bad look: ' + bad);
+  assert.equal((await send('1200500009010000800')).status, 200); assert.equal(await mine(), '1200500009010000800');
+}
+
 // leave, come back: all still there, and time stood still
 A.ws.close(); await wait(150); await fetch(U + '/__sleep', { method: 'POST' }); await wait(1500);
-const A2 = await join(v.id, ann.token), h2 = A2.last('hi'); assert.equal(h2.valley.day, 3); assert(h2.valley.minutes < 455, 'time stops when nobody is on: ' + h2.valley.minutes); assert.deepEqual(h2.valley.chests[0][1].items, { gold: 3 });
+const A2 = await join(v.id, ann.token), h2 = A2.last('hi'); assert.equal(h2.valley.day, 3); assert.equal(h2.look, '1200500009010000800'); assert(h2.valley.minutes < 455, 'time stops when nobody is on: ' + h2.valley.minutes); assert.deepEqual(h2.valley.chests[0][1].items, { gold: 3 });
 const w2 = new World(h2.seed); w2.loadEdits(A2.land); assert.equal(w2.getBlock(spot.x, 7, spot.z), B.AIR); assert.equal(w2.getBlock(at.x, 8, at.z), B.CHEST); assert.equal(h2.chat.length, 1); assert.deepEqual(h2.valley.shrine, { garden: { turnip: 2 } }, 'the town project is kept');
 const N2 = await join(v.id, bob.token); assert.equal(N2.last('hi').stuff.gold, 777, 'your things are kept');
 

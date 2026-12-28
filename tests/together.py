@@ -25,15 +25,15 @@ async def main():
                 return False
             async def pic(pg, name):
                 if PICS: await pg.screenshot(path=f'{PICS}/{name}.png')
-            async def sign_up(pg, name):
-                await pg.click('#s-up'); await pg.fill('#a-user', name); await pg.fill('#a-pass', name + '-password'); await pic(pg, 'signup'); await pg.click('#a-go'); await pg.wait_for_selector('#r-code'); await pic(pg, 'recovery'); await pg.click('#r-go'); await pg.wait_for_selector('#v-join')
+            async def sign_up(pg, name, body=0):
+                await pg.click('#s-up'); await pg.fill('#a-user', name); await pg.fill('#a-pass', name + '-password'); await pic(pg, 'signup'); await pg.click('#a-go'); await pg.wait_for_selector('#r-code'); await pic(pg, 'recovery'); await pg.click('#r-go'); await pg.wait_for_selector('#c-done'); await pg.click(f'[data-p="body"][data-i="{body}"]'); await pg.wait_for_timeout(600); await pic(pg, 'creator' + str(body)); await pg.click('#c-done'); await pg.wait_for_selector('#v-join')
 
-            ann = await device(390, 780, True); await ann.wait_for_selector('#s-up'); await ann.wait_for_timeout(1500); await pic(ann, 'door'); await sign_up(ann, 'Ann'); await pic(ann, 'valleys0')
-            await ann.click('#v-new'); await ann.fill('#q-in', 'Test Hollow'); await ann.click('#q-go'); check('start a valley', await until(ann, 'link&&link.online'))
+            ann = await device(390, 780, True); await ann.wait_for_selector('#s-up'); await ann.wait_for_timeout(1500); await pic(ann, 'door'); await ann.route('**/api/look', lambda r: r.abort()); await sign_up(ann, 'Ann'); await ann.unroute('**/api/look'); await pic(ann, 'valleys0')
+            await ann.click('#v-new'); await ann.fill('#q-in', 'Test Hollow'); await ann.click('#q-go'); check('start a valley', await until(ann, 'link&&link.online')); await ann.wait_for_selector('#c-done'); check('people without a saved look are asked once inside', True); await ann.click('#c-done')
             await ann.wait_for_timeout(800); seen = await G(ann, 'return [P.y,P.seen,P.camY,...g.vp].every(Number.isFinite)&&!document.getElementById("hover-text").textContent.includes("Valley")'); check('no black screen after signing in', seen)
             await ann.click('#btn-friends'); await ann.wait_for_selector('#p-copy'); code = (await ann.inner_text('#modal-card .font-mono')).strip(); await ann.click('#p-x')
 
-            bob = await device(390, 780, True); await bob.wait_for_selector('#s-up'); await sign_up(bob, 'Bob'); await bob.click('#v-join'); await bob.fill('#q-in', code.lower()); await bob.click('#q-go')
+            bob = await device(390, 780, True); await bob.wait_for_selector('#s-up'); await sign_up(bob, 'Bob', 1); await bob.click('#v-join'); await bob.fill('#q-in', code.lower()); await bob.click('#q-go')
             check('join with a code', await until(bob, 'link&&link.online')); check('they see each other', await until(ann, 'link.people.size===1') and await until(bob, 'link.people.size===1'))
             check('same land', await G(ann, 'return w.seed') == await G(bob, 'return w.seed'))
 
@@ -61,7 +61,7 @@ async def main():
 
             # chat, walking and what it looks like
             await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:3.0,pitch:-0.15,vy:0})'); await G(bob, 'Object.assign(P,{x:12.6,y:9.001,z:32.5,yaw:0.3,vy:0})')
-            await bob.click('#btn-friends'); await bob.click('#p-look'); await bob.click('[data-do="look|shirt|5"]'); await bob.click('#modal-card [data-do="close"]'); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
+            await bob.click('#btn-friends'); await bob.click('#p-look'); await bob.click('[data-tab="clothes"]'); await bob.click('[data-p="outfit"][data-i="2"]'); await bob.click('[data-p="shirt"][data-i="5"]'); await bob.click('#c-done'); blook = await G(bob, 'return s.look'); check('a friend sees your new look', await until(ann, '[...link.people.values()][0].look===a', blook)); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
             check('chat arrives as plain text', await until(ann, 'document.getElementById("chat-lines").textContent.includes("Nice turnips <b>friend</b>!")')); await ann.wait_for_timeout(900); await pic(ann, 'together')
             await bob.keyboard.down('w'); await bob.wait_for_timeout(900); await bob.keyboard.up('w'); q = await G(bob, 'return [P.x,P.y,P.z]'); check('friends move', await until(ann, 'Math.hypot([...link.people.values()][0].at[0]-a[0],[...link.people.values()][0].at[2]-a[2])<0.3', q))
             a1, a2 = await asyncio.gather(*[G(pg, 'return s.npcs.map(n=>[n.x,n.z]).concat(s.animals.map(n=>[n.x,n.z]))') for pg in (ann, bob)]); far = max(abs(x[0]-y[0]) + abs(x[1]-y[1]) for x, y in zip(a1, a2)); check('villagers and animals in the same spots', far < 2.5, far)      # they walk slowly here because the test browser is slow, but head for the same places
@@ -75,10 +75,11 @@ async def main():
             await bob.evaluate('()=>fetch("/__sleep",{method:"POST"})'); await G(ann, 'g.act({t:"animal",kind:"sheep"})'); check('server naps are not noticed', await until(bob, 's.animals.length===3'))
             await bob.context.set_offline(True); await bob.evaluate('()=>{}'); await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5});'); await ann.wait_for_timeout(300); await G(ann, 'g.digBlock(14,8,31,w.getBlock(14,8,31))'); await bob.context.set_offline(False)
             await until(ann, 's.inv.dirt>0'); gold = await G(bob, 's.gold=4321;return s.gold'); await G(bob, 'g.saveNow()'); await bob.wait_for_timeout(300)
-            await bob.reload(); await bob.click('.v-go'); check('come back to the same things', await until(bob, 'link&&link.online&&s.gold===4321&&w.getBlock(14,8,31)===B.AIR&&s.inv.planks===32&&s.look===5'))
+            await bob.reload(); await bob.click('.v-go'); check('come back to the same things', await until(bob, 'link&&link.online&&s.gold===4321&&w.getBlock(14,8,31)===B.AIR&&s.inv.planks===32&&s.look===a', blook))
 
             # alone on this device is still its own separate game
             await bob.click('#btn-friends'); await bob.click('#p-leave'); await bob.wait_for_selector('#v-solo'); await pic(bob, 'valleys'); check('gone for the others', await until(ann, 'link.people.size===0'))
+            await bob.click('#v-new'); await bob.click('#q-go'); check('your look follows you to a new valley', await until(bob, 'link&&link.online&&s.day===1&&s.look===a&&!g.creator.on', blook)); await bob.click('#btn-friends'); await bob.click('#p-leave'); await bob.wait_for_selector('#v-solo')
             await bob.click('#v-solo'); await bob.wait_for_timeout(600); check('play alone separately', await G(bob, 'return !link&&s.gold===200&&w.getBlock(13,9,32)===B.AIR&&s.day===1')); await G(bob, 's.gold=55;g.saveNow()'); await bob.reload(); await bob.wait_for_selector('#v-solo'); await bob.click('#v-solo'); check('and it saves here', await until(bob, '!link&&s.gold===55'))
             check('no sideways scroll', await ann.evaluate('()=>document.documentElement.scrollWidth') == 390)
 

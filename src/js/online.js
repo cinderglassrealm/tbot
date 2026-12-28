@@ -1,5 +1,7 @@
 // Playing together: signing in, choosing a valley, the live connection, other players, chat and the friends panel.
 // `game` is the small set of things main.js lets this file do.
+import { NEW_LOOK } from './looks.js';
+
 export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const WHY = {
@@ -15,7 +17,7 @@ const BIG = 'w-full py-3 rounded-2xl font-bold text-sm cursor-pointer ', GO = BI
 const FIELD = 'w-full px-3 py-3 rounded-xl bg-white/10 border border-white/20 text-white text-base outline-none focus:border-amber-300';
 
 export function createOnline(game) {
-  let token = store.get('tb_token'), user = store.get('tb_user'), live = null, server = false;
+  let token = store.get('tb_token'), user = store.get('tb_user'), look = store.get('tb_look'), live = null, server = false, asked = false;
   const screen = $('screen'), card = $('screen-card');
 
   async function api(path, method = 'GET', data) {
@@ -25,7 +27,10 @@ export function createOnline(game) {
     if (!r.ok) throw new Error(o.error || 'Something went wrong. Try again.');
     return o;
   }
-  function signedIn(o) { token = o.token; user = o.user; store.set('tb_token', token); store.set('tb_user', user); }
+  function signedIn(o) { asked = false; token = o.token; user = o.user; store.set('tb_token', token); store.set('tb_user', user); }
+  // One look for every valley: the account keeps it, and this device remembers it for playing alone
+  const keepLook = (l) => { look = l; store.set('tb_look', l); };
+  async function saveLook(l) { keepLook(l); if (server && token) await api('/look', 'POST', { look: l }).catch(e => game.toast(e.message, 'warn')); }
   function signedOut() { token = null; store.set('tb_token', null); }
 
   // ---------------------------------------------------------------- screens before the game starts
@@ -72,7 +77,8 @@ export function createOnline(game) {
   }
 
   async function valleys() {
-    const { valleys: list, canMake, admin } = await api('/valleys');
+    const { valleys: list, canMake, admin, look: mine } = await api('/valleys');
+    if (mine) keepLook(mine); else if (!list.length && !asked) return game.creator.open({ first: true, look: look || NEW_LOOK, async done(l) { asked = true; await saveLook(l); toValleys(); } });      // somebody new
     show(`${title(`Hi, ${esc(user)}!`, admin ? 'You\'re the admin here.' : list.length ? 'Where to today?' : 'Start a valley of your own, or join a friend\'s.')}
       <div class="space-y-2 mb-3">${list.map(v => `<button data-id="${v.id}" class="v-go w-full flex items-center justify-between gap-2 text-left bg-white/10 hover:bg-white/20 border border-white/15 rounded-2xl px-4 py-3 cursor-pointer"><span><b class="text-white text-sm">${esc(v.name)}</b><br><span class="text-[11px] text-white/65">${v.role === 2 ? 'Your valley' : `${esc(v.owner)}'s valley`}${v.people > 1 ? ` · ${v.people} people` : ''}</span></span><span class="text-amber-300 font-bold text-sm">Play</span></button>`).join('')}</div>
       <div class="space-y-2">${canMake ? `<button id="v-new" class="${list.length ? SOFT : GO}">Start a new valley</button>` : ''}<button id="v-join" class="${SOFT}">Join with a code</button></div>${errorBox}
@@ -166,7 +172,7 @@ export function createOnline(game) {
 
     function arrive() {
       const again = joinedOnce; joinedOnce = true; tries = 0; me.uid = hello.you; me.role = hello.role; me.people.clear(); hello.people.forEach(person); me.asleep = false;
-      game.enterShared(me, { seed: hello.seed, gen: hello.gen, valley: hello.valley, slimes: hello.slimes, edits: land, stuff: again ? null : hello.stuff, again, offset: hello.now - Date.now() });
+      game.enterShared(me, { seed: hello.seed, gen: hello.gen, valley: hello.valley, slimes: hello.slimes, edits: land, stuff: again ? null : hello.stuff, look: hello.look, again, offset: hello.now - Date.now() });
       land = []; me.ready = true; lastSent = ''; lastStuff = ''; drawBed(); newer(hello.build);
       $('net-banner').classList.add('hidden'); $('chat-lines').innerHTML = ''; hello.chat.slice(-4).forEach(l => heardSay(l, false)); hide(); $('btn-friends').classList.remove('hidden'); $('chat-box').classList.remove('hidden'); count();
       if (!again) game.toast(me.role === 0 ? `Welcome to ${name}! You're visiting, so look around. The owner can let you build.` : `Welcome to ${name}!`, 'good');
@@ -253,7 +259,7 @@ export function createOnline(game) {
   const menu = () => { $('m-btn-home').classList.toggle('hidden', !server); $('m-btn-out').classList.toggle('hidden', !(server && token)); $('m-out-label').textContent = `Sign out${user ? ` (${user})` : ''}`; };
 
   return {
-    menu,
+    menu, saveLook, get look() { return look; },
     get server() { return server; },
     openChat: () => live && chat(true),
     // Shows the front door if this copy of the game has a server behind it; otherwise just plays alone

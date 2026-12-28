@@ -2,7 +2,10 @@
 import { B, NATURAL, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
 import { Valley, BUILDS, SPINS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
 import { CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES } from './content.js';
-import { FOLK, whereIs, farmer } from './folk.js';
+import { FOLK, whereIs } from './folk.js';
+import { NEW_LOOK, personFor, isMade, readLook, writeLook, randomLook } from './looks.js';
+import { createPeople } from './person.js';
+import { createCreator } from './creator.js';
 import { createWild, drawWild } from './wild.js';
 import { createLife, freshLife } from './life.js';
 import { createMusic } from './music.js';
@@ -187,7 +190,7 @@ function createDefaultState() {
       harvested: 0, minedOres: 0, placedBlocks: 0, greenhouseCrops: 0,
       fished: 0, petted: 0, brewed: 0, slimesBonked: 0, cooked: 0, festivalsWon: 0, farthest: 0, deepest: 0
     },
-    npcs: FOLK.map(f => ({ ...f, x: 0, y: 9, z: 0, vx: 0, vz: 0, yaw: 0, alive: false }))
+    npcs: FOLK.map((f, i) => ({ ...f, hue: i * 1.7, x: 0, y: 9, z: 0, vx: 0, vz: 0, yaw: 0, alive: false }))
   };
   for (const [k, from] of Object.entries(FROM_VALLEY)) Object.defineProperty(st, k, { get: () => valley[from], set: (v) => { valley[from] = v; } });
   Object.defineProperty(st, 'thirdPerson', { get: () => thirdView, set: (v) => { thirdView = !!v; cameraLabels(); } });
@@ -233,7 +236,7 @@ function loadThings(st) {
   if (sp && [sp.x, sp.y, sp.z, sp.yaw, sp.pitch].every(Number.isFinite)) { Object.assign(player, { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, pitch: sp.pitch }); state.indoor = !!st.indoor; }
 }
 function freshPlayer() {
-  state = createDefaultState();
+  const look = state && state.look; state = createDefaultState(); state.look = look || 0;
   Object.assign(player, { x: 11.5, y: 9.001, z: 26.2, vx: 0, vy: 0, vz: 0, yaw: -0.24, pitch: -0.24, onGround: true, camY: null, seen: null });
 }
 
@@ -403,28 +406,6 @@ function buildTextureAtlas() {
     fg.addColorStop(0, '#fff7b2'); fg.addColorStop(0.5, '#fb923c'); fg.addColorStop(1, '#991b1b');
     c.fillStyle = fg; c.beginPath(); c.arc(S/2, S - 14, 18, Math.PI, 0); c.lineTo(S/2 + 18, S); c.lineTo(S/2 - 18, S); c.closePath(); c.fill();
   });
-  const paintFace = (tile, beard) => {
-    drawTile(tile, (c, S) => {
-      c.clearRect(0, 0, S, S);
-      [20, 44].forEach(ex => {
-        c.fillStyle = '#241c1a'; c.beginPath(); c.ellipse(ex, 26, 4.5, 5.6, 0, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex - 1.5, 24, 1.9, 0, Math.PI * 2); c.fill();
-      });
-      c.fillStyle = 'rgba(244, 118, 122, 0.50)';
-      c.beginPath(); c.ellipse(12, 36, 5.8, 3.2, 0, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.ellipse(52, 36, 5.8, 3.2, 0, 0, Math.PI * 2); c.fill();
-      if (beard) {
-        c.fillStyle = '#3c2c26'; c.beginPath(); c.roundRect(11, 41, 42, 18, 9); c.fill();
-        c.strokeStyle = '#f8e4d8'; c.lineWidth = 2.8; c.lineCap = 'round';
-        c.beginPath(); c.arc(32, 46, 6, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
-      } else {
-        c.strokeStyle = '#6c4238'; c.lineWidth = 3.0; c.lineCap = 'round';
-        c.beginPath(); c.arc(32, 36, 7.2, 0.2 * Math.PI, 0.8 * Math.PI); c.stroke();
-      }
-    });
-  };
-  paintFace(T.FACE_SMILE, false);
-  paintFace(T.FACE_BEARD, true);
   drawTile(T.SHADOW, (c, S) => {
     const rg = c.createRadialGradient(S/2, S/2, 2, S/2, S/2, S/2 - 2);
     rg.addColorStop(0, 'rgba(18, 26, 38, 0.36)'); rg.addColorStop(0.55, 'rgba(18, 26, 38, 0.18)'); rg.addColorStop(1, 'rgba(18, 26, 38, 0.0)');
@@ -480,9 +461,16 @@ const VS_WORLD = `
   precision highp float;
   attribute vec3 aPos; attribute vec3 aNormal; attribute vec2 aUv; attribute vec3 aColor; attribute float aGlow; attribute float aFlags;
   uniform mat4 uVP; uniform float uTime; uniform vec4 uPlace; // where to draw it: x, y, z, size
+  uniform vec4 uTurn; uniform float uJoint; uniform vec2 uTint; // people only: turn and tip (cos, sin), the height of the joint, brightness and glow
   varying vec3 vNormal; varying vec2 vUv; varying vec3 vColor; varying float vGlow; varying float vFlags; varying float vDist; varying vec3 vWorldPos;
   void main() {
-    vec3 pos = aPos * uPlace.w + uPlace.xyz;
+    vec3 at = aPos, n = aNormal; vec3 tone = aColor; float glow = aGlow;
+    if (aFlags > 3.5) {
+      at.y -= uJoint; at.yz = vec2(at.y * uTurn.z - at.z * uTurn.w, at.y * uTurn.w + at.z * uTurn.z); at.y += uJoint; n.yz = vec2(n.y * uTurn.z - n.z * uTurn.w, n.y * uTurn.w + n.z * uTurn.z);
+      at.xz = vec2(at.x * uTurn.x + at.z * uTurn.y, at.z * uTurn.x - at.x * uTurn.y); n.xz = vec2(n.x * uTurn.x + n.z * uTurn.y, n.z * uTurn.x - n.x * uTurn.y);
+      tone *= uTint.x; glow += uTint.y;
+    }
+    vec3 pos = at * uPlace.w + uPlace.xyz;
     if (aFlags > 1.5 && aFlags < 2.5) {
       pos.x += sin(uTime * 2.0 + pos.x * 0.7 + pos.z * 0.55) * 0.055;
       pos.z += cos(uTime * 1.7 + pos.z * 0.65) * 0.03;
@@ -490,7 +478,7 @@ const VS_WORLD = `
       pos.y += sin(uTime * 2.4 + pos.x * 1.3 + pos.z * 1.1) * 0.02;
     }
     gl_Position = uVP * vec4(pos, 1.0);
-    vNormal = aNormal; vUv = aUv; vColor = aColor; vGlow = aGlow; vFlags = aFlags; vDist = gl_Position.w; vWorldPos = pos;
+    vNormal = n; vUv = aUv; vColor = tone; vGlow = glow; vFlags = aFlags; vDist = gl_Position.w; vWorldPos = pos;
   }
 `;
 
@@ -524,7 +512,8 @@ const FS_WORLD = `
     }
 
     float ndl = dot(N, L);
-    vec3 lightCol = mix(mix(uShadowTint * 0.58, uShadowTint * 0.92, N.y * 0.5 + 0.5), uSunWarmth * 1.04, smoothstep(-0.35, 0.85, ndl));
+    vec3 shade = vFlags > 3.5 ? mix(uShadowTint, vec3(1.10, 0.96, 0.92) * dot(uShadowTint, vec3(0.34)), 0.75) : uShadowTint;      // people don't go gray in the shade
+    vec3 lightCol = mix(mix(shade * 0.58, shade * 0.92, N.y * 0.5 + 0.5), uSunWarmth * 1.04, smoothstep(-0.35, 0.85, ndl));
     float rim = pow(1.0 - max(0.0, dot(N, V)), 3.2) * max(0.0, ndl * 0.5 + 0.5) * 0.24;
     float dayF = max(0.32, uDaylight);
     vec3 lit = baseCol * lightCol * mix(dayF, 1.06, clamp(vGlow * 0.85, 0.0, 1.0)) + uSunWarmth * rim * dayF;
@@ -545,7 +534,7 @@ function createProgram(vs, fs) { const p = gl.createProgram(); gl.attachShader(p
 
 const progSky = createProgram(VS_SKY, FS_SKY), progWorld = createProgram(VS_WORLD, FS_WORLD), progLine = createProgram(VS_LINE, FS_LINE), progPart = createProgram(VS_PARTICLE, FS_PARTICLE);
 const locSky = { aQuad: gl.getAttribLocation(progSky,'aQuad'), uInvVP: gl.getUniformLocation(progSky,'uInvVP'), uZenith: gl.getUniformLocation(progSky,'uZenith'), uHorizon: gl.getUniformLocation(progSky,'uHorizon'), uSunDir: gl.getUniformLocation(progSky,'uSunDir'), uDaylight: gl.getUniformLocation(progSky,'uDaylight') };
-const locWorld = { aPos: gl.getAttribLocation(progWorld,'aPos'), aNormal: gl.getAttribLocation(progWorld,'aNormal'), aUv: gl.getAttribLocation(progWorld,'aUv'), aColor: gl.getAttribLocation(progWorld,'aColor'), aGlow: gl.getAttribLocation(progWorld,'aGlow'), aFlags: gl.getAttribLocation(progWorld,'aFlags'), uVP: gl.getUniformLocation(progWorld,'uVP'), uTime: gl.getUniformLocation(progWorld,'uTime'), uAtlas: gl.getUniformLocation(progWorld,'uAtlas'), uFogColor: gl.getUniformLocation(progWorld,'uFogColor'), uFog: gl.getUniformLocation(progWorld,'uFog'), uPlace: gl.getUniformLocation(progWorld,'uPlace'), uSunDir: gl.getUniformLocation(progWorld,'uSunDir'), uSunWarmth: gl.getUniformLocation(progWorld,'uSunWarmth'), uShadowTint: gl.getUniformLocation(progWorld,'uShadowTint'), uEyePos: gl.getUniformLocation(progWorld,'uEyePos'), uDaylight: gl.getUniformLocation(progWorld,'uDaylight') };
+const locWorld = { aPos: gl.getAttribLocation(progWorld,'aPos'), aNormal: gl.getAttribLocation(progWorld,'aNormal'), aUv: gl.getAttribLocation(progWorld,'aUv'), aColor: gl.getAttribLocation(progWorld,'aColor'), aGlow: gl.getAttribLocation(progWorld,'aGlow'), aFlags: gl.getAttribLocation(progWorld,'aFlags'), uVP: gl.getUniformLocation(progWorld,'uVP'), uTime: gl.getUniformLocation(progWorld,'uTime'), uAtlas: gl.getUniformLocation(progWorld,'uAtlas'), uFogColor: gl.getUniformLocation(progWorld,'uFogColor'), uFog: gl.getUniformLocation(progWorld,'uFog'), uPlace: gl.getUniformLocation(progWorld,'uPlace'), uTurn: gl.getUniformLocation(progWorld,'uTurn'), uJoint: gl.getUniformLocation(progWorld,'uJoint'), uTint: gl.getUniformLocation(progWorld,'uTint'), uSunDir: gl.getUniformLocation(progWorld,'uSunDir'), uSunWarmth: gl.getUniformLocation(progWorld,'uSunWarmth'), uShadowTint: gl.getUniformLocation(progWorld,'uShadowTint'), uEyePos: gl.getUniformLocation(progWorld,'uEyePos'), uDaylight: gl.getUniformLocation(progWorld,'uDaylight') };
 const locLine = { aPos: gl.getAttribLocation(progLine,'aPos'), uVP: gl.getUniformLocation(progLine,'uVP'), uColor: gl.getUniformLocation(progLine,'uColor') };
 const locPart = { aPos: gl.getAttribLocation(progPart,'aPos'), aColor: gl.getAttribLocation(progPart,'aColor'), aSize: gl.getAttribLocation(progPart,'aSize'), uVP: gl.getUniformLocation(progPart,'uVP') };
 
@@ -1647,7 +1636,7 @@ function drawTracker() { const t = life.tracked(), el = document.getElementById(
 
 const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
-  scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
+  scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
 });
@@ -1729,7 +1718,7 @@ const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target && e.target.tagName);
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 window.addEventListener('focusin', (e) => { if (typing(e)) for (const k in keys) keys[k] = false; });
 window.addEventListener('keydown', (e) => {
-  if (paused || typing(e)) return;
+  if (paused || creator.on || typing(e)) return;
   if (state.modalOpen) { if (e.code === 'Escape') closeModal(); return; }
   keys[e.code] = true;
   if (e.code >= 'Digit1' && e.code <= 'Digit9') selectSlot(Number(e.code.replace('Digit', '')) - 1);
@@ -1815,7 +1804,7 @@ syncTouchVisibility(); window.addEventListener('resize', syncTouchVisibility);
 
 document.getElementById('btn-sleep').addEventListener('click', sleepNextDay);
 document.getElementById('tracker').addEventListener('click', () => life.screens.journal('story'));
-document.getElementById('m-btn-look').addEventListener('click', () => { closeMobileMenu(); life.screens.wardrobe(); });
+document.getElementById('m-btn-look').addEventListener('click', () => { closeMobileMenu(); wardrobe(); });
 const musicLabel = () => { document.getElementById('m-music-label').textContent = `Music: ${musicOn ? 'ON' : 'OFF'}`; };
 document.getElementById('m-btn-music').addEventListener('click', () => { musicOn = !musicOn; try { localStorage.setItem('tb_music', musicOn ? '1' : '0'); } catch (_) {} musicLabel(); closeMobileMenu(); }); musicLabel();
 document.getElementById('festival-banner').addEventListener('click', openFestivalModal);
@@ -1976,38 +1965,21 @@ function updateSimulation(dt) {
 // =========================================================================
 // 15. CHARACTERS, ANIMALS, WATERWHEEL & RENDER LOOP
 // =========================================================================
-function pushChibiCharacter(arr, alphaArr, x, y, z, yaw, walkPhase, cfg, swinging = false, idleBob = 0) {
-  const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const tx = (lx, lz) => x + lx*cos + lz*sin, tz = (lx, lz) => z - lx*sin + lz*cos;
-  pushShadowDisc(alphaArr, x, y, z, 0.56);
-  const swing = Math.sin(walkPhase)*0.12, bob = Math.abs(Math.sin(walkPhase))*0.035 + idleBob;
-  pushSphere(arr, tx(-0.11, swing), y+0.08, tz(-0.11, swing), 0.09, 0.08, 0.11, 0.34, 0.22, 0.15, 4, 7);
-  pushSphere(arr, tx( 0.11,-swing), y+0.08, tz( 0.11,-swing), 0.09, 0.08, 0.11, 0.34, 0.22, 0.15, 4, 7);
-  pushCylinder(arr, tx(-0.10, swing*0.7), y+0.12, tz(-0.10, swing*0.7), 0.075, 0.085, 0.36, cfg.pants[0], cfg.pants[1], cfg.pants[2], 7);
-  pushCylinder(arr, tx( 0.10,-swing*0.7), y+0.12, tz( 0.10,-swing*0.7), 0.075, 0.085, 0.36, cfg.pants[0], cfg.pants[1], cfg.pants[2], 7);
-  pushCylinder(arr, x, y+0.44+bob, z, 0.25, 0.18, 0.56, cfg.shirt[0], cfg.shirt[1], cfg.shirt[2], 10);
-  pushSphere(arr, x, y+0.98+bob, z, 0.19, 0.10, 0.16, cfg.shirt[0], cfg.shirt[1], cfg.shirt[2], 4, 8);
-  if (cfg.backpack) pushSphere(arr, tx(0, 0.22), y+0.74+bob, tz(0, 0.22), 0.18, 0.22, 0.11, cfg.backpack[0], cfg.backpack[1], cfg.backpack[2], 5, 8);
-  const armZ = swinging ? -0.22 : -swing*0.9;
-  pushCylinder(arr, tx(-0.24, -swing*0.6), y+0.60+bob, tz(-0.24, -swing*0.6), 0.065, 0.07, 0.32, cfg.shirt[0], cfg.shirt[1], cfg.shirt[2], 7);
-  pushSphere(arr, tx(-0.25, -swing*0.8), y+0.58+bob, tz(-0.25, -swing*0.8), 0.07, 0.07, 0.07, cfg.skin[0], cfg.skin[1], cfg.skin[2], 4, 6);
-  pushCylinder(arr, tx( 0.24, armZ*0.6), y+0.60+bob, tz( 0.24, armZ*0.6), 0.065, 0.07, 0.32, cfg.shirt[0], cfg.shirt[1], cfg.shirt[2], 7);
-  pushSphere(arr, tx( 0.25, armZ*0.8), y+0.58+bob, tz( 0.25, armZ*0.8), 0.07, 0.07, 0.07, cfg.skin[0], cfg.skin[1], cfg.skin[2], 4, 6);
-  const headY = y + 1.28 + bob;
-  pushSphere(arr, x, headY, z, 0.29, 0.27, 0.27, cfg.skin[0], cfg.skin[1], cfg.skin[2], 6, 10);
-  const faceTile = cfg.hat === 'beard' ? T.FACE_BEARD : T.FACE_SMILE, fz = -0.276;
-  pushQuad(alphaArr, [tx(0.18,fz),headY-0.17,tz(0.18,fz)], [tx(-0.18,fz),headY-0.17,tz(-0.18,fz)], [tx(-0.18,fz),headY+0.17,tz(-0.18,fz)], [tx(0.18,fz),headY+0.17,tz(0.18,fz)], faceTile, 1, 1, 1, 0, 3, [-sin, 0, -cos]);
-  pushSphere(arr, tx(0, 0.05), headY+0.07, tz(0, 0.05), 0.30, 0.24, 0.26, cfg.hair[0], cfg.hair[1], cfg.hair[2], 5, 9);
-  if (cfg.hat === 'sunhat') {
-    pushCylinder(arr, x, headY+0.17, z, 0.46, 0.44, 0.045, cfg.hatCol[0], cfg.hatCol[1], cfg.hatCol[2], 12);
-    pushCylinder(arr, x, headY+0.21, z, 0.28, 0.22, 0.16, cfg.hatCol[0], cfg.hatCol[1], cfg.hatCol[2], 12);
-    pushCylinder(arr, x, headY+0.21, z, 0.29, 0.27, 0.055, 0.86, 0.34, 0.30, 12);
-  } else if (cfg.hat === 'bandana') pushCylinder(arr, x, headY+0.13, z, 0.30, 0.29, 0.08, cfg.hatCol[0], cfg.hatCol[1], cfg.hatCol[2], 12);
-  else if (cfg.hat === 'cap') { pushSphere(arr, x, headY+0.14, z, 0.31, 0.20, 0.30, ...cfg.hatCol, 5, 10); pushSphere(arr, tx(0,-0.28), headY+0.13, tz(0,-0.28), 0.20, 0.035, 0.18, ...cfg.hatCol, 4, 8); }
-  else if (cfg.hat === 'beanie') { pushSphere(arr, x, headY+0.13, z, 0.32, 0.25, 0.31, ...cfg.hatCol, 5, 10); pushCylinder(arr, x, headY+0.06, z, 0.325, 0.32, 0.10, 0.96, 0.92, 0.84, 12); pushSphere(arr, x, headY+0.40, z, 0.09, 0.09, 0.09, 0.96, 0.92, 0.84, 4, 7); }
-  else if (cfg.hat === 'flowers') for (let i = 0; i < 9; i++) { const a = i * 0.698, c = i % 3 === 0 ? [1, 0.88, 0.46] : i % 3 === 1 ? cfg.hatCol : [0.98, 0.98, 0.96]; pushSphere(arr, x + Math.cos(a)*0.27, headY+0.18, z + Math.sin(a)*0.27, 0.08, 0.06, 0.08, ...c, 4, 6, 0.08); }
-  else if (cfg.hat === 'bun') { pushSphere(arr, tx(0,0.12), headY+0.32, tz(0,0.12), 0.15, 0.13, 0.15, ...cfg.hair, 5, 8); pushSphere(arr, tx(0,0.10), headY+0.21, tz(0,0.10), 0.13, 0.04, 0.13, 0.86, 0.42, 0.44, 4, 8); }
-  else if (cfg.hat === 'turnip') { pushSphere(arr, x, headY+0.22, z, 0.34, 0.24, 0.33, ...cfg.hatCol, 6, 11); pushSphere(arr, x, headY+0.08, z, 0.33, 0.12, 0.32, 0.98, 0.95, 0.96, 5, 11); for (let i = 0; i < 4; i++) { const a = i * 1.57; pushSphere(arr, x + Math.cos(a)*0.08, headY+0.56, z + Math.sin(a)*0.08, 0.06, 0.17, 0.05, 0.40, 0.74, 0.38, 4, 6); } }
+const people = createPeople(WU, WV);
+const bodies = new Map(); let builtNow = 0;                // everybody's shapes, already on the graphics chip
+function bodyOf(who, level) {
+  let l = bodies.get(who); if (!l) bodies.set(who, l = {}); if (!l[level] && (level === 1 || !builtNow)) { builtNow++; const m = people.build(who, level); m.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW); m.data = null; l[level] = m; }
+  bodies.delete(who); bodies.set(who, l);                  // the ones seen longest ago are let go first
+  if (bodies.size > 26) { const [old, m] = bodies.entries().next().value; for (const k in m) gl.deleteBuffer(m[k].buf); bodies.delete(old); }
+  return l[level] || Object.values(l)[0];                  // only one new shape a frame, so meeting a crowd never makes a hitch
+}
+// Draws somebody right away, with their shadow. `how` says what they're doing (see person.js); light is [how bright, lantern glow]
+const LEVELS = [[7, 0.8], [16, 0.55], [1e9, 0.4]];
+function drawPerson(alphaArr, x, y, z, yaw, who, how, light = [1, 0], close = false) {
+  const far = Math.hypot(x - lastEye[0], z - lastEye[2]), m = bodyOf(who, close ? 1 : LEVELS.find(l => far < l[0])[1]); if (!m) return; const k = m.size;
+  gl.uniform2f(locWorld.uTint, light[0], light[1]); setupWorldBuffer(m.buf);
+  for (const [piece, tip, joint, lift] of people.pose(m, how)) { placeAt(x, y + lift * k, z, k); gl.uniform4f(locWorld.uTurn, Math.cos(yaw), Math.sin(yaw), Math.cos(tip), Math.sin(tip)); gl.uniform1f(locWorld.uJoint, joint); gl.drawArrays(gl.TRIANGLES, ...m.at[piece]); }
+  doneWorldBuffer(); placeAt(0, 0, 0, 1); pushShadowDisc(alphaArr, x, y, z, 0.50 * k);
 }
 
 // Friends who are in the same place as you (outside, or in the farmhouse)
@@ -2015,7 +1987,7 @@ const friendsHere = () => link ? [...link.people.values()].filter(q => q.at && !
 function drawFriends(dyn, dynAlpha, tSec) {
   for (const q of friendsHere()) {
     const [x, y, z, yaw, flags] = q.at; if (Math.hypot(x - player.x, z - player.z) > 90) continue;
-    const from = dyn.length; pushChibiCharacter(dyn, dynAlpha, x, y, z, yaw, q.moving ? q.walk : 0, farmer(q.look), !!(flags & 2), Math.sin(tSec*2.8 + q.uid)*0.012); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); if (!state.indoor) shadeFrom(dyn, from, x, y + 1, z);
+    const from = dyn.length; q.go = (q.go || 0) + ((q.moving ? 1 : 0) - (q.go || 0)) * 0.18; drawPerson(dynAlpha, x, y, z, yaw, personFor(q.look), { walk: q.walk || 0, go: q.go, swing: !!(flags & 2), up: !!(flags & 4), bob: Math.sin(tSec*2.8 + q.uid)*0.008, t: tSec + q.uid * 3 }, state.indoor ? undefined : lightShade(x, y + 1, z)); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); if (!state.indoor) shadeFrom(dyn, from, x, y + 1, z);
   }
 }
 function friendLabels() {
@@ -2030,7 +2002,6 @@ function friendLabels() {
 }
 
 // Makes everything drawn since `from` smaller, standing on the same spot
-function shrink(arr, from, x, y, z, k) { const q = arr.f || arr; for (let i = from; i < arr.length; i += 13) { q[i] = x + (q[i] - x) * k; q[i + 1] = y + (q[i + 1] - y) * k; q[i + 2] = z + (q[i + 2] - z) * k; } }
 function pushGlider(arr, x, y, z, yaw, t) {
   const cs = Math.cos(yaw), sn = Math.sin(yaw), p = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly + Math.sin(t * 2.4) * 0.03, z - lx * sn + lz * cs], nose = p(0, 2.12, -0.9), tail = p(0, 2.02, 0.75);
   for (const s of [-1, 1]) { const tip = p(s * 1.7, 1.94, 0.35), mid = p(s * 0.85, 2.0, 0.62), c1 = [0.95, 0.62, 0.30], c2 = [0.98, 0.90, 0.72]; for (const [a, b, c, col] of [[nose, tip, mid, c1], [nose, mid, tail, c2]]) { pushTri(arr, a, b, c, T.WHITE, ...col, 0.1); pushTri(arr, a, c, b, T.WHITE, ...col, 0.1); } const h = p(s * 0.25, 1.2, 0), top = p(s * 0.25, 2.0, -0.1); pushSpokeBox(arr, h[0] - 0.02, h[0] + 0.02, h[1], h[2], Math.atan2(top[1] - h[1], top[2] - h[2]), 0, 0.82, 0.02, 0.5, 0.36, 0.24); }
@@ -2087,8 +2058,7 @@ function pushRotatingWaterwheel(arr, cx, cy, cz, tSec) {
   }
 }
 
-function drawWorldBuffer(buf, vertCount) {
-  if (vertCount <= 0) return;
+function setupWorldBuffer(buf) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buf); const stride = 13*4;
   gl.enableVertexAttribArray(locWorld.aPos);    gl.vertexAttribPointer(locWorld.aPos,    3, gl.FLOAT, false, stride, 0);
   gl.enableVertexAttribArray(locWorld.aNormal); gl.vertexAttribPointer(locWorld.aNormal, 3, gl.FLOAT, false, stride, 3*4);
@@ -2096,7 +2066,9 @@ function drawWorldBuffer(buf, vertCount) {
   gl.enableVertexAttribArray(locWorld.aColor);  gl.vertexAttribPointer(locWorld.aColor,  3, gl.FLOAT, false, stride, 8*4);
   gl.enableVertexAttribArray(locWorld.aGlow);   gl.vertexAttribPointer(locWorld.aGlow,   1, gl.FLOAT, false, stride, 11*4);
   gl.enableVertexAttribArray(locWorld.aFlags);  gl.vertexAttribPointer(locWorld.aFlags,  1, gl.FLOAT, false, stride, 12*4);
-  gl.drawArrays(gl.TRIANGLES, 0, vertCount);
+}
+function drawWorldBuffer(buf, vertCount) { if (vertCount <= 0) return; setupWorldBuffer(buf); gl.drawArrays(gl.TRIANGLES, 0, vertCount); doneWorldBuffer(); }
+function doneWorldBuffer() {
   gl.disableVertexAttribArray(locWorld.aPos); gl.disableVertexAttribArray(locWorld.aNormal); gl.disableVertexAttribArray(locWorld.aUv);
   gl.disableVertexAttribArray(locWorld.aColor); gl.disableVertexAttribArray(locWorld.aGlow); gl.disableVertexAttribArray(locWorld.aFlags);
 }
@@ -2159,8 +2131,9 @@ function drawFinds() {
 function renderFrame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
   const tSec = (now * 0.001) % 628.3185;
-  updateSimulation(dt); resize(); updateHomePill(dt);
+  builtNow = 0; updateSimulation(dt); resize(); updateHomePill(dt);
   if (paused && !state.indoor) terrain.update(18, 18, 7); else if (!state.indoor) terrain.update(player.x, player.z, 7);
+  if (creator.on) { drawCreator(dt, tSec); requestAnimationFrame(renderFrame); return; }      // the land keeps loading meanwhile
   clockTickAccum += dt;
   if (clockTickAccum > 0.5) { clockTickAccum = 0; document.getElementById('clock-label').textContent = formatClock(state.timeMinutes); }
 
@@ -2212,7 +2185,7 @@ function renderFrame(now) {
     drawWorldBuffer(indoorBuf, indoorVertCount);
 
     drawFriends(dyn, dynAlpha, tSec);
-    if (state.thirdPerson) pushChibiCharacter(dyn, dynAlpha, player.x, player.y, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
+    if (state.thirdPerson) drawPerson(dynAlpha, player.x, player.y, player.z, player.yaw, personFor(state.look), myPose(tSec));
     if (dyn.length) { const dynF32 = dyn.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dynF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynBuf, dynF32.length/13); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     if (dynAlpha.length > 0) { const daF32 = dynAlpha.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynAlphaBuf); gl.bufferData(gl.ARRAY_BUFFER, daF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynAlphaBuf, daF32.length/13); }
@@ -2275,13 +2248,13 @@ function renderFrame(now) {
 
     const inView = (e) => (e.x - eye[0]) * lookDir[0] + (e.z - eye[2]) * lookDir[2] > -2;      // not behind the camera
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
-    if (nearHome) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; const from = dyn.length, fromA = dynAlpha.length; pushChibiCharacter(dyn, dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, Math.hypot(npc.vx,npc.vz)>0.05 ? now*0.008 : 0, npc, false, Math.sin(tSec*2.5+npc.x)*0.015); if (npc.small) { const gy = groundAt(world, npc.x, npc.y, npc.z); shrink(dyn, from, npc.x, gy, npc.z, npc.small); shrink(dynAlpha, fromA, npc.x, gy, npc.z, npc.small); } shadeFrom(dyn, from, npc.x, npc.y + 1, npc.z); }
+    if (nearHome) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue }, lightShade(npc.x, npc.y + 1, npc.z)); }
     drawFinds();
     for (const w of wildNow) if (w.at && Math.hypot(w.x - player.x, w.z - player.z) < 34 && inView(w.at)) { const from = dyn.length; drawWild(SHAPES, dyn, w, tSec); shadeFrom(dyn, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); }
     drawFriends(dyn, dynAlpha, tSec);
     if (state.thirdPerson && camGap > 1.1) {
       const from = dyn.length;
-      pushChibiCharacter(dyn, dynAlpha, player.x, player.seen, player.z, player.yaw, player.walkPhase, farmer(state.look), player.swingTimer > 0, Math.sin(tSec*2.8)*0.012);
+      drawPerson(dynAlpha, player.x, player.seen, player.z, player.yaw, personFor(state.look), myPose(tSec), lightShade(player.x, player.y + 1, player.z));
       if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.yaw, tSec);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
@@ -2399,24 +2372,52 @@ function landChanged() {
   terrain.clear(); if (!state.indoor) freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
 }
 
+// ---- the character creator
+const myPose = (t) => { const to = Math.hypot(player.vx, player.vz) > 0.4 || (state.indoor && player.walkPhase !== player.lastWalk) ? 1 : 0; player.lastWalk = player.walkPhase; player.go = (player.go || 0) + (to - (player.go || 0)) * 0.18; return { walk: player.walkPhase, go: player.go, swing: player.swingTimer > 0, up: player.gliding, bob: Math.sin(t * 2.8) * 0.008, t }; };
+function setLook(l) { if (!l) return; state.look = l; if (link) link.saveStuff(true); saveNow(); online.saveLook(l); }
+const wardrobe = () => creator.open({ look: state.look, done: setLook });
+const creator = createCreator({ sfx: playSfx, opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; } });
+const stageBuf = gl.createBuffer(); let stageCount = 0;
+function buildStage() {
+  const a = []; pushCylinder(a, 0, -0.16, 0, 0.92, 1.02, 0.14, 0.52, 0.37, 0.25, 40); pushCylinder(a, 0, -0.05, 0, 1.03, 1.0, 0.05, 0.50, 0.74, 0.38, 40);
+  for (let i = 0; i < 26; i++) { const t = i * 2.4, r = 0.62 + (i % 5) * 0.075, x = Math.cos(t) * r, z = Math.sin(t) * r; if (i % 4) pushCylinder(a, x, -0.01, z, 0.016, 0.003, 0.05 + (i % 3) * 0.022, 0.40, 0.66, 0.30, 5); else { pushCylinder(a, x, -0.01, z, 0.006, 0.005, 0.07, 0.36, 0.60, 0.28, 5); pushSphere(a, x, 0.07, z, 0.026, 0.016, 0.026, ...[[0.98, 0.72, 0.80], [1, 0.90, 0.50], [0.97, 0.97, 0.95]][i % 3], 4, 7); } }
+  stageCount = a.length / 13; gl.bindBuffer(gl.ARRAY_BUFFER, stageBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW);
+}
+function drawCreator(dt, tSec) {
+  if (!stageCount) buildStage(); const v = creator.view(dt), q = canvas.height / Math.max(1, canvas.clientHeight), w = Math.max(1, v.rect.width), h = Math.max(1, v.rect.height), soft = DYN_ALPHA; soft.length = 0;
+  gl.viewport(0, 0, canvas.width, canvas.height); gl.depthMask(true); gl.clearColor(0.62, 0.80, 0.86, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.viewport(Math.round(v.rect.left * q), Math.round((canvas.clientHeight - v.rect.bottom) * q), Math.round(w * q), Math.round(h * q));
+  const fov = 0.46, fit = Math.max(v.fit, v.fit * 0.72 * h / w), far = fit / 2 / Math.tan(fov / 2), eye = [0, v.high + far * 0.10, -far], sun = [-0.42, 0.72, -0.62];
+  const vp = mat4Mul(mat4Perspective(fov, w / h, 0.1, 40), mat4LookAt(eye, [0, v.high, 0], [0, 1, 0]));
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.useProgram(progWorld);
+  gl.uniformMatrix4fv(locWorld.uVP, false, vp); gl.uniform1f(locWorld.uTime, tSec); gl.uniform1i(locWorld.uAtlas, 0); gl.uniform3fv(locWorld.uFogColor, [0.62, 0.80, 0.86]); gl.uniform2f(locWorld.uFog, 60, 90); placeAt(0, 0, 0, 1);
+  gl.uniform3fv(locWorld.uSunDir, sun); gl.uniform3fv(locWorld.uSunWarmth, [1.04, 0.99, 0.92]); gl.uniform3fv(locWorld.uShadowTint, [1.06, 0.93, 0.92]); gl.uniform3fv(locWorld.uEyePos, eye); gl.uniform1f(locWorld.uDaylight, 1);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex); drawWorldBuffer(stageBuf, stageCount);
+  drawPerson(soft, 0, 0, 0, v.turn, personFor(creator.look), { go: 0, bob: Math.sin(tSec * 2.8) * 0.008, t: tSec }, undefined, true);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.bindBuffer(gl.ARRAY_BUFFER, dynAlphaBuf); gl.bufferData(gl.ARRAY_BUFFER, soft.data, gl.DYNAMIC_DRAW); drawWorldBuffer(dynAlphaBuf, soft.length / 13); gl.depthMask(true);
+}
+
 // What online.js may do to the game
 const online = createOnline({
-  toast: showToast, modal: openModal, closeModal, closeMenu: closeMobileMenu, save: saveNow, keep, refresh() { updateHUD(); redrawChest(); life.redraw(); }, stuff: ownThings, wardrobe: () => life.screens.wardrobe(),
+  toast: showToast, modal: openModal, closeModal, closeMenu: closeMobileMenu, save: saveNow, keep, refresh() { updateHUD(); redrawChest(); life.redraw(); }, stuff: ownThings, wardrobe,
   pause(on) { paused = on; document.body.classList.toggle('at-door', on); if (on) { stopFishing(); resetJoystick(); closeModal(); } },
 
   startSolo() {
+    const hello = () => showToast(state.seenDay || state.day > 1 ? `Welcome back to Turnip Bottom (Day ${state.day})!` : 'Welcome to Turnip Bottom! You have a letter: tap 📖, then Mail.', 'good');
     link = null; if (!soloLoaded) { valley.fresh(newSeed()); freshPlayer(); loadGame(); landChanged(); soloLoaded = true; }
-    life.start(); updateHUD(); showToast(state.seenDay || state.day > 1 ? `Welcome back to Turnip Bottom (Day ${state.day})!` : 'Welcome to Turnip Bottom! You have a letter: tap 📖, then Mail.', 'good');
+    life.start(); updateHUD(); if (isMade(state.look)) return hello(); const known = online && online.look; if (known) { setLook(known); return hello(); } creator.open({ first: true, look: state.look || NEW_LOOK, done(l) { setLook(l); hello(); } });
   },
   enterShared(me, m) {
     stopFishing(); soloLoaded = false; const place = { ...player }, day = state.seenDay;
     valley.fromSave({ seed: m.seed, ...m.valley }, m.edits); if (m.slimes) valley.slimes = m.slimes.map(q => ({ ...q }));
     link = me; setClock(m.valley.minutes, m.offset);
     if (m.again) Object.assign(player, place); else { freshPlayer(); if (m.stuff) loadThings(m.stuff); else state.seenDay = state.day; }
+    if (m.look) state.look = m.look;
     life.start(); if ((m.again ? day : state.seenDay) !== state.day) newDayForMe();
     landChanged();
+    if (!m.again && !m.look) creator.open({ first: true, look: state.look, done: setLook });      // someone from before there was a character creator
   },
-  leftShared() { link = null; closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
+  creator, leftShared() { link = null; creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
 
   // Does an action here before the server has answered
   guess(a, trusted) { const r = valley.apply(a, { trusted }); if (r.ok) settle(valley.takeDelta()); return r; },
@@ -2444,4 +2445,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

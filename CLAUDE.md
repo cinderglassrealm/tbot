@@ -8,7 +8,8 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `src/index.html`, `src/css/game.css`: the page and its own styles. Tailwind classes are compiled in at build time.
 - `src/js/world.js`: block types, land generation, and the store of player changes. **Pure code, no browser calls**, so the multiplayer server can run the same file. Uses whole-number hashing so every device gets the same land.
 - `src/js/valley.js`: the rules (dig, place, plant, chests, animals, new day). **Pure code**, run by the server and by phones. `apply(action, who)` checks and does one action; every change is noted in a delta that others `load()`.
-- `src/js/content.js`: every crop, wild find, bug, fish, dish, craft, skill and town project (pure data, shared with the server). `quests.js`: story, favors, daily requests. `folk.js`: villagers, what they say and like, their daily routes (worked out from the clock so all phones agree), and player looks.
+- `src/js/content.js`: every crop, wild find, bug, fish, dish, craft, skill and town project (pure data, shared with the server). `quests.js`: story, favors, daily requests. `folk.js`: villagers, what they say and like, their daily routes (worked out from the clock so all phones agree), and how they look (`is:`).
+- `src/js/looks.js`: every choice in the character creator (male and female, builds, faces, hair, hats, clothes, bags) and the short text a look is saved as. **Add new parts and choices only at the END of their lists**, or saved looks change. Shared with the server. `person.js`: draws any person from a look (pure shapes; `build` once, `pose` every frame). `creator.js`: the creator screen.
 - `src/js/life.js`: one player's progress (skills, Focus, quests, friendships, mail, collections) and all its screens. Buttons use `data-do="name|arg"`. Saved in `state.life`.
 - `src/js/wild.js`: forage and bugs, worked out from valley + day + place, so nothing is stored; each player gets their own. `music.js`: made-up-as-it-goes music.
 - `src/js/online.js`: sign-in screens, valley list, the live connection, friends panel, chat.
@@ -28,6 +29,8 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - Seasons are 7 days; the 7th is the festival. Out-of-season crops wait, they don't die. Rain comes from `valley.rainy()`.
 - A thing with `*` on its key is the starred version. Use `item(k)`, `plain(k)`, `life.have/give/spend`.
 - `GEN_VERSION` 2 added buildings to town; `NEW_IN_2` lists where, and older valleys drop edits there.
+- A player has one look for every valley: the server keeps it with the account (`looks` table, `POST /api/look`) and sends it in `hi`; `state.look` is this device's copy. Anyone without one is asked at sign-up, or once inside.
+- People stay on the graphics chip (`drawPerson`, `bodyOf`): fewer points further away, and only one new shape a frame. Don't push them into the per-frame lists; a crowd got 10 times slower that way.
 - Shapes redrawn every frame go into a `Verts`, not a plain list. Don't rebuild big shapes every frame: use a stored buffer with `placeAt()` (see trees and clouds).
 
 ## Tests
