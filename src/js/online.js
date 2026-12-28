@@ -193,7 +193,7 @@ export function createOnline(game) {
     function tick(p, dt) {
       for (const q of me.people.values()) if (q.at && q.to) {
         const far = Math.hypot(q.to[0] - q.at[0], q.to[1] - q.at[1], q.to[2] - q.at[2]), k = far > 12 ? 1 : Math.min(1, dt * 9); q.step = Math.min(far * k, 8 * dt);
-        for (let i = 0; i < 3; i++) q.at[i] += (q.to[i] - q.at[i]) * k; let turn = (q.to[3] - q.at[3]) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2; q.at[3] += turn * Math.min(1, dt * 12); q.at[4] = q.to[4]; q.walk = (q.walk || 0) + (q.step > dt * 0.4 ? dt * 11 : 0); q.moving = q.step > dt * 0.4;
+        for (let i = 0; i < 3; i++) q.at[i] += (q.to[i] - q.at[i]) * k; let turn = (q.to[3] - q.at[3]) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2; q.at[3] += turn * Math.min(1, dt * 12); q.at[4] = q.to[4]; q.walk = (q.walk || 0) + (q.step > dt * 0.4 ? dt * 14 : 0); q.moving = q.step > dt * 0.4;
       }
       const t = Date.now(); if (!me.online) return;
       const now = p.map(v => Math.round(v * 100) / 100), key = now.join(); if (key !== lastSent && t - sentAt > 150) { lastSent = key; sentAt = t; send({ t: 'p', p: now }); }

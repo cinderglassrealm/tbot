@@ -4,6 +4,7 @@ from playwright.async_api import async_playwright
 PAGE = 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '../dist-test/index.html'))
 KEY = 'turnip_bottom_v1'
 # Phones draw 120 pictures a second; this slow test browser can't, so the game is told that's how much time passes between pictures
+LEGS = '''async()=>{const legs=async(look)=>{const g=__game,seen=[];for(let i=0;i<30;i++){await new Promise(r=>requestAnimationFrame(r));const l=g.legsOf(look);if(l)seen.push(l)}return [0,1,2,3].map(k=>Math.max(...seen.map(l=>l[k]))-Math.min(...seen.map(l=>l[k])))};return legs(__game.state.look)}'''
 FAST = '(()=>{const R=window.requestAnimationFrame.bind(window);let t=performance.now();window.requestAnimationFrame=f=>R(()=>f(t+=8.3))})()'
 fails = []
 def check(name, ok, info=''):
@@ -137,6 +138,9 @@ async def main():
         # a villager near the top of the screen: the window stays open after the tap
         await G('s.selectedId="walk";s.timeMinutes=500;Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0,pitch:-.2})'); await pg.wait_for_timeout(600); await G('const n=s.npcs.find(n=>n.alive&&Math.hypot(n.x-P.x,n.z-P.z)<20)||s.npcs[0];window.who=n.id;Object.assign(P,{x:n.x+.5,z:n.z+6,yaw:0,y:9.001});g.zoomTo(5.4)'); await pg.wait_for_timeout(2000)
         n = await G('const n=s.npcs.find(n=>n.id===who);return [n.x,n.y+.9,n.z]'); q = await spot(*n); await pg.touchscreen.tap(q['x'], q['y']); await pg.wait_for_timeout(700); check('a tapped villager keeps talking', await G('return s.modalOpen'), q); await pg.evaluate('()=>{const b=document.querySelector(\'#modal-card [aria-label="Close"]\');b&&b.click()}')
+        # legs really swing while you walk (stick, tap or keys), and stop when you do
+        await G('s.selectedId="walk";s.thirdPerson=true;Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0})'); await pg.keyboard.down('d'); await pg.wait_for_timeout(500); r = await pg.evaluate(LEGS); await pg.keyboard.up('d'); check('legs swing when you walk', r and min(r) > 0.5, r)
+        await pg.wait_for_timeout(2500); r = await pg.evaluate(LEGS); check('and rest when you stand', max(r) < 0.05, r)
         # tap to move: walk to a spot, walk up to a chest and open it, the stick wins, tools still work close by; then zooming
         async def tap(x, y, z): q = await spot(x, y, z); await pg.touchscreen.tap(q['x'], q['y'])
         async def until(js, ms=9000):
@@ -158,7 +162,8 @@ async def main():
         # the same at a real phone's speed: standing, walking, jumping and coming back in the river
         c = await b.new_context(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True); await c.add_init_script(FAST); pg = await c.new_page(); pg.on('pageerror', lambda e: check('no page errors', False, str(e))); await pg.goto(PAGE); await pg.wait_for_timeout(1500); await pg.click('#c-done'); await pg.wait_for_timeout(300)
         steady = await G('return new Promise(d=>{let n=0,air=0;const f=()=>{if(!P.onGround)air++;if(++n<30)requestAnimationFrame(f);else d(air)};f()})'); good = 'return [P.y,P.seen,P.camY,...g.vp].every(Number.isFinite)'; check('stands still on a fast phone', steady == 0 and await G(good), steady)
-        y0 = await G('return P.y'); await pg.keyboard.down('Space'); up = False
+        y0 = await G('return P.y'); await G('s.thirdPerson=true'); await pg.keyboard.down('a'); await pg.wait_for_timeout(1500); r = await pg.evaluate(LEGS); await pg.keyboard.up('a'); check('legs swing on a fast phone', r and max(r) > 0.2, r)
+        await pg.keyboard.down('Space'); up = False
         for _ in range(30):
             await pg.wait_for_timeout(100); up = up or await G('return P.y') > y0 + 0.1
         await pg.keyboard.up('Space'); check('jumps on a fast phone', up and await G(good))

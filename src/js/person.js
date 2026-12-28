@@ -4,7 +4,7 @@
 
 const PI = Math.PI, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), mix = (a, b, t) => a + (b - a) * t, ease = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const blend = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), dark = (c, k) => c.map(v => v * k), unit = (v) => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-const HEAD = 1.27, HX = 0.285, HY = 0.27, HZ = 0.265, INK = [0.17, 0.12, 0.12], WHITE = [0.99, 0.98, 0.96];
+const KNEE = 0.255, HEAD = 1.27, HX = 0.285, HY = 0.27, HZ = 0.265, INK = [0.17, 0.12, 0.12], WHITE = [0.99, 0.98, 0.96];
 
 export function createPeople(U, V) {
   let fine = 1;                                                                                    // 1 up close, less for people far away
@@ -172,7 +172,7 @@ export function createPeople(U, V) {
   function make(f) {
     const her = f.body === 1, stout = f.build === 3, wide = [1, 0.88, 1.15, 1.18][f.build], belly = stout ? 0.055 : 0, limb = [1, 0.86, 1.18, 1.16][f.build], low = SHAPE[her ? 1 : 0].map(([y, a, b]) => { const k = y > 0.97 ? 1 : wide, t = belly * Math.max(0, 1 - Math.abs(y - 0.60) / 0.27); return [y, a * k + t, b * k + t * 1.15]; });
     const rows = (a, b, n = 12) => { const out = []; for (let i = 0; i <= n; i++) { const y = mix(a, b, i / n); out.push([y, ...at(torso, y)]); } return out; }, torso = curve(low, 22);
-    const still = [], armL = [], armR = [], legL = [], legR = [], open = [], shut = [], sk = f.skin, main = f.shirt, legs = f.pants, trim = f.trim, w = f.outfit;
+    const still = [], armL = [], armR = [], legL = [], legR = [], shinL = [], shinR = [], open = [], shut = [], sk = f.skin, main = f.shirt, legs = f.pants, trim = f.trim, w = f.outfit;
     const dress = w === 2, skirt = w === 3, jacket = w === 5, jumper = w === 6, apron = w === 7, vest = w === 8, bib = w === 1, shorts = w === 4, long = jacket || jumper || vest, inner = jacket || vest ? trim : main, waist = bib ? 0.585 : 0.515;
     // Middle
     lathe(still, torso, (y) => y > 0.975 ? sk : dress ? main : y < waist ? legs : jumper && ((y > 0.70 && y < 0.735) || (y > 0.765 && y < 0.80)) ? trim : jumper && y < waist + 0.035 ? dark(main, 0.88) : inner, { segs: 22 });
@@ -202,10 +202,11 @@ export function createPeople(U, V) {
       ball(o, p(1.06, 0).slice(0, 3), [0.049 * (0.6 + limb * 0.4), 0.054, 0.052], sk, 7, 10); ball(o, [p(1.02, 0)[0] - s * 0.020, p(1.02, 0)[1], -0.046], [0.018, 0.026, 0.020], sk, 4, 7);
     }
     const bare = dress || skirt || shorts;
-    for (const [o, s] of [[legL, -1], [legR, 1]]) {
-      const x = s * lx; if (bare) { tube(o, [[x, ly - 0.02, 0, lr * 0.86], [x, 0.26, 0, lr * 0.74], [x, 0.10, 0, lr * 0.62]], sk, 9, 5); tube(o, [[x, 0.09, 0, lr * 0.76], [x, 0.195, 0, lr * 0.80]], dress ? trim : WHITE, 10, 0, true); if (shorts) { tube(o, [[x, ly, 0, lr + 0.004], [x, 0.285, 0, lr + 0.014]], legs, 12, 3, true); } }
-      else { tube(o, [[x, ly, 0, lr + 0.004], [x, 0.29, 0, lr * 0.98], [x, 0.125, 0, lr * 1.0]], legs, 12, 5, true); if (bib) tube(o, [[x, 0.165, 0, lr * 1.05], [x, 0.120, 0, lr * 1.07]], blend(legs, WHITE, 0.22), 12, 0, true); }
-      const c = f.shoes; tube(o, [[x, 0.07, 0.004, lr * 0.90], [x, bare ? 0.150 : 0.135, 0.004, lr * 0.92]], c, 12, 0, true); ball(o, [x, 0.062, -0.040], [lr * 1.0, 0.056, 0.110], c, 7, 11); ball(o, [x, 0.018, -0.036], [lr * 1.07, 0.018, 0.118], blend(c, [0.95, 0.88, 0.76], 0.62), 4, 11);
+    for (const [o, d, s] of [[legL, shinL, -1], [legR, shinR, 1]]) {                               // o: hip to knee, d: knee to sole
+      const x = s * lx, K = KNEE;
+      if (bare) { tube(o, [[x, ly - 0.02, 0, lr * 0.86], [x, K, 0, lr * 0.74]], sk, 10, 2); tube(d, [[x, K, 0, lr * 0.74], [x, 0.10, 0, lr * 0.62]], sk, 10, 2); tube(d, [[x, 0.09, 0, lr * 0.76], [x, 0.195, 0, lr * 0.80]], dress ? trim : WHITE, 10, 0, true); if (shorts) tube(o, [[x, ly, 0, lr + 0.004], [x, 0.285, 0, lr + 0.014]], legs, 12, 3, true); }
+      else { tube(o, [[x, ly, 0, lr + 0.004], [x, K, 0, lr * 0.98]], legs, 12, 3); tube(d, [[x, K, 0, lr * 0.98], [x, 0.125, 0, lr * 1.0]], legs, 12, 3, true); if (bib) tube(d, [[x, 0.165, 0, lr * 1.05], [x, 0.120, 0, lr * 1.07]], blend(legs, WHITE, 0.22), 12, 0, true); }
+      const c = f.shoes; tube(d, [[x, 0.07, 0.004, lr * 0.90], [x, bare ? 0.150 : 0.135, 0.004, lr * 0.92]], c, 12, 0, true); ball(d, [x, 0.062, -0.040], [lr * 1.0, 0.056, 0.110], c, 7, 11); ball(d, [x, 0.018, -0.036], [lr * 1.07, 0.018, 0.118], blend(c, [0.95, 0.88, 0.76], 0.62), 4, 11);
     }
 
     // Bag
@@ -219,21 +220,30 @@ export function createPeople(U, V) {
     ball(still, face(0, -0.058, 0.004)[0], [0.021, 0.017, 0.018], blend(sk, [0.92, 0.42, 0.36], 0.16), 6, 9);
     const covered = f.hat === 0 || f.hat === 2 || f.hat === 3 || f.hat === 5 || f.hat === 7; extras(still, f.extra, f); mouth(still, f.mouth, f); beard(still, f.beard, f); hair(still, f, covered); hat(still, f);
     for (const s of [-1, 1]) { eye(open, s, f.eyes, f); shutEye(shut, s); }
-    return { still, armL, armR, legL, legR, open, shut, ax, ay, ly, size: (f.small || 1) * [1, 0.90, 1.09][f.height || 0] * (her ? 0.975 : 1) };
+    return { still, armL, armR, legL, legR, shinL, shinR, open, shut, ax, ay, ly, size: (f.small || 1) * [1, 0.90, 1.09][f.height || 0] * (her ? 0.975 : 1) };
   }
 
-  const PIECES = ['still', 'open', 'shut', 'legL', 'legR', 'armL', 'armR'];
+  const PIECES = ['still', 'open', 'shut', 'legL', 'legR', 'shinL', 'shinR', 'armL', 'armR'];
   // All of one person's points in one list, piece after piece. level: 1 right up close, less for people further off
   function build(f, level) {
     fine = level; const m = make(f); fine = 1; let n = 0; const at = {}; for (const k of PIECES) { at[k] = [n / 13, m[k].length / 13]; n += m[k].length; }
     const data = new Float32Array(n); for (const k of PIECES) data.set(m[k], at[k][0] * 13); return { data, at, ax: m.ax, ay: m.ay, ly: m.ly, size: m.size, happy: f.eyes === 4 };
   }
-  // Which pieces to draw this moment: [piece, how far it's tipped forward, the joint it turns on, how much it's lifted]
-  // walk: how far through their stride; go: 0 standing to 1 walking; swing: using a tool; up: hands up holding a glider
-  function pose(m, { walk = 0, go = 1, bob = 0, swing = false, up = false, t = 0 } = {}) {
-    const stride = Math.sin(walk) * go, hop = Math.abs(Math.cos(walk)) * 0.035 * go + bob, rest = Math.sin(t * 1.9) * 0.03;
-    return [['still', 0, 0, hop], [(t + m.ax * 37) % 4.4 < 0.13 && !m.happy ? 'shut' : 'open', 0, 0, hop], ['legL', stride * 0.62, m.ly, 0], ['legR', -stride * 0.62, m.ly, 0],
-      ['armL', up ? 2.85 : -stride * 0.60 + rest, m.ay, hop], ['armR', up ? 2.85 : swing ? 1.15 + Math.sin(t * 17) * 0.55 : stride * 0.60 - rest, m.ay, hop]];
+  // Which pieces to draw this moment: [piece, how far it's tipped forward, the joint it turns on, how much it's lifted, how far it's shifted back]
+  // walk: how far through their stride; go: 0 standing to 1 walking; run: 0 strolling to 1 running; air: 0 to 1, off the ground
+  // swing: using a tool; up: hands up holding a glider
+  function pose(m, { walk = 0, go = 1, run = 0, air = 0, bob = 0, swing = false, up = false, t = 0 } = {}) {
+    if (up) air = 1; const step = go * (1 - air), thigh = m.ly - KNEE, lean = -0.13 * run * step, rest = Math.sin(t * 1.9) * 0.03, out = []; let low = 9;
+    // Each leg swings from the hip; the knee folds while that leg comes forward
+    const legs = [['legL', 'shinL', 0], ['legR', 'shinR', Math.PI]].map(([a, b, off]) => {
+      const hip = Math.sin(walk + off) * step * (0.50 + 0.32 * run) + step * 0.10 * run + air * (off ? 0.10 : 0.55), knee = step * (0.12 + (0.65 + 0.65 * run) * Math.max(0, Math.cos(walk + off))) + air * (off ? 0.55 : 0.85), shin = hip - knee, s = Math.sin(shin);
+      low = Math.min(low, m.ly - thigh * Math.cos(hip) - KNEE * Math.cos(shin) + Math.min(0.14 * s, -0.07 * s)); return [a, b, hip, shin];
+    });
+    const lift = bob - low * (1 - air) + Math.abs(Math.cos(walk)) * 0.035 * run * step;              // whichever foot is lowest is on the ground
+    out.push(['still', lean, m.ly, lift, 0], [(t + m.ax * 37) % 4.4 < 0.13 && !m.happy ? 'shut' : 'open', lean, m.ly, lift, 0]);
+    for (const [a, b, hip, shin] of legs) out.push([a, hip, m.ly, lift, 0], [b, shin, KNEE, lift + thigh * (1 - Math.cos(hip)), -thigh * Math.sin(hip)]);
+    const arm = Math.sin(walk) * step * (0.50 + 0.40 * run), up2 = m.ay - m.ly, at = [lift - up2 * (1 - Math.cos(lean)), up2 * Math.sin(lean)];
+    out.push(['armL', up ? 2.85 : -arm + rest + air * 0.5, m.ay, ...at], ['armR', up ? 2.85 : swing ? 1.15 + Math.sin(t * 17) * 0.55 : arm - rest + air * 0.5, m.ay, ...at]); return out;
   }
   return { build, pose };
 }

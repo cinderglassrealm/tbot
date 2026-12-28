@@ -3,6 +3,7 @@ import asyncio, os, subprocess, sys
 from playwright.async_api import async_playwright
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); PORT = 8793; URL = f'http://localhost:{PORT}'; PICS = sys.argv[1] if len(sys.argv) > 1 else None
 # Phones draw 120 pictures a second; this slow test browser can't, so the game is told that's how much time passes between pictures
+LEGS = '''async(look)=>{const legs=async(look)=>{const g=__game,seen=[];for(let i=0;i<30;i++){await new Promise(r=>requestAnimationFrame(r));const l=g.legsOf(look);if(l)seen.push(l)}return [0,1,2,3].map(k=>Math.max(...seen.map(l=>l[k]))-Math.min(...seen.map(l=>l[k])))};return legs(look)}'''
 FAST = '(()=>{const R=window.requestAnimationFrame.bind(window);let t=performance.now();window.requestAnimationFrame=f=>R(()=>f(t+=8.3))})()'
 fails = []
 def check(name, ok, info=''):
@@ -63,7 +64,7 @@ async def main():
             await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5,yaw:3.0,pitch:-0.15,vy:0})'); await G(bob, 'Object.assign(P,{x:12.6,y:9.001,z:32.5,yaw:0.3,vy:0})')
             await bob.click('#btn-friends'); await bob.click('#p-look'); await bob.click('[data-tab="clothes"]'); await bob.click('[data-p="outfit"][data-i="2"]'); await bob.click('[data-p="shirt"][data-i="5"]'); await bob.click('#c-done'); blook = await G(bob, 'return s.look'); check('a friend sees your new look', await until(ann, '[...link.people.values()][0].look===a', blook)); await bob.tap('#btn-chat'); await bob.fill('#chat-input', 'Nice turnips <b>friend</b>!'); await bob.press('#chat-input', 'Enter')
             check('chat arrives as plain text', await until(ann, 'document.getElementById("chat-lines").textContent.includes("Nice turnips <b>friend</b>!")')); await ann.wait_for_timeout(900); await pic(ann, 'together')
-            await bob.keyboard.down('w'); await bob.wait_for_timeout(900); await bob.keyboard.up('w'); q = await G(bob, 'return [P.x,P.y,P.z]'); check('friends move', await until(ann, 'Math.hypot([...link.people.values()][0].at[0]-a[0],[...link.people.values()][0].at[2]-a[2])<0.3', q))
+            await bob.keyboard.down('w'); await bob.wait_for_timeout(500); r = await ann.evaluate(LEGS, blook); check('a friend\'s legs swing as they walk', r and max(r) > 0.3, r); await bob.keyboard.up('w'); q = await G(bob, 'return [P.x,P.y,P.z]'); check('friends move', await until(ann, 'Math.hypot([...link.people.values()][0].at[0]-a[0],[...link.people.values()][0].at[2]-a[2])<0.3', q))
             a1, a2 = await asyncio.gather(*[G(pg, 'return s.npcs.map(n=>[n.x,n.z]).concat(s.animals.map(n=>[n.x,n.z]))') for pg in (ann, bob)]); far = max(abs(x[0]-y[0]) + abs(x[1]-y[1]) for x, y in zip(a1, a2)); check('villagers and animals in the same spots', far < 2.5, far)      # they walk slowly here because the test browser is slow, but head for the same places
             check('same clock', abs(await G(ann, 'return s.timeMinutes') - await G(bob, 'return s.timeMinutes')) < 2)
 

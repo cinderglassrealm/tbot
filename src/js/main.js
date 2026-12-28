@@ -1971,13 +1971,13 @@ function updateSimulation(dt) {
   if (!Number.isFinite(player.camY)) player.camY = player.y; if (!Number.isFinite(player.seen) || !Number.isFinite(player.lastY)) player.seen = player.lastY = player.y;
   if (paused) { for (const cl of clouds) cl.x += cl.speed * dt; return; }
   if (link) state.timeMinutes = (clock.m + (Date.now() - clock.at) / 1000 * MINUTES_PER_SECOND) % 1440;   // friends share one clock, menus or not
-  else { if (state.modalOpen) return; state.timeMinutes = (state.timeMinutes + dt * MINUTES_PER_SECOND) % 1440; }
+  else { if (state.modalOpen) { player.pace = 0; return; } state.timeMinutes = (state.timeMinutes + dt * MINUTES_PER_SECOND) % 1440; }
   const still = state.modalOpen || !!(link && link.asleep);
   if (still) for (const k in keys) keys[k] = false;
   if (keys['KeyQ']) player.yaw += dt * 1.9;
   if (keys['KeyE']) player.yaw -= dt * 1.9;
 
-  let moving = false; if (still || fishing.active) trip = null;
+  let moving = false; player.pace = 0; if (still || fishing.active) trip = null;
   if (!fishing.active) {
     const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw), rightX = Math.cos(player.yaw), rightZ = -Math.sin(player.yaw);
     let inputFwd = still ? 0 : joyVec.y, inputRight = still ? 0 : joyVec.x;
@@ -1991,7 +1991,7 @@ function updateSimulation(dt) {
       const thr = toward ? Math.min(1, toward.left / (speed * dt)) : Math.min(1, ilen);      // stop right on the spot
       mx = (fwdX*(inputFwd/ilen)+rightX*(inputRight/ilen))*speed*thr;
       mz = (fwdZ*(inputFwd/ilen)+rightZ*(inputRight/ilen))*speed*thr;
-      player.walkPhase += dt * (11 * thr); player.faceTo = Math.atan2(-mx, -mz);
+      player.walkPhase += dt * (3 + 11 * thr); player.pace = Math.max(0.15, thr); player.faceTo = Math.atan2(-mx, -mz);
     }
     turnBody(dt);
 
@@ -2075,11 +2075,13 @@ function bodyOf(who, level) {
   return l[level] || Object.values(l)[0];                  // only one new shape a frame, so meeting a crowd never makes a hitch
 }
 // Draws somebody right away, with their shadow. `how` says what they're doing (see person.js); light is [how bright, lantern glow]
+const drawn = new Map();                 // tests only: how everybody was last drawn
 const LEVELS = [[7, 0.8], [16, 0.55], [1e9, 0.4]];
 function drawPerson(alphaArr, x, y, z, yaw, who, how, light = [1, 0], close = false) {
   const far = Math.hypot(x - lastEye[0], z - lastEye[2]), m = bodyOf(who, close ? 1 : LEVELS.find(l => far < l[0])[1]); if (!m) return; const k = m.size;
   gl.uniform2f(locWorld.uTint, light[0], light[1]); setupWorldBuffer(m.buf);
-  for (const [piece, tip, joint, lift] of people.pose(m, how)) { placeAt(x, y + lift * k, z, k); gl.uniform4f(locWorld.uTurn, Math.cos(yaw), Math.sin(yaw), Math.cos(tip), Math.sin(tip)); gl.uniform1f(locWorld.uJoint, joint); gl.drawArrays(gl.TRIANGLES, ...m.at[piece]); }
+  const now = people.pose(m, how); if (__TEST__) drawn.set(who, now);
+  for (const [piece, tip, joint, lift, back] of now) { placeAt(x + back * Math.sin(yaw) * k, y + lift * k, z + back * Math.cos(yaw) * k, k); gl.uniform4f(locWorld.uTurn, Math.cos(yaw), Math.sin(yaw), Math.cos(tip), Math.sin(tip)); gl.uniform1f(locWorld.uJoint, joint); gl.drawArrays(gl.TRIANGLES, ...m.at[piece]); }
   doneWorldBuffer(); placeAt(0, 0, 0, 1); pushShadowDisc(alphaArr, x, y, z, 0.50 * k);
 }
 
@@ -2088,7 +2090,7 @@ const friendsHere = () => link ? [...link.people.values()].filter(q => q.at && !
 function drawFriends(dyn, dynAlpha, tSec) {
   for (const q of friendsHere()) {
     const [x, y, z, yaw, flags] = q.at; if (Math.hypot(x - player.x, z - player.z) > 90) continue;
-    const from = dyn.length; q.go = (q.go || 0) + ((q.moving ? 1 : 0) - (q.go || 0)) * 0.18; drawPerson(dynAlpha, x, y, z, yaw, personFor(q.look), { walk: q.walk || 0, go: q.go, swing: !!(flags & 2), up: !!(flags & 4), bob: Math.sin(tSec*2.8 + q.uid)*0.008, t: tSec + q.uid * 3 }, state.indoor ? undefined : lightShade(x, y + 1, z)); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); if (!state.indoor) shadeFrom(dyn, from, x, y + 1, z);
+    const from = dyn.length; q.go = (q.go || 0) + ((q.moving ? 1 : 0) - (q.go || 0)) * 0.18; drawPerson(dynAlpha, x, y, z, yaw, personFor(q.look), { walk: q.walk || 0, go: q.go, run: q.go, swing: !!(flags & 2), up: !!(flags & 4), bob: Math.sin(tSec*2.8 + q.uid)*0.008, t: tSec + q.uid * 3 }, state.indoor ? undefined : lightShade(x, y + 1, z)); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); if (!state.indoor) shadeFrom(dyn, from, x, y + 1, z);
   }
 }
 function friendLabels() {
@@ -2477,7 +2479,8 @@ function landChanged() {
 }
 
 // ---- the character creator
-const myPose = (t) => { const to = Math.hypot(player.vx, player.vz) > 0.4 || (state.indoor && player.walkPhase !== player.lastWalk) ? 1 : 0; player.lastWalk = player.walkPhase; player.go = (player.go || 0) + (to - (player.go || 0)) * 0.18; return { walk: player.walkPhase, go: player.go, swing: player.swingTimer > 0, up: player.gliding, bob: Math.sin(t * 2.8) * 0.008, t }; };
+// How you're moving right now. pace is set in updateSimulation: 0 standing still, 1 full speed
+const myPose = (t) => { const p = player, k = 1 - Math.exp(-Math.min(0.1, Math.max(0, t - (p.posed ?? t))) * 14), near = (v, to) => (v || 0) + (to - (v || 0)) * k; p.posed = t; p.go = near(p.go, p.pace ? 1 : 0); p.run = near(p.run, p.pace || 0); p.air = near(p.air, p.onGround || state.indoor || Math.abs(p.vy) < 1.5 ? 0 : 1); return { walk: p.walkPhase, go: p.go, run: p.run, air: p.air, swing: p.swingTimer > 0, up: p.gliding, bob: Math.sin(t * 2.8) * 0.008, t }; };
 function setLook(l) { if (!l) return; state.look = l; if (link) link.saveStuff(true); saveNow(); online.saveLook(l); }
 const wardrobe = () => creator.open({ look: state.look, done: setLook });
 const creator = createCreator({ sfx: playSfx, opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; } });
@@ -2549,4 +2552,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
