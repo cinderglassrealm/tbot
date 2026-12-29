@@ -22,7 +22,7 @@ const server = await pack('src/server/worker.js', { format: 'esm', target: 'es20
 // Tailwind only includes the classes that appear in the page and the game code
 const twDir = path.dirname(find('tailwindcss/package.json'));
 const tw = await import(pathToFileURL(path.join(twDir, 'dist/lib.mjs')).href);
-const names = [...new Set((read('src/index.html') + read('src/js/main.js') + read('src/js/online.js') + read('src/js/life.js') + read('src/js/creator.js')).split(/[\s"'`<>=${}?]+/))].filter(n => n && n.length < 80);
+const names = [...new Set((read('src/index.html') + read('src/js/main.js') + read('src/js/online.js') + read('src/js/life.js') + read('src/js/creator.js') + read('src/js/map.js')).split(/[\s"'`<>=${}?]+/))].filter(n => n && n.length < 80);
 const css = (await tw.compile(fs.readFileSync(path.join(twDir, 'index.css'), 'utf8'), { base: twDir })).build(names).replace(/\n\s*/g, ' ');
 
 const page = read('src/index.html')

@@ -36,6 +36,7 @@ async def main():
 
             bob = await device(390, 780, True); await bob.wait_for_selector('#s-up'); await sign_up(bob, 'Bob', 1); await bob.click('#v-join'); await bob.fill('#q-in', code.lower()); await bob.click('#q-go')
             check('join with a code', await until(bob, 'link&&link.online')); check('they see each other', await until(ann, 'link.people.size===1') and await until(bob, 'link.people.size===1'))
+            await G(ann, 'g.enterFarmhouse()'); await G(bob, 'g.enterFarmhouse()'); check('meet inside the farmhouse', await until(ann, '[...link.people.values()].some(q=>q.at&&q.at[0]>1020&&q.at[0]<1040)')); await ann.wait_for_timeout(600); await pic(ann, 'house'); await G(ann, 'g.exitFarmhouse()'); await G(bob, 'g.exitFarmhouse()')
             check('same land', await G(ann, 'return w.seed') == await G(bob, 'return w.seed'))
 
             # a visitor can look but not dig; then the owner lets them build

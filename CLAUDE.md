@@ -11,6 +11,9 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `src/js/content.js`: every crop, wild find, bug, fish, dish, craft, skill and town project (pure data, shared with the server). `quests.js`: story, favors, daily requests. `folk.js`: villagers, what they say and like, their daily routes (worked out from the clock so all phones agree), and how they look (`is:`).
 - `src/js/looks.js`: every choice in the character creator (male and female, builds, faces, hair, hats, clothes, bags) and the short text a look is saved as. **Add new parts and choices only at the END of their lists**, or saved looks change. Shared with the server. `person.js`: draws any person from a look (pure shapes; `build` once, `pose` every frame). `creator.js`: the creator screen.
 - `src/js/life.js`: one player's progress (skills, Focus, quests, friendships, mail, collections) and all its screens. Buttons use `data-do="name|arg"`. Saved in `state.life`.
+- `src/js/places.js`: places that aren't part of the valley's own land (inside the farmhouse; later the cove and the Burrow). Each is a real piece of the same world far to the east (x 1000 and up), so digging, building, chests, friends and saving just work there. `state.place` / `state.indoor` come from where you stand. `world.canEdit` says what may be changed there. `goTo()` in main.js moves you between places.
+- `src/js/house.js`: draws the farmhouse shell (walls show only from inside, so the camera can stand outside) and the newer furniture. Size, wallpaper and floor are `valley.home`, changed by the `home` action. Bigger sizes grow toward the front, so furniture stays put.
+- `src/js/map.js`: the map. Where you've been is `state.life.seen` (one bit per chunk, as text), pins are `state.life.pins`. "Walk there" starts a `journey` in main.js: one `findWay` stretch after another, swimming if needed.
 - `src/js/wild.js`: forage and bugs, worked out from valley + day + place, so nothing is stored; each player gets their own. `music.js`: made-up-as-it-goes music.
 - `src/js/online.js`: sign-in screens, valley list, the live connection, friends panel, chat.
 - `src/server/worker.js`: accounts, valleys, invite codes (D1). `src/server/room.js`: `ValleyRoom`, one Durable Object per valley; owns the land, the clock and the day. `names.js`: name and chat filter.
@@ -48,7 +51,8 @@ Run all of these before pushing:
 ## Plan (agreed 2026-12-26)
 1. **Big diggable world**: done.
 2. **Playing together**: live 2026-12-26. Uses the approach from Mike's other game Oakharrow (repo `cinderglassrealm/cinderglass`, `_worker.js`): Cloudflare Worker, D1 for accounts, one Durable Object per valley, recovery codes, usage tracker. The server must own the world: players send actions, the server applies `setBlock` and tells everyone.
-3. **More to do**: big Palia-style pass done 2026-12-27 (skills, 77 finds, 7 villagers, 25 quests, cooking, crafting, furniture, glider, rain, the Old Turnip project). Still to come: more animals, deeper caves with monsters, more places to visit.
-4. **Phone polish**, then maybe the Play Store.
+3. **The big seven** (Mike, 2026-12-28: "Let's do it all"), published in batches: map and farmhouse (done), more animals and a pet, real caves, things to do with friends, a game for each festival, story chapter two with new villagers and a new place. He said to leave the egg-to-omelette profit alone.
+4. **Earlier**: big Palia-style pass done 2026-12-27 (skills, 77 finds, 7 villagers, 25 quests, cooking, crafting, furniture, glider, rain, the Old Turnip project). Still to come: more animals, deeper caves with monsters, more places to visit.
+5. **Phone polish**, then maybe the Play Store.
 
 How step 2 works: each player owns up to 3 valleys and invites up to 8 friends by code; friends can visit while the owner is away; time stops when nobody is on; the day ends when everyone online who can build is in bed; own money and items plus shared chests; visitors can't build until the owner lets them; no player fighting; accounts are separate from Oakharrow; the first account made is the admin (Admin button on the valley list: players, usage, reported chat).

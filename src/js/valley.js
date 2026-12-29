@@ -5,18 +5,20 @@
 // What belongs to the valley lives here. What belongs to one player (gold, bag, energy, tools) stays with the player.
 // `apply()` takes one action and returns { ok, why, got, note }. `got` is what the player gets to keep.
 // Everything that changed is collected in a "delta", which other players' phones load with `load()`.
-import { World, B, NON_SOLID, GEN_VERSION, NEW_IN_2, Y_MIN, hash3 } from './world.js';
+import { World, HOUSE_SPINS, B, NON_SOLID, GEN_VERSION, NEW_IN_2, Y_MIN, hash3 } from './world.js';
+import { HOUSE_SIZES, WALLS, FLOORS } from './places.js';
 import { CROPS, SEASON_CROPS, SEASON_DAYS, SUPPLIES, ITEMS, BUNDLES, plain, item, brewable, inGroup, bundleDone, rainOn } from './content.js';
 
 export const BUILDS = {
   planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
   beehives: B.BEEHIVE, scarecrows: B.SCARECROW, kegs: B.KEG, coops: B.COOP, chests: B.CHEST,
-  campfires: B.CAMPFIRE, fences: B.FENCE, chairs: B.CHAIR, tables: B.TABLE, benches: B.BENCH, lamps: B.LAMP, shelves: B.SHELF, pots: B.POT, rugs: B.RUG, beds: B.BED, hays: B.HAY, gnomes: B.GNOME
+  campfires: B.CAMPFIRE, fences: B.FENCE, chairs: B.CHAIR, tables: B.TABLE, benches: B.BENCH, lamps: B.LAMP, shelves: B.SHELF, pots: B.POT, rugs: B.RUG, beds: B.BED, hays: B.HAY, gnomes: B.GNOME,
+  stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB
 };
 // What a chest will take: anything in the bag, starred or not, seeds, and building supplies
 export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!item(k)) || k === 'seeds' || (k.startsWith('s_') && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2))) || (Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== 'chests'));
 export const inBag = (k) => !!item(k);          // goes in the pack rather than with the supplies
-export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST]);
+export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 export const CHEST_MAX = 9999, MAX_ANIMALS = 24;
 export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX]);
 export const MINUTES_PER_SECOND = 2.5;
@@ -38,8 +40,8 @@ export class Valley {
   constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.shrine = {}; this.fresh(seed); }
 
   fresh(seed) {
-    this.world.reset(seed); this.world.loadEdits([]);
-    for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {};
+    this.home = { lv: 1, wall: 0, floor: 0 }; this.world.houseLv = 1; this.world.reset(seed); this.world.loadEdits([]);
+    for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {}; for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
     this.day = 1; this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
     this.animals = [{ id: 'a1', kind: 'chicken', name: 'Clover', hearts: 1, pettedToday: false, readyDrop: false }, { id: 'a2', kind: 'sheep', name: 'Mallow', hearts: 1, pettedToday: false, readyDrop: false }];
     this.slimes = [{ id: 's1', hp: 2, alive: true }, { id: 's2', hp: 2, alive: true }];
@@ -52,7 +54,7 @@ export class Valley {
   toSave() {
     return {
       gen: GEN_VERSION, seed: this.world.seed, day: this.day, season: this.seasonIdx, minutes: this.minutes, festival: this.festival, animals: this.animals,
-      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine
+      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home
     };
   }
   fromSave(s, edits) {
@@ -61,11 +63,12 @@ export class Valley {
       const keep = []; for (let i = 0; i < flat.length; i += 2) { const x = cx * 16 + (flat[i] & 15), z = cz * 16 + ((flat[i] >> 4) & 15), y = (flat[i] >> 8) + Y_MIN; if (y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d)) keep.push(flat[i], flat[i + 1]); }
       return [cx, cz, keep];
     });
-    this.fresh(s.seed); this.world.loadEdits(edits); this.shrine = s.shrine || {};
+    this.fresh(s.seed); if (s.home) this.home = { ...this.home, ...s.home }; this.world.houseLv = this.home.lv; this.world.loadEdits(edits); this.shrine = s.shrine || {};
     Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map(a => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) { map.clear(); for (const [k, v] of list || []) map.set(k, v); }
+    if (!s.home) for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);                                   // from before the farmhouse had a real inside
     if (this.moved) for (const map of [this.crops, this.kegs, this.hives, this.chests]) for (const k of [...map.keys()]) { const [x, y, z] = k.split(',').map(Number), under = this.world.getBlock(x, y, z); if (map === this.crops ? this.world.getBlock(x, y - 1, z) !== B.TILLED && this.world.getBlock(x, y - 1, z) !== B.WET_TILLED : under !== B.KEG && under !== B.BEEHIVE && under !== B.CHEST) map.delete(k); }
   }
 
@@ -79,6 +82,7 @@ export class Valley {
   setHive(k, v) { this.put('h', this.hives, k, v); }
   setChest(k, v) { this.put('x', this.chests, k, v); }
   setSpin(k, r) { if (r) this.spins.set(k, r); else if (!this.spins.delete(k)) return; this.note('r', [k, r || 0]); }
+  setHome(h) { this.home = { ...this.home, ...h }; this.world.setHouse(this.home.lv); (this.delta || (this.delta = {})).m = { ...this.home }; }
   setShrine(id, v) { this.shrine[id] = v; this.note('o', [id, { ...v }]); }
   blessed(id) { return bundleDone(this.shrine, id); }
   rainy(day = this.day) { return rainOn(hash3, this.world.seed, day, this.seasonIdx); }
@@ -86,6 +90,7 @@ export class Valley {
 
   // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
   load(d) {
+    if (d.m) { this.home = d.m; this.world.setHouse(d.m.lv); }                    // first, so there's room for what comes next
     for (const [x, y, z, id] of d.b || []) this.world.setBlock(x, y, z, id);
     for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) for (const [k, v] of d[kind] || []) { if (v) map.set(k, v); else map.delete(k); }
     for (const [kind, list] of [['a', this.animals], ['s', this.slimes]]) for (const v of d[kind] || []) { const old = list.find(q => q.id === v.id); if (old) Object.assign(old, v); else list.push({ ...v }); }
@@ -107,6 +112,7 @@ export class Valley {
     }
     if (a.t === 'pet') d.a = this.animals.filter(q => q.id === a.id);
     if (a.t === 'slime') d.s = this.slimes.filter(q => q.id === a.id);
+    if (a.t === 'home') d.m = { ...this.home };
     if (a.t === 'offer') d.o = Object.entries(this.shrine);
     return d;
   }
@@ -295,6 +301,13 @@ const ACTIONS = {
     const need = Object.keys(BUNDLES[b].needs).find(g => inGroup(i, g) && ((v.shrine[b] || {})[g] || 0) < BUNDLES[b].needs[g]); if (!need) return no('full');
     const have = (v.shrine[b] || {})[need] || 0; if (n > BUNDLES[b].needs[need] - have) return no('full');
     v.setShrine(b, { ...v.shrine[b], [need]: have + n }); return { ok: true, need, finished: v.blessed(b) ? b : null };
+  },
+
+  // Changing the farmhouse: a new wallpaper or floor, or the next size up
+  home(v, { lv, wall, floor }) {
+    const h = {}; if (lv !== undefined) { if (lv !== v.home.lv + 1 || lv > HOUSE_SIZES.length) return no('huh'); h.lv = lv; }
+    if (wall !== undefined) { if (!whole(wall) || !WALLS[wall]) return no('huh'); h.wall = wall; } if (floor !== undefined) { if (!whole(floor) || !FLOORS[floor]) return no('huh'); h.floor = floor; }
+    if (!Object.keys(h).length) return no('huh'); v.setHome(h);
   },
 
   festival(v) {

@@ -5,6 +5,8 @@
 // Only changes are saved: the seed plus `edits` rebuilds any world exactly.
 // If generation ever changes, bump GEN_VERSION, because old edits sit on top of the old land.
 
+import { PLACES, placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, inHouse } from './places.js';
+
 export const GEN_VERSION = 2;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town
 // Where version 2 put new buildings. Changes made there in older valleys are dropped so nothing pokes through the walls.
 export const NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
@@ -19,7 +21,8 @@ export const B = {
   BEEHIVE: 26, SCARECROW: 27, COOP: 28, FESTIVAL_BOOTH: 29,
   SNOW: 30, DEEPSTONE: 31, CHEST: 32,
   CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
-  SHRINE: 50, BOARD: 51, MAILBOX: 52
+  SHRINE: 50, BOARD: 51, MAILBOX: 52, STOVE: 53, FIREPLACE: 54, SOFA: 55, PICTURE: 56, PLANT: 57, CLOCK: 58, TUB: 59,
+  FERRY: 60, HATCH: 61
 };
 
 export const CHUNK = 16;
@@ -29,7 +32,7 @@ export const WORLD_LIMIT = 512;      // the world runs from -512 to 511 in x and
 export const SEA_LEVEL = 8;          // water blocks sit at this height
 const HOME = 36;                     // the farm and town fill x and z from 0 to 35
 
-export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG]);
+export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG, B.PICTURE]);
 const table = (ids) => { const t = new Uint8Array(256); ids.forEach(i => { t[i] = 1; }); return t; };
 // Drawn as whole cubes that hide what is behind them
 export const IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
@@ -37,7 +40,7 @@ export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.ST
 // Land as nature made it. It is drawn as smooth ground; things people build stay square.
 export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
-LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9;
+LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 8;
 
 // Blocks the daily update has to find again (watering, sprinklers, coops)
 const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
@@ -175,12 +178,26 @@ function buildHome(seed) {
   return { cells, trees };
 }
 
+// Is there anything at all out there? (Only for the places in places.js; everything else to the east is nothing)
+function hasLand(x, z) { const p = PLACES[placeOf(x, z)]; return !!p && x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d; }
+
+// Inside the farmhouse: floor and walls nobody can dig, and the furniture you start with
+export const HOUSE_SPINS = [['1026,9,6', 1], ['1032,9,7', 2]];
+function furnish(set, lv) {
+  const [w, d] = houseSize(lv), X = HOUSE_X, Z = HOUSE_Z, Y = HOUSE_Y;
+  for (let x = X - 1; x <= X + w; x++) for (let z = Z - 1; z <= Z + d; z++) { set(x, Y - 1, z, B.HOUSE_PART); if (x < X || x >= X + w || z < Z || z >= Z + d) for (let y = Y; y < Y + 5; y++) set(x, y, z, B.HOUSE_PART); }
+  for (const x of [X + 3, X + 4]) for (const y of [Y, Y + 1]) set(x, y, Z + d, B.DOOR);
+  set(X + 3, Y, Z, B.FIREPLACE); set(X + 5, Y, Z, B.STOVE); set(X, Y, Z, B.SHELF); set(X, Y, Z + 4, B.BED); set(X + 7, Y, Z, B.PLANT);
+  for (let x = X + 2; x <= X + 4; x++) for (let z = Z + 3; z <= Z + 4; z++) set(x, Y, z, B.RUG);
+  set(X + 6, Y, Z + 4, B.TABLE); set(X + 6, Y + 1, Z + 4, B.TORCH); set(X + 6, Y, Z + 3, B.CHAIR); set(X + 6, Y, Z + 5, B.CHAIR); set(X + 1, Y + 1, Z, B.PICTURE);
+}
+
 // ---------------------------------------------------------------- the world itself
 const chunkKey = (cx, cz) => (cx + 2048) * 4096 + (cz + 2048);
 export const cellIndex = (lx, y, lz) => lx + lz * CHUNK + (y - Y_MIN) * CHUNK * CHUNK;
 
 export class World {
-  constructor(seed = 1) { this.reset(seed); this.onChange = null; }
+  constructor(seed = 1) { this.houseLv = 1; this.onChange = null; this.onRemake = null; this.reset(seed); }
 
   reset(seed) {
     this.seed = seed >>> 0;
@@ -209,11 +226,21 @@ export class World {
 
   getBlock(x, y, z) {
     if (y > Y_MAX) return B.AIR;
-    if (y < Y_MIN || x < -WORLD_LIMIT || x >= WORLD_LIMIT || z < -WORLD_LIMIT || z >= WORLD_LIMIT) return B.DEEPSTONE;
+    if (y < Y_MIN || !this.within(x, z)) return B.DEEPSTONE;
     return this.chunk(x >> 4, z >> 4).data[(x & 15) + (z & 15) * 16 + (y - Y_MIN) * 256];
   }
 
-  canEdit(x, y, z) { return y > Y_MIN && y <= Y_MAX && x >= -WORLD_LIMIT && x < WORLD_LIMIT && z >= -WORLD_LIMIT && z < WORLD_LIMIT; }
+  within(x, z) { return x < 1000 ? x >= -WORLD_LIMIT && x < WORLD_LIMIT && z >= -WORLD_LIMIT && z < WORLD_LIMIT : hasLand(x, z); }
+  canEdit(x, y, z) {
+    if (y <= Y_MIN || y > Y_MAX || !this.within(x, z)) return false; if (x < 1000) return true;
+    const p = placeOf(x, z); return p === 'house' ? inHouse(this.houseLv, x, z) && y >= HOUSE_Y && y < HOUSE_Y + 4 : false;
+  }
+  // The house got bigger: make its rooms again. What's in them stays, because that's kept as changes
+  setHouse(lv) { if (lv === this.houseLv) return; this.houseLv = lv; this.remake(HOUSE_X, HOUSE_Z, HOUSE_X + 29, HOUSE_Z + 29); }
+  remake(x0, z0, x1, z1) {
+    for (let cx = x0 >> 4; cx <= x1 >> 4; cx++) for (let cz = z0 >> 4; cz <= z1 >> 4; cz++) this.forget(cx, cz);
+    if (this.onRemake) this.onRemake(x0 >> 4, z0 >> 4, x1 >> 4, z1 >> 4);
+  }
 
   setBlock(x, y, z, id) {
     if (!this.canEdit(x, y, z)) return false;
@@ -245,7 +272,25 @@ export class World {
     return t && this.getBlock(x, t.y, z) === B.WOOD ? t : null;
   }
 
+  // A piece of one of the places in places.js: empty, except for what's built there
+  generatePlace(cx, cz, key) {
+    const c = { cx, cz, data: new Uint8Array(CHUNK_CELLS), tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null }, x0 = cx * 16, z0 = cz * 16;
+    const set = (x, y, z, id) => { if (x >= x0 && x < x0 + 16 && z >= z0 && z < z0 + 16) c.data[cellIndex(x - x0, y, z - z0)] = id; };
+    if (hasLand(x0, z0)) { const p = placeOf(x0, z0); if (p === 'house') furnish(set, this.houseLv); }
+    return this.finish(c, key);
+  }
+  // Puts changes on top, and works out what sunlight and the daily update need to know
+  finish(c, key) {
+    const { data } = c, x0 = c.cx * 16, z0 = c.cz * 16, e = this.edits.get(key);
+    for (let i = 0; i < 256; i++) { let y = HEIGHT - 1; while (y > 0 && !NATURAL[data[i + y * 256]]) y--; c.land[i] = NATURAL[data[i + y * 256]] ? y + 1 : 0; }      // how high the untouched ground is, so the smooth hills don't move when somebody digs
+    if (e) for (const [i, id] of e.cells) data[i] = id;
+    for (let i = 0; i < CHUNK_CELLS; i++) if (IS_TRACKED[data[i]]) this.tracked.get(data[i]).add(`${x0 + (i & 15)},${Y_MIN + (i >> 8)},${z0 + ((i >> 4) & 15)}`);
+    for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) this.updateTop(c, lx, lz);
+    return c;
+  }
+
   generate(cx, cz, key) {
+    if (cx * 16 >= 1000) return this.generatePlace(cx, cz, key);
     const seed = this.seed, data = new Uint8Array(CHUNK_CELLS), x0 = cx * 16, z0 = cz * 16;
     const c = { cx, cz, data, tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null };
     const rng = makeRng(Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663) ^ Math.imul(seed, 83492791));
@@ -324,13 +369,7 @@ export class World {
       }
     }
 
-    // How high the untouched ground is, so the smooth hills don't move when somebody digs
-    for (let i = 0; i < 256; i++) { let y = HEIGHT - 1; while (y > 0 && !NATURAL[data[i + y * 256]]) y--; c.land[i] = y + 1; }
-    const e = this.edits.get(key);
-    if (e) for (const [i, id] of e.cells) data[i] = id;
-    for (let i = 0; i < CHUNK_CELLS; i++) if (IS_TRACKED[data[i]]) this.tracked.get(data[i]).add(`${x0 + (i & 15)},${Y_MIN + (i >> 8)},${z0 + ((i >> 4) & 15)}`);
-    for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) this.updateTop(c, lx, lz);
-    return c;
+    return this.finish(c, key);
   }
 
   // Sunlight and lantern light (0 to 1) in one cell, from the last time its chunk was lit

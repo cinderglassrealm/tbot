@@ -158,7 +158,7 @@ export function createOnline(game) {
       }
       else if (m.t === 'land') { land.push(...m.l); if (m.end) arrive(); }
       else if (!me.ready) return;
-      else if (m.t === 'p') { const q = me.people.get(m.u); if (q) q.to = m.p; }
+      else if (m.t === 'p') { const q = me.people.get(m.u); if (q) { q.to = m.p; if (!q.at) q.at = m.p.slice(); } }
       else if (m.t === 'd') game.changed(m.d);
       else if (m.t === 'r') { const w = waiting.get(m.n); waiting.delete(m.n); if (m.d) game.changed(m.d); if (m.fix) game.changed(m.fix); if (!w) return; if (m.r.ok) { game.keep(m.r); if (w.done) w.done(m.r); } else { if (w.undo) w.undo(); if (!w.quiet || m.r.why !== 'gone') game.toast(whyText(m.r.why), 'warn'); } game.refresh(); }
       else if (m.t === 'in') { const old = me.people.get(m.p.u); if (m.p.u === me.uid) return; if (!old) game.toast(`👋 ${m.p.n} is here!`, 'good'); if (!old && me.role === 2 && m.p.r === 0) game.toast(`Tap Friends to let ${m.p.n} build.`, 'info'); person(m.p); count(); }

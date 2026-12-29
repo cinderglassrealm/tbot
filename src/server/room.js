@@ -108,10 +108,10 @@ export class ValleyRoom {
 
     if (m.t === 'p') {                                                  // moved
       if (!Array.isArray(m.p)) return;
-      p.at = [num(m.p[0], -512, 512), num(m.p[1], -40, 80), num(m.p[2], -512, 512), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0]; keep();
+      p.at = [num(m.p[0], -512, 4000), num(m.p[1], -40, 80), num(m.p[2], -512, 1400), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0]; keep();
       this.all({ t: 'p', u: p.uid, p: p.at }, ws);
     } else if (m.t === 'a') {                                           // did something
-      const indoors = p.at && (p.at[4] & 1), spot = p.at && !indoors ? { x: p.at[0], y: p.at[1], z: p.at[2] } : {};
+      const spot = p.at ? { x: p.at[0], y: p.at[1], z: p.at[2] } : {};
       const tooFast = this.tooFast(p.uid), r = tooFast ? { ok: false, why: 'fast' } : this.valley.apply(m.a, { trusted: p.role > 0, ...spot }), d = this.valley.takeDelta();
       if (d) { this.stateDirty = true; this.later(); if (d.v) d.v.minutes = this.minutes(); this.all({ t: 'd', d, u: p.uid }, ws); }
       this.send(ws, { t: 'r', n: m.n, r, d: d || undefined, fix: r.ok ? undefined : this.valley.truthNear(m.a || {}) });

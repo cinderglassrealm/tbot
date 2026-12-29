@@ -65,6 +65,10 @@
         🌿 Step Back Outside
       </button>
 
+      <button id="decorate-btn" class="hidden hud-glass rounded-xl px-3 py-1.5 text-xs font-bold text-amber-200 border border-amber-400/50 self-start cursor-pointer">
+        🛋️ Decorate
+      </button>
+
       <!-- Way home, shown when far from the farm -->
       <button id="home-pill" class="hidden hud-glass rounded-xl px-3 py-1.5 text-xs font-bold text-amber-200 border border-amber-400/50 self-start cursor-pointer whitespace-nowrap" title="Go back to your farmhouse">
         <span id="home-arrow" class="inline-block">⬆️</span> <span id="home-text">Home</span>
@@ -81,6 +85,9 @@
       <button id="btn-friends" class="hidden hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Friends, invite code and your shirt">
         <span>👥</span><span class="hidden sm:inline">Friends</span>
         <span id="friends-count" class="bg-sky-300 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">1</span>
+      </button>
+      <button id="btn-map" class="hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Map (M)" aria-label="Map">
+        <span>🗺️</span><span class="hidden sm:inline">Map</span>
       </button>
       <button id="btn-pack" class="hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="View Pack & Eat Meals">
         <span>🎒</span><span class="hidden sm:inline">Bag</span>
@@ -150,6 +157,19 @@
     <div class="absolute bottom-[34%] left-1/2 -translate-x-1/2 hud-glass rounded-2xl px-4 py-2 text-sm font-bold text-center pointer-events-none whitespace-nowrap">Hold to lift · let go to drop</div>
     <button id="reel-stop" class="absolute top-[18%] right-[14%] sm:right-[30%] text-white/80 text-xs underline p-1 cursor-pointer">Let it go</button>
   </div>
+
+  <!-- The map -->
+  <div id="map" class="hidden fixed inset-0 z-40 bg-[#e9dcc0]" role="dialog" aria-label="Map">
+    <canvas id="map-canvas" class="absolute inset-0 w-full h-full" style="touch-action:none"></canvas>
+    <div id="map-pins" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+    <div class="absolute top-3 left-3 hud-glass rounded-2xl px-3.5 py-2 text-sm font-bold pointer-events-none">🗺️ Map <span class="font-normal text-white/75 text-xs">Tap a spot</span></div>
+    <button id="map-x" class="absolute top-3 right-3 hud-glass w-11 h-11 rounded-2xl text-lg cursor-pointer" aria-label="Close the map">✕</button>
+    <div class="absolute right-3 top-1/2 -translate-y-1/2 flex flex-col gap-2">
+      <button id="map-in" class="hud-glass w-11 h-11 rounded-2xl text-xl cursor-pointer" aria-label="Zoom in">+</button><button id="map-out" class="hud-glass w-11 h-11 rounded-2xl text-xl cursor-pointer" aria-label="Zoom out">−</button><button id="map-me" class="hud-glass w-11 h-11 rounded-2xl text-lg cursor-pointer" aria-label="Show me">🎯</button>
+    </div>
+    <div id="map-sheet" class="hidden absolute bottom-4 inset-x-3 mx-auto max-w-md hud-glass rounded-2xl p-3 !bg-slate-900/90"></div>
+  </div>
+  <div id="curtain" class="fixed inset-0 z-[35] bg-[#1c1518] pointer-events-none" style="opacity:0"></div>
 
   <!-- Learning something, and big news -->
   <div id="xp-chip" class="hidden fixed bottom-[262px] right-3 sm:bottom-auto sm:top-16 z-20 hud-glass rounded-xl px-2.5 py-1.5 w-36 pointer-events-none"></div>

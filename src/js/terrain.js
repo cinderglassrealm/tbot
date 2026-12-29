@@ -1,6 +1,5 @@
 // Draws the block world around the player: makes chunks as they come into view, remakes the ones that change,
 // and skips the ones the camera can't see.
-import { CHUNK, WORLD_LIMIT } from './world.js';
 import { buildChunkMesh } from './mesher.js';
 
 const HIGH = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
@@ -128,7 +127,6 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
 
   const meshes = new Map(), urgent = new Set(), lazy = new Set();
   const keyOf = (cx, cz) => cx + ',' + cz;
-  const edge = WORLD_LIMIT / CHUNK;
   let radius = 5, ring = [], visible = [];
 
   function setRadius(r) {
@@ -149,6 +147,7 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
   function build(cx, cz) {
     const k = keyOf(cx, cz), r = buildChunkMesh(world, cx, cz, tiles), m = meshes.get(k) || { cx, cz };
     m.solid = upload(m.solid, r.solid); m.solidQuads = r.solidQuads; m.clear = upload(m.clear, r.clear); m.clearQuads = r.clearQuads; m.yLo = r.yLo; m.yHi = r.yHi + 7;
+    if (cx * 16 >= 1000) { m.yLo = 0; m.yHi = Math.max(m.yHi, 56); }                 // the farmhouse has furniture but no blocks of land
     meshes.set(k, m); urgent.delete(k); lazy.delete(k); decorate(m);
   }
 
@@ -171,7 +170,7 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
     let missing = 0;
     for (const [dx, dz] of ring) {
       const x = cx + dx, z = cz + dz;
-      if (x < -edge || x >= edge || z < -edge || z >= edge || meshes.has(keyOf(x, z))) continue;
+      if (!world.within(x * 16, z * 16) || meshes.has(keyOf(x, z))) continue;
       if (performance.now() - t0 > budgetMs) { missing++; continue; }
       build(x, z);
     }
@@ -210,7 +209,7 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
   const end = () => { for (const n in a) gl.disableVertexAttribArray(a[n]); };
 
   return {
-    setRadius, update, changed, decorChanged, cull, meshes,
+    setRadius, update, changed, remade(x0, z0, x1, z1) { for (const m of meshes.values()) if (m.cx >= x0 && m.cx <= x1 && m.cz >= z0 && m.cz <= z1) urgent.add(keyOf(m.cx, m.cz)); }, decorChanged, cull, meshes,
     get radius() { return radius; },
     get visible() { return visible; },
     allDecorChanged() { for (const m of meshes.values()) m.decorOld = true; },

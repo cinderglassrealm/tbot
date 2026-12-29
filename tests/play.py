@@ -79,7 +79,15 @@ async def main():
 
         # indoors, festival, night's sleep, reset
         await G('g.interactTarget({type:"block",x:10,y:9,z:16,nx:1,ny:0,nz:0,block:B.DOOR})'); check('go indoors', await G('return s.indoor'))
+        r = await G('''s.inv.sofas=1;s.gold=5000;s.inv.planks=300;g.selectSlot(g.getHotbarSlots().findIndex(q=>q.id==='sofas'));g.interactTarget({type:'block',x:1031,y:8,z:7,nx:0,ny:1,nz:0,block:w.getBlock(1031,8,7)});return [w.getBlock(1031,9,7)===B.SOFA,s.inv.sofas]'''); check('furnish the house', r == [True, 0], r)
+        await pg.click('#decorate-btn'); await pg.click('[data-do="wall|4"]'); await pg.click('[data-do="grow"]'); r = await G('return [g.valley.home.wall,g.valley.home.lv,s.gold,s.inv.planks,w.getBlock(1031,9,7)===B.SOFA]'); check('new walls and a bigger house', r == [4, 2, 4400, 240, True], r); await pg.click('[data-do="close"]')
+        await G('P.x=1030;P.z=9.5;P.yaw=0;P.pitch=-.7;g.selectSlot(0)'); await pg.wait_for_timeout(500); await click(1028.5, 9, 7.5); await pg.wait_for_timeout(2500); r = await G('return [P.x,P.y,P.z]'); check('tap to walk indoors', abs(r[0]-1028.5) < .3 and abs(r[2]-7.5) < .3 and abs(r[1]-9) < .1, r)
         await pg.click('#indoor-exit-btn'); await pg.wait_for_timeout(300); check('come back out', await G('return !s.indoor&&!g.collidesPlayer(P.x,P.y,P.z)'))
+        await G('Object.assign(P,{x:12.5,y:9.001,z:20.5,vy:0});while(g.collidesPlayer(P.x,P.y,P.z))P.y++'); await pg.click('#btn-map'); await pg.wait_for_timeout(700); q = await pg.evaluate('()=>__game.map.toScreen(24.5,21.5)'); await pg.mouse.click(q[0], q[1]); await pg.click('[data-m="pin"]'); await pg.wait_for_timeout(200); await pg.mouse.click(q[0], q[1] - 8); await pg.click('[data-m="walk"]')
+        for _ in range(40):
+            await pg.wait_for_timeout(500); r = await G('return [P.x,P.z,!!g.journey,s.life.pins.length,s.modalOpen,s.life.seen.length]')
+            if not r[2]: break
+        check('walk somewhere from the map', abs(r[0]-24.5) < 2.5 and abs(r[1]-21.5) < 2.5 and r[3] == 1 and not r[4] and r[5] > 600, r)
         gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[data-do="journal|story"]'); await pg.click('[data-do="festival"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
         await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[data-do="festival"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') >= gold + 300); await pg.keyboard.press('Escape')
         await pg.keyboard.press('n'); await pg.wait_for_timeout(400); check('sprinkler waters overnight', await G('return w.getBlock(12,8,24)===B.WET_TILLED'))
