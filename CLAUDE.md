@@ -13,6 +13,8 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - `src/js/life.js`: one player's progress (skills, Focus, quests, friendships, mail, collections) and all its screens. Buttons use `data-do="name|arg"`. Saved in `state.life`.
 - `src/js/places.js`: places that aren't part of the valley's own land (inside the farmhouse; later the cove and the Burrow). Each is a real piece of the same world far to the east (x 1000 and up), so digging, building, chests, friends and saving just work there. `state.place` / `state.indoor` come from where you stand. `world.canEdit` says what may be changed there. `goTo()` in main.js moves you between places.
 - `src/js/house.js`: draws the farmhouse shell (walls show only from inside, so the camera can stand outside) and the newer furniture. Size, wallpaper and floor are `valley.home`, changed by the `home` action. Bigger sizes grow toward the front, so furniture stays put.
+- `src/js/burrow.js`: the Burrow, 20 cave floors under the mine (trapdoor at 31,3,2). `floorPlan(seed, day, n)` works out a whole floor; it changes every night (`world.setDay`), and changes made there are thrown away (server too). Creatures: `FOES`; the server only keeps how much puff each has left (`valley.foes`, action `bonk`). Hearts are per player and only on the phone. Treasure chests are per player per day. Walls between you and the camera aren't drawn (`uCut` in terrain.js, and the same sum in `pickTarget`).
+- `src/js/critters.js`: draws animals, pets and creatures from round shapes in separate pieces, kept on the graphics chip. `ANIMALS` in content.js says what each farm animal costs, gives and where it wanders. A pet is `state.life.pet`; the server sends friends a short text of it (`card().e`), and every phone works out where pets walk.
 - `src/js/map.js`: the map. Where you've been is `state.life.seen` (one bit per chunk, as text), pins are `state.life.pins`. "Walk there" starts a `journey` in main.js: one `findWay` stretch after another, swimming if needed.
 - `src/js/wild.js`: forage and bugs, worked out from valley + day + place, so nothing is stored; each player gets their own. `music.js`: made-up-as-it-goes music.
 - `src/js/online.js`: sign-in screens, valley list, the live connection, friends panel, chat.
@@ -32,7 +34,7 @@ It began as "Hearthblock Valley" (made with Antigravity). He disliked that name:
 - Focus (the old energy bar) **never blocks** anything; it only makes learning faster. Keep it that way.
 - Seasons are 7 days; the 7th is the festival. Out-of-season crops wait, they don't die. Rain comes from `valley.rainy()`.
 - A thing with `*` on its key is the starred version. Use `item(k)`, `plain(k)`, `life.have/give/spend`.
-- `GEN_VERSION` 2 added buildings to town; `NEW_IN_2` lists where, and older valleys drop edits there.
+- `GEN_VERSION` 2 added buildings to town; `NEW_IN_2` lists where, and older valleys drop edits there. For later versions add the exact cells to `NEW_CELLS`.
 - A player has one look for every valley: the server keeps it with the account (`looks` table, `POST /api/look`) and sends it in `hi`; `state.look` is this device's copy. Anyone without one is asked at sign-up, or once inside.
 - People stay on the graphics chip (`drawPerson`, `bodyOf`): fewer points further away, and only one new shape a frame. Don't push them into the per-frame lists; a crowd got 10 times slower that way.
 - Selling is in the bag (`sellNow`, `unsell` in life.js): one, all, or a group, with Undo for three minutes. Spare blocks and furniture sell at `SPARE` prices in content.js, always below what they cost to buy or make. Seeds can't be sold.
@@ -51,7 +53,7 @@ Run all of these before pushing:
 ## Plan (agreed 2026-12-26)
 1. **Big diggable world**: done.
 2. **Playing together**: live 2026-12-26. Uses the approach from Mike's other game Oakharrow (repo `cinderglassrealm/cinderglass`, `_worker.js`): Cloudflare Worker, D1 for accounts, one Durable Object per valley, recovery codes, usage tracker. The server must own the world: players send actions, the server applies `setBlock` and tells everyone.
-3. **The big seven** (Mike, 2026-12-28: "Let's do it all"), published in batches: map and farmhouse (done), more animals and a pet, real caves, things to do with friends, a game for each festival, story chapter two with new villagers and a new place. He said to leave the egg-to-omelette profit alone.
+3. **The big seven** (Mike, 2026-12-28: "Let's do it all"), published in batches: map and farmhouse (done), more animals and a pet, real caves (done), things to do with friends, a game for each festival, story chapter two with new villagers and a new place. He said to leave the egg-to-omelette profit alone.
 4. **Earlier**: big Palia-style pass done 2026-12-27 (skills, 77 finds, 7 villagers, 25 quests, cooking, crafting, furniture, glider, rain, the Old Turnip project). Still to come: more animals, deeper caves with monsters, more places to visit.
 5. **Phone polish**, then maybe the Play Store.
 

@@ -44,4 +44,22 @@ for (const seed of [1, 9, 4242, 123456789, 1999999999]) {                    // 
   const v3 = new Valley(1); v3.fromSave(JSON.parse(JSON.stringify(v.toSave())), JSON.parse(JSON.stringify(w.saveEdits()))); assert.equal(v3.world.getBlock(1030, 9, 8), B.CHEST); assert.equal(v3.world.getBlock(1031, 9, 2), B.AIR); assert.equal(v3.home.lv, 2); assert.equal(v3.world.getBlock(1036, 9, 9), B.SOFA); assert.equal(v3.spins.get('1036,9,9'), 2);
   const old = JSON.parse(JSON.stringify(v.toSave())); delete old.home; v3.fromSave(old, []); assert.equal(v3.home.lv, 1); assert.equal(w.getBlock(700, 9, 0), B.DEEPSTONE, 'nothing between places'); for (let i = 0; i < 9; i++) v3.newDay();
 }
+// the Burrow: every floor can be finished, changes by the night, and the creatures keep count
+{
+  const { Valley } = await import('../src/js/valley.js'), { floorPlan, toWorld, SIZE, WALL_TOP } = await import('../src/js/burrow.js'), me = { trusted: true };
+  let troves = 0; for (const seed of [1, 77, 123456]) for (const day of [1, 9]) for (let n = 1; n <= 20; n++) {
+    const p = floorPlan(seed, day, n), v = new Valley(seed); v.world.day = day; const w = v.world, seen = new Set(), todo = [[p.start.x, p.start.z]], [X, Z] = toWorld(n, 0, 0), walk = (x, z) => [B.AIR, B.WATER, B.TORCH].includes(w.getBlock(X + x, 9, Z + z)) && w.getBlock(X + x, 10, Z + z) === B.AIR && w.getBlock(X + x, 8, Z + z) !== B.AIR;
+    assert(walk(p.start.x, p.start.z), 'room to stand'); while (todo.length) { const [x, z] = todo.pop(), k = x + ',' + z; if (seen.has(k) || !walk(x, z)) continue; seen.add(k); todo.push([x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]); }
+    const reach = (x, z) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => seen.has((x + a) + ',' + (z + b))); assert(reach(p.start.x, p.start.z - 1), 'ladder'); if (n < 20) assert(reach(p.end.x, p.end.z), `trapdoor on floor ${n}, seed ${seed}, day ${day}`); if (n % 5 === 0) assert(p.trove && reach(p.trove.x, p.trove.z), 'big treasure in the open'); if (p.trove) troves++;
+    assert(p.foes.length >= 3, 'somebody lives here'); for (const f of p.foes) assert(seen.has(f.x + ',' + f.z), 'on open ground'); for (let i = 0; i < SIZE; i += 7) assert.equal(w.canEdit(X, 9, Z + i), false, 'the edge holds'); assert.equal(w.canEdit(X + 20, 8, Z + 20), false); assert.equal(w.canEdit(X + 20, WALL_TOP, Z + 20), false);
+  }
+  assert(troves > 50, 'treasure about: ' + troves);
+  const v = new Valley(77), w = v.world, p = floorPlan(77, 1, 3), f = p.foes[0], id = f.id, [X, Z] = toWorld(3, 0, 0); let r, n = 0; assert.equal(v.apply({ t: 'bonk', id, lv: 1 }, { trusted: false, x: 5, y: 9, z: 5 }).why, 'far');
+  do { r = v.apply({ t: 'bonk', id, lv: 1 }, { trusted: false, x: X + f.x, y: 9, z: Z + f.z }); n++; assert(r.ok); } while (!r.popped); assert.equal(n, f.hp); assert(r.got); assert.equal(v.apply({ t: 'bonk', id, lv: 1 }, me).ok, false); for (const bad of ['99:1', '3:9', 'x', null, 7]) assert.equal(v.apply({ t: 'bonk', id: bad, lv: 1 }, me).ok, false);
+  const c = p.things.find(q => q[2] === B.CRYSTAL), cr = v.apply({ t: 'dig', x: X + c[0], y: 9, z: Z + c[1], lv: 1 }, me); assert.deepEqual(cr.got.pack, { mossagate: 1 }); assert.equal(v.apply({ t: 'place', x: X + c[0], y: 9, z: Z + c[1], i: 'chests' }, me).why, 'burrow'); assert(v.apply({ t: 'place', x: X + c[0], y: 9, z: Z + c[1], i: 'torches' }, me).ok);
+  const again = new Valley(1); again.fromSave(JSON.parse(JSON.stringify(v.toSave())), JSON.parse(JSON.stringify(w.saveEdits()))); assert.equal(again.foes.get(id), 0); assert.equal(again.world.getBlock(X + c[0], 9, Z + c[1]), B.TORCH);
+  v.takeDelta(); v.newDay(); again.load(v.takeDelta()); for (const q of [v, again]) { assert.equal(q.foes.size, 0); assert.equal(q.world.day, 2); assert(![...q.world.edits.values()].some(e => e.cx * 16 >= 3000), 'yesterday is gone'); } assert.equal(again.world.getBlock(X + 20, 9, Z + 20), w.getBlock(X + 20, 9, Z + 20));
+  for (const kind of ['cow', 'goat', 'duck']) { assert(v.apply({ t: 'animal', kind }, me).ok); } v.newDay(); r = v.apply({ t: 'pet', id: v.animals.find(a => a.kind === 'cow').id }, me); assert.deepEqual(r.got, { pack: { milk: 1 } }); assert.equal(v.apply({ t: 'animal', kind: 'constructor' }, me).ok, false);
+  const old = v.toSave(); old.gen = 2; again.fromSave(old, [[1, 0, [15 + 2 * 16 + (3 + 32) * 256, B.CHEST]]]); assert.equal(again.world.getBlock(31, 3, 2), B.HATCH, 'the way down is there in older valleys');
+}
 console.log('world tests pass');

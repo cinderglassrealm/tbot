@@ -66,7 +66,9 @@ export const FISH = {
   pike:      { name: 'Glass Pike',       icon: '🐟', sell: 150, where: ['wild'], odds: 3, pull: 0.75, note: 'You can see what it had for lunch.' },
   lanternfish:{ name: 'Lanternfish',     icon: '🐠', sell: 170, where: ['wild'], hours: [20, 5], odds: 3, pull: 0.65, note: 'Reads after bedtime.' },
   lord:      { name: 'Lord Bubblesworth',icon: '👑', sell: 500, where: ['pond'], rain: true, odds: 1.5, pull: 0.95, level: 5, note: 'The pond has a landlord.' },
-  boot:      { name: 'Somebody\'s Boot', icon: '🥾', sell: 5, where: ['pond', 'river', 'wild'], odds: 2, pull: 0.05, note: 'Left foot. Bram has been looking for it.' }
+  blinkless: { name: 'Blinkless',        icon: '🐟', sell: 135, where: ['cave'], odds: 7, pull: 0.5, note: 'No eyes. Excellent listener.' },
+  ghostcarp: { name: 'Ghost Carp',       icon: '👻', sell: 210, where: ['cave'], odds: 4, pull: 0.7, note: 'Not actually a ghost. It gets asked a lot.' },
+  boot:      { name: 'Somebody\'s Boot', icon: '🥾', sell: 5, where: ['pond', 'river', 'wild', 'cave'], odds: 2, pull: 0.05, note: 'Left foot. Bram has been looking for it.' }
 };
 export const MINERALS = {
   copper:    { name: 'Copper Ore',       icon: '🟠', sell: 25, note: 'Near the top. Bram calls it breakfast.' },
@@ -76,13 +78,30 @@ export const MINERALS = {
   amethyst:  { name: 'Amethyst',         icon: '🟣', sell: 140, note: 'Turns up while digging stone.' },
   sunstone:  { name: 'Sunstone',         icon: '🔶', sell: 190, note: 'Still warm from somewhere.' },
   starquartz:{ name: 'Star Quartz',      icon: '💎', sell: 320, note: 'Fell up instead of down.' },
-  relic:     { name: 'Old Turnip Coin',  icon: '🪙', sell: 60, note: 'Stamped with a turnip. In deep stone.' }
+  relic:     { name: 'Old Turnip Coin',  icon: '🪙', sell: 60, note: 'Stamped with a turnip. In deep stone.' },
+  mossagate: { name: 'Moss Agate',       icon: '🟩', sell: 90, note: 'The Burrow, floors 1 to 5. A tiny garden in a rock.' },
+  moonpearl: { name: 'Moonpearl',        icon: '🤍', sell: 150, note: 'The Burrow, floors 6 to 10. Cold on one side only.' },
+  emberglass:{ name: 'Emberglass',       icon: '🔥', sell: 230, note: 'The Burrow, floors 11 to 15. Don\'t put it in your pocket.' },
+  rootheart: { name: 'Rootheart',        icon: '💜', sell: 340, note: 'The Burrow, floors 16 to 20. It has a pulse. Slow one.' },
+  velvet:    { name: 'Velvet Fluff',     icon: '🪶', sell: 40, note: 'Dropped by a Flitterbat, who has plenty.' },
+  wisplight: { name: 'Bottled Wisp',     icon: '🏮', sell: 130, note: 'From a Lost Lantern. It\'s happier being found.' }
 };
 const FARM = {
+  duckegg:   { name: 'Duck Egg',         icon: '🪺', sell: 80, note: 'Bigger, bluer, and prouder.' },
+  milk:      { name: 'Fresh Milk',       icon: '🥛', sell: 140, note: 'Still warm. Moo.' },
+  goatmilk:  { name: 'Goat Milk',        icon: '🍼', sell: 125, note: 'Tastes a bit like whatever the goat ate.' },
   egg:       { name: 'Farm Egg',         icon: '🥚', sell: 55, note: 'Warm, and slightly judged.' },
   wool:      { name: 'Fluffy Wool',      icon: '🧶', sell: 110, note: 'Mallow has plenty.' },
   honey:     { name: 'Wildflower Honey', icon: '🍯', sell: 90, note: 'From a beehive, overnight.' },
   artisan:   { name: 'Artisan Reserve',  icon: '🍾', sell: 175, note: 'From a keg, overnight.' }
+};
+// ---- animals. roams: the middle of where they wander and how far (x, z). looks: how many colors there are
+export const ANIMALS = {
+  chicken: { name: 'Chicken', icon: '🐔', gives: 'egg',      price: 120, roams: [5.4, 23.1, 1.5, 1.8], speed: .85, looks: 2 },
+  duck:    { name: 'Duck',    icon: '🦆', gives: 'duckegg',  price: 170, roams: [6.0, 27.6, 2.6, 2.4], speed: .7, looks: 3, swims: true },
+  sheep:   { name: 'Sheep',   icon: '🐑', gives: 'wool',     price: 220, roams: [5.4, 23.1, 1.5, 1.8], speed: .8, looks: 1 },
+  goat:    { name: 'Goat',    icon: '🐐', gives: 'goatmilk', price: 280, roams: [2.8, 14.4, 2.2, 4.6], speed: 1.1, looks: 1 },
+  cow:     { name: 'Cow',     icon: '🐄', gives: 'milk',     price: 340, roams: [2.8, 14.4, 2.0, 4.2], speed: .6, looks: 1 }
 };
 // ---- cooking. needs: item, or a group in capitals (CROP, FISH, BERRY, SHROOM). focus: how much Focus it fills. perk: a short boost
 export const PERKS = { swift: { name: 'Quick Feet', icon: '👟', text: 'You move faster' }, lucky: { name: 'Lucky', icon: '🍀', text: 'More starred finds' }, angler: { name: 'Steady Hands', icon: '🎣', text: 'Fish and bugs are easier to catch' }, floaty: { name: 'Floaty', icon: '🪂', text: 'You glide further' } };
@@ -94,6 +113,9 @@ export const DISHES = {
   jam:        { name: 'Bramble Jam Toast', icon: '🍞', sell: 115, level: 2, needs: { BERRY: 2 }, focus: 60, perk: 'swift' },
   mash:       { name: 'Butter Mash',       icon: '🥔', sell: 150, level: 3, needs: { potato: 2 }, focus: 85 },
   meal_feast: { name: 'Honey Glazed Feast',icon: '🍖', sell: 215, level: 3, needs: { honey: 1, CROP: 1 }, focus: 100, perk: 'lucky' },
+  pancakes:   { name: 'Tall Pancakes',     icon: '🥞', sell: 290, level: 3, needs: { egg: 1, milk: 1 }, focus: 100, perk: 'swift' },
+  cheesetoast:{ name: 'Goat Cheese Toast', icon: '🧀', sell: 265, level: 4, needs: { goatmilk: 1, CROP: 1 }, focus: 90, perk: 'floaty' },
+  custard:    { name: 'Duck Egg Custard',  icon: '🍮', sell: 330, level: 5, needs: { duckegg: 1, milk: 1 }, focus: 100, perk: 'angler' },
   chowder:    { name: 'River Chowder',     icon: '🥣', sell: 230, level: 4, needs: { FISH: 2, potato: 1 }, focus: 100, perk: 'angler' },
   pie:        { name: 'Pumpkin Pie',       icon: '🥧', sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: 'floaty' },
   thymetrout: { name: 'Thyme Trout',       icon: '🐟', sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: 'angler' },

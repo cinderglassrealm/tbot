@@ -65,12 +65,12 @@ export function createMap(G) {
     }
     drawPins(); requestAnimationFrame(frame);
   }
-  const PLACE_NAMES = [['Your farm', 8, 21], ['Turnip Square', 24, 21], ['The Soggy Crust', 30.5, 31.5], ['Gil\'s', 6.5, 32.5], ['Hazel\'s', 4.5, 5.5], ['The mine', 28.5, 9], ['The Old Turnip', 10.5, 7.5]];
+  const PLACE_NAMES = [['Your farm', 8, 21], ['Turnip Square', 24, 21], ['The Soggy Crust', 30.5, 31.5], ['Gil\'s', 6.5, 32.5], ['Hazel\'s', 4.5, 5.5], ['The Old Turnip', 10.5, 7.5]];
   function things() {
-    const me = here(), cove = placeOf(cx, cz) === 'cove', out = [], put = (kind, x, z, html, label, find) => { if ((placeOf(x, z) === 'cove') === cove) out.push({ kind, x, z, html, label, find }); };
+    const me = here(), cove = placeOf(cx, cz) === 'cove', out = [], put = (kind, x, z, html, label, find, y) => { if ((placeOf(x, z) === 'cove') === cove) out.push({ kind, x, z, html, label, find, y }); };
     if (!cove && px > 3) for (const [n, x, z] of PLACE_NAMES) put('name', x, z, n);
     for (const n of G.places()) put('name', n.x, n.z, n.name);
-    put('home', 9.5, 16.5, '🏡', 'your farmhouse'); (life().pins || []).forEach((p, i) => put('pin', p.x, p.z, p.icon, 'your pin'));
+    put('home', 11.5, 16.5, '🏡', 'your farmhouse'); put('home', 29.5, 5.5, '⛏️', 'the mine', null, 3); (life().pins || []).forEach((p, i) => put('pin', p.x, p.z, p.icon, 'your pin'));
     for (const n of G.folk()) put('folk', n.x, n.z, n.emoji, n.name, n.find); for (const f of G.friends()) put('friend', f.x, f.z, X(f.name[0] || '?').toUpperCase(), f.name, f.find);
     if (spot) put('spot', spot.x, spot.z, ''); put('me', me.x, me.z, '', 'you'); return out;
   }

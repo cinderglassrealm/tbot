@@ -26,7 +26,7 @@ const VS = `precision highp float;
 
 const FS = HIGH + `
   uniform sampler2D uAtlas; uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunWarmth; uniform vec3 uShadowTint; uniform vec3 uEyePos; uniform vec3 uHand;
-  uniform float uDaylight; uniform float uTime; uniform vec2 uFog;
+  uniform float uDaylight; uniform float uTime; uniform vec2 uFog; uniform float uCut;      // the Burrow: walls between you and the camera aren't drawn
   varying vec3 vNormal; varying vec2 vUv; varying vec4 vColor; varying vec2 vLight; varying float vDist; varying vec3 vPos; varying float vWater; varying vec2 vPaint; varying vec2 vSpot;
   uniform vec3 uGrass; uniform vec3 uGrassDeep; uniform vec3 uSand;
   float dot2(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 47.0); }
@@ -90,6 +90,7 @@ const FS = HIGH + `
   }
   void main() {
     vec4 tex = texture2D(uAtlas, vUv); if (tex.a < 0.14) discard;
+    if (uCut > 0.5 && vPos.y > uHand.y - 0.75) { vec3 way = uHand - uEyePos, q = vPos - uEyePos; float l = length(way), t = dot(q, way) / l; if (t < l - 0.5 && length(q - way * (t / l)) < 1.1 + (l - t) * 0.42) discard; }
     vec3 N = normalize(vNormal), L = normalize(uSunDir), base = tex.rgb * vColor.rgb;
     float alpha = tex.a, ndl = dot(N, L);
     if (vWater > 0.5) {
@@ -118,7 +119,7 @@ const FS = HIGH + `
 
 export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
   const prog = createProgram(VS, FS), u = {}, a = {};
-  for (const n of ['uVP', 'uBase', 'uTime', 'uAtlas', 'uFogColor', 'uSunDir', 'uSunWarmth', 'uShadowTint', 'uEyePos', 'uDaylight', 'uFog', 'uHand', 'uGrass', 'uGrassDeep', 'uSand']) u[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uVP', 'uBase', 'uTime', 'uAtlas', 'uFogColor', 'uSunDir', 'uSunWarmth', 'uShadowTint', 'uEyePos', 'uDaylight', 'uFog', 'uCut', 'uHand', 'uGrass', 'uGrassDeep', 'uSand']) u[n] = gl.getUniformLocation(prog, n);
   for (const n of ['aA', 'aB', 'aC', 'aD', 'aE']) a[n] = gl.getAttribLocation(prog, n);
 
   const idx = new Uint16Array(16383 * 6);
@@ -194,7 +195,7 @@ export function createTerrain(gl, { world, tiles, createProgram, buildDecor }) {
   function begin(f) {
     gl.useProgram(prog);
     gl.uniformMatrix4fv(u.uVP, false, f.vp); gl.uniform1f(u.uTime, f.time); gl.uniform1i(u.uAtlas, 0); gl.uniform3fv(u.uFogColor, f.fogColor); gl.uniform2fv(u.uFog, f.fog);
-    gl.uniform3fv(u.uSunDir, f.sunDir); gl.uniform3fv(u.uSunWarmth, f.sunWarmth); gl.uniform3fv(u.uShadowTint, f.shadowTint); gl.uniform3fv(u.uEyePos, f.eye); gl.uniform3fv(u.uHand, f.hand); gl.uniform1f(u.uDaylight, f.daylight);
+    gl.uniform3fv(u.uSunDir, f.sunDir); gl.uniform3fv(u.uSunWarmth, f.sunWarmth); gl.uniform3fv(u.uShadowTint, f.shadowTint); gl.uniform3fv(u.uEyePos, f.eye); gl.uniform3fv(u.uHand, f.hand); gl.uniform1f(u.uDaylight, f.daylight); gl.uniform1f(u.uCut, f.cut ? 1 : 0);
     gl.uniform3fv(u.uGrass, f.grass); gl.uniform3fv(u.uGrassDeep, f.grassDeep); gl.uniform3fv(u.uSand, f.sand);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, quadBuf);
     for (const n in a) gl.enableVertexAttribArray(a[n]);

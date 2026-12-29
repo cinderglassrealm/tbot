@@ -2,6 +2,7 @@
 // It holds the real world: phones ask to do things, this checks and does them, then tells everybody.
 import { cleanLook, isMade } from '../js/looks.js';
 import { Valley, MINUTES_PER_SECOND } from '../js/valley.js';
+import { readPet, writePet } from '../js/critters.js';
 import { isRude } from './names.js';
 
 /* global __BUILD__ */
@@ -61,7 +62,8 @@ export class ValleyRoom {
   here() { return this.ctx.getWebSockets().map(ws => ({ ws, p: this.who(ws) })).filter(q => q.p && !q.p.gone && q.ws.readyState <= 1); }
   send(ws, o) { try { ws.send(typeof o === 'string' ? o : JSON.stringify(o)); } catch (_) {} }
   all(o, except) { const t = JSON.stringify(o); for (const q of this.here()) if (q.ws !== except) this.send(q.ws, t); }
-  card(p) { return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role }; }
+  card(p) { return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || '' }; }
+  petOf(d) { const l = d && d.life && d.life.pet, q = l && readPet(`${l.kind},${l.col},${tidy(l.name, 14)}`); return q ? writePet({ ...q, name: mild(q.name) }) : ''; }
 
   async fetch(req) {
     const h = req.headers, path = new URL(req.url).pathname;
@@ -76,6 +78,7 @@ export class ValleyRoom {
       if (!this.clock.at) this.setClock(this.minutes(), true);
       const stuff = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0];
       const own = cleanLook(h.get('x-look') || 0); if (isMade(own)) p.look = own; else if (stuff) { try { p.look = cleanLook(JSON.parse(stuff.d).look); } catch (_) {} }      // one look for every valley; before that was made, the one kept here
+      if (stuff) { try { p.pet = this.petOf(JSON.parse(stuff.d)); } catch (_) {} }
       server.serializeAttachment(p); this.beat();
 
       const v = this.valley; v.minutes = this.minutes();
@@ -117,7 +120,7 @@ export class ValleyRoom {
       this.send(ws, { t: 'r', n: m.n, r, d: d || undefined, fix: r.ok ? undefined : this.valley.truthNear(m.a || {}) });
     } else if (m.t === 'stuff') {                                       // their own bag, gold and so on
       if (!m.d || typeof m.d !== 'object') return;
-      const look = cleanLook(m.d.look); if (look !== p.look) { p.look = look; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
+      const look = cleanLook(m.d.look); const pet = this.petOf(m.d); if (look !== p.look || pet !== (p.pet || '')) { p.look = look; p.pet = pet; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
       if (!m.d.life) { const was = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0], old = was && JSON.parse(was.d); if (old && old.life) m.d.life = old.life; }     // a tab left open from an older version doesn't know about skills and quests
       this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', p.uid, JSON.stringify(m.d));
     } else if (m.t === 'say') {
@@ -134,7 +137,7 @@ export class ValleyRoom {
   crew() { const all = this.here(), b = all.filter(q => q.p.role > 0); return b.length ? b : []; }
   tellBeds() { const c = this.crew(); this.all({ t: 'bed', n: c.filter(q => q.p.asleep).length, of: c.length }); }
   morning() {
-    const report = this.valley.newDay(), d = this.valley.takeDelta();
+    const report = this.valley.newDay(), d = this.valley.takeDelta(); this.sql.exec("DELETE FROM edits WHERE CAST(k AS INTEGER) >= 188");       // the Burrow starts over
     this.setClock(this.valley.minutes, true); this.stateDirty = true;
     for (const q of this.here()) if (q.p.asleep) q.ws.serializeAttachment({ ...q.p, asleep: false });
     this.all({ t: 'day', d, report }); this.flush();

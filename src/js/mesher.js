@@ -160,14 +160,14 @@ function spread(light, tail, ceiling) {
   }
 }
 
-function lightRegion() {
+function lightRegion(open) {
   let ceiling = 0; for (let i = 0; i < AREA; i++) if (tops[i] > ceiling) ceiling = tops[i];
   ceiling = Math.min(HEIGHT - 1, ceiling + 1);
   sun.fill(0); lamp.fill(0);
   let tail = 0;
   for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
     const col = x + z * W, t = tops[col];
-    for (let y = t; y < HEIGHT; y++) sun[col + y * AREA] = 15;
+    if (open) for (let y = t; y < HEIGHT; y++) sun[col + y * AREA] = 15;       // no daylight in the Burrow, though you can see in from above
     // Only cells beside something taller can pass light sideways into the dark
     let tall = t; if (x > 0) tall = Math.max(tall, tops[col - 1]); if (x < W - 1) tall = Math.max(tall, tops[col + 1]);
     if (z > 0) tall = Math.max(tall, tops[col - W]); if (z < W - 1) tall = Math.max(tall, tops[col + W]);
@@ -182,7 +182,7 @@ function lightRegion() {
 // tiles: block id -> [top, side, bottom] texture tiles
 export function buildChunkMesh(world, cx, cz, tiles) {
   const chunk = world.chunk(cx, cz);
-  gather(world, cx, cz); lightRegion(); const soft = smoothLand(chunk), mix = [0, 0, 0, 0];
+  gather(world, cx, cz); lightRegion(cx * 16 < 3000); const soft = smoothLand(chunk), mix = [0, 0, 0, 0];
 
   const light = chunk.light || (chunk.light = new Uint8Array(CHUNK * CHUNK * HEIGHT));
   for (let y = 0; y < HEIGHT; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) { const i = at(x + M, y, z + M); light[x + z * 16 + y * 256] = (sun[i] << 4) | lamp[i]; }

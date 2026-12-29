@@ -7,7 +7,7 @@ export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({
 const WHY = {
   guest: 'You\'re visiting. Ask the owner to let you build here.', far: 'That\'s too far away.', gone: 'Somebody beat you to it!', fixture: 'Keep the village standing!',
   bottom: 'That\'s the very bottom of Turnip Bottom!', chestfull: 'Empty the chest before you pick it up.', full: 'There\'s no room for more.', season: 'Wrong season for that one. Put glass over the bed, or try another seed.', offline: 'Lost the connection. Trying again...',
-  taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
+  burrow: 'That won\'t work down here. The Burrow changes every night.', taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
 };
 export const whyText = (why) => WHY[why] || 'That didn\'t work.';
 
@@ -168,7 +168,7 @@ export function createOnline(game) {
       else if (m.t === 'day') { me.asleep = false; for (const q of me.people.values()) q.asleep = false; drawBed(); game.changed(m.d); game.morning(m.report); }
       else if (m.t === 'role') { me.role = m.role; game.toast(m.role ? '🔨 You can build here now!' : 'You\'re a visitor here now.', m.role ? 'gold' : 'info'); }
     }
-    function person(p) { const q = me.people.get(p.u) || {}; Object.assign(q, { uid: p.u, name: p.n, look: p.l, asleep: p.z, role: p.r }); if (p.p) { q.to = p.p; if (!q.at) q.at = p.p.slice(); } me.people.set(p.u, q); }
+    function person(p) { const q = me.people.get(p.u) || {}; Object.assign(q, { uid: p.u, name: p.n, look: p.l, asleep: p.z, role: p.r, pet: p.e }); if (p.p) { q.to = p.p; if (!q.at) q.at = p.p.slice(); } me.people.set(p.u, q); }
 
     function arrive() {
       const again = joinedOnce; joinedOnce = true; tries = 0; me.uid = hello.you; me.role = hello.role; me.people.clear(); hello.people.forEach(person); me.asleep = false;

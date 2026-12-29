@@ -91,6 +91,17 @@ async def main():
         gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[data-do="journal|story"]'); await pg.click('[data-do="festival"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
         await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[data-do="festival"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') >= gold + 300); await pg.keyboard.press('Escape')
         await pg.keyboard.press('n'); await pg.wait_for_timeout(400); check('sprinkler waters overnight', await G('return w.getBlock(12,8,24)===B.WET_TILLED'))
+        # animals, a pet, and the Burrow
+        await G('s.gold=3000'); await pg.click('#btn-shop'); await pg.click('[data-do="animal|cow|340"]'); await pg.click('[data-do="petshop"]'); await pg.click('[data-do="petkind|cat"]'); await pg.fill('#pet-name', 'Mittens <b>'); await pg.click('[data-do="petcol|3"]'); await pg.click('[data-do="adopt"]'); await pg.wait_for_timeout(500)
+        r = await G('return [s.life.pet.kind,s.life.pet.name,s.life.pet.col,s.gold,g.pets.size,s.animals.some(a=>a.kind==="cow"&&Number.isFinite(a.x))]'); check('a cow and a cat', r[:4] == ['cat', 'Mittens <b>', 3, 2410] and r[4] == 1 and r[5], r)
+        await G('g.interactTarget({type:"block",x:31,y:3,z:2,nx:0,ny:1,nz:0,block:B.HATCH})'); await pg.click('[data-do="descend|1"]'); await pg.wait_for_timeout(600); r = await G('return [s.place,P.y,g.foes.length,s.life.deep]'); check('down into the Burrow', r[0] == 'burrow' and abs(r[1]-9) < .1 and r[2] >= 3 and r[3] == 1, r)
+        await G('const f=g.foes[0];P.x=f.x+1;P.z=f.z;'); n = await G('return Object.values(s.inv.pack).reduce((a,b)=>a+b,0)+s.inv.cobble')
+        for _ in range(14):
+            await G('const f=g.foes[0];if(f.alive)g.interactTarget({type:"foe",entity:f})'); await pg.wait_for_timeout(450)
+        r = await G('return [g.foes[0].alive,Object.values(s.inv.pack).reduce((a,b)=>a+b,0)+s.inv.cobble,s.place]'); check('bonk something', r[0] is False and r[1] > n and r[2] == 'burrow', r)
+        q = await G('let t=null;for(let x=3072;x<3120;x++)for(let z=0;z<48;z++)if(w.getBlock(x,9,z)===B.HATCH)t=[x,z];return t'); await G('g.interactTarget({type:"block",x:a[0],y:9,z:a[1],nx:0,ny:1,nz:0,block:B.HATCH})', q); await pg.wait_for_timeout(500); r = await G('return [P.z>64&&P.z<112,s.life.deep]'); check('the next floor', r == [True, 2], r)
+        await pg.keyboard.press('n'); await pg.wait_for_timeout(500); r = await G('return [s.place,P.y,P.x,g.collidesPlayer(P.x,P.y,P.z)]'); check('morning puts you back in the mine', r[0] == 'valley' and r[1] < 4 and not r[3], r)
+        await G('g.goFloor(1);'); await pg.wait_for_timeout(400); await G('g.hurtTest(9)'); await pg.wait_for_timeout(400); r = await G('return [s.place,g.hearts,Object.values(s.inv.pack).reduce((a,b)=>a+b,0)>0]'); check('bonked too often: back up, nothing lost', r == ['valley', 5, True], r); await G('g.goHome()')
         seed = await G('return w.seed'); await pg.click('#btn-pack'); await pg.click('[data-do="reset"]'); await pg.wait_for_timeout(900)
         check('reset makes a new valley', await G('return w.seed') != seed and await G('return w.edits.size') == 0 and not await G('return g.collidesPlayer(P.x,P.y,P.z)'))
 

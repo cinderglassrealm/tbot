@@ -5,9 +5,11 @@
 // What belongs to the valley lives here. What belongs to one player (gold, bag, energy, tools) stays with the player.
 // `apply()` takes one action and returns { ok, why, got, note }. `got` is what the player gets to keep.
 // Everything that changed is collected in a "delta", which other players' phones load with `load()`.
-import { World, HOUSE_SPINS, B, NON_SOLID, GEN_VERSION, NEW_IN_2, Y_MIN, hash3 } from './world.js';
+import { World, HOUSE_SPINS, B, NON_SOLID, GEN_VERSION, NEW_IN_2, NEW_CELLS, Y_MIN, hash3 } from './world.js';
 import { HOUSE_SIZES, WALLS, FLOORS } from './places.js';
-import { CROPS, SEASON_CROPS, SEASON_DAYS, SUPPLIES, ITEMS, BUNDLES, plain, item, brewable, inGroup, bundleDone, rainOn } from './content.js';
+import { placeOf, floorOf } from './places.js';
+import { floorPlan, damage, themeOf } from './burrow.js';
+import { ANIMALS, CROPS, SEASON_CROPS, SEASON_DAYS, SUPPLIES, ITEMS, BUNDLES, plain, item, brewable, inGroup, bundleDone, rainOn } from './content.js';
 
 export const BUILDS = {
   planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
@@ -20,10 +22,11 @@ export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!it
 export const inBag = (k) => !!item(k);          // goes in the pack rather than with the supplies
 export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 export const CHEST_MAX = 9999, MAX_ANIMALS = 24;
-export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX]);
+export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE]);
+const IN_BURROW = new Set(['torches', 'planks', 'cobble', 'dirt', 'sand', 'campfires', 'lamps']);          // it's all gone by morning, so nothing with anything in it
 export const MINUTES_PER_SECOND = 2.5;
 
-const ANIMAL_NAMES = ['Pippin', 'Buttercup', 'Nutmeg', 'Daisy', 'Pebble', 'Maple', 'Biscuit', 'Cloud'];
+const ANIMAL_NAMES = ['Pippin', 'Buttercup', 'Nutmeg', 'Daisy', 'Pebble', 'Maple', 'Waffles', 'Cloud', 'Dumpling', 'Clementine', 'Moss', 'Peaches', 'Button', 'Marble', 'Olive', 'Tater'];
 const ORE = { [B.COPPER_ORE]: 'copper', [B.IRON_ORE]: 'iron', [B.GOLD_ORE]: 'gold' };
 const DIG_GIVES = {
   [B.PLANKS]: 'planks', [B.STONE]: 'cobble', [B.COBBLE]: 'cobble', [B.DEEPSTONE]: 'cobble', [B.GRASS]: 'dirt', [B.DIRT]: 'dirt', [B.SNOW]: 'dirt',
@@ -32,17 +35,17 @@ const DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 const LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] };
-const GUESTS_MAY = new Set(['slime', 'offer']);
+const GUESTS_MAY = new Set(['slime', 'offer', 'bonk']);
 const whole = (n) => Number.isInteger(n);
 const no = (why) => ({ ok: false, why });
 
 export class Valley {
-  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.shrine = {}; this.fresh(seed); }
+  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.foes = new Map(); this.shrine = {}; this.fresh(seed); }
 
   fresh(seed) {
     this.home = { lv: 1, wall: 0, floor: 0 }; this.world.houseLv = 1; this.world.reset(seed); this.world.loadEdits([]);
     for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {}; for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
-    this.day = 1; this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
+    this.day = 1; this.world.setDay(1); this.foes.clear(); this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
     this.animals = [{ id: 'a1', kind: 'chicken', name: 'Clover', hearts: 1, pettedToday: false, readyDrop: false }, { id: 'a2', kind: 'sheep', name: 'Mallow', hearts: 1, pettedToday: false, readyDrop: false }];
     this.slimes = [{ id: 's1', hp: 2, alive: true }, { id: 's2', hp: 2, alive: true }];
     this.kegs.set('11,9,18', { item: null, ready: false });
@@ -54,17 +57,17 @@ export class Valley {
   toSave() {
     return {
       gen: GEN_VERSION, seed: this.world.seed, day: this.day, season: this.seasonIdx, minutes: this.minutes, festival: this.festival, animals: this.animals,
-      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home
+      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home, foes: [...this.foes]
     };
   }
   fromSave(s, edits) {
-    this.moved = (s.gen || 1) < 2;                                       // from before the town grew
+    const gen = s.gen || 1; this.moved = gen < GEN_VERSION; const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c]) => c));                 // from before the town grew
     if (this.moved) edits = (edits || []).map(([cx, cz, flat]) => {
-      const keep = []; for (let i = 0; i < flat.length; i += 2) { const x = cx * 16 + (flat[i] & 15), z = cz * 16 + ((flat[i] >> 4) & 15), y = (flat[i] >> 8) + Y_MIN; if (y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d)) keep.push(flat[i], flat[i + 1]); }
+      const keep = []; for (let i = 0; i < flat.length; i += 2) { const x = cx * 16 + (flat[i] & 15), z = cz * 16 + ((flat[i] >> 4) & 15), y = (flat[i] >> 8) + Y_MIN; if (!cells.has(`${x},${y},${z}`) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]); }
       return [cx, cz, keep];
     });
     this.fresh(s.seed); if (s.home) this.home = { ...this.home, ...s.home }; this.world.houseLv = this.home.lv; this.world.loadEdits(edits); this.shrine = s.shrine || {};
-    Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
+    Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival }); this.world.day = s.day; for (const [k, v] of s.foes || []) this.foes.set(k, v);
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map(a => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) { map.clear(); for (const [k, v] of list || []) map.set(k, v); }
@@ -90,6 +93,8 @@ export class Valley {
 
   // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
   load(d) {
+    if (d.v && d.v.day !== this.day) { this.world.setDay(d.v.day); this.foes.clear(); }
+    for (const [k, v] of d.f || []) this.foes.set(k, v);
     if (d.m) { this.home = d.m; this.world.setHouse(d.m.lv); }                    // first, so there's room for what comes next
     for (const [x, y, z, id] of d.b || []) this.world.setBlock(x, y, z, id);
     for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) for (const [k, v] of d[kind] || []) { if (v) map.set(k, v); else map.delete(k); }
@@ -112,6 +117,7 @@ export class Valley {
     }
     if (a.t === 'pet') d.a = this.animals.filter(q => q.id === a.id);
     if (a.t === 'slime') d.s = this.slimes.filter(q => q.id === a.id);
+    if (a.t === 'bonk' && this.foes.has(a.id)) d.f = [[a.id, this.foes.get(a.id)]];
     if (a.t === 'home') d.m = { ...this.home };
     if (a.t === 'offer') d.o = Object.entries(this.shrine);
     return d;
@@ -136,7 +142,7 @@ export class Valley {
   newDay() {
     const w = this.world;
     this.day++; if ((this.day - 1) % SEASON_DAYS === 0) this.seasonIdx = (this.seasonIdx + 1) % 4;
-    this.minutes = 7 * 60 + 30;
+    this.minutes = 7 * 60 + 30; this.world.setDay(this.day); this.foes.clear();
     const report = { grown: 0, frosted: 0, watered: 0, kegs: 0, honey: 0, rain: false, dew: 0 };
     if (this.festival) this.setB(24, 9, 20, B.AIR);
     this.festival = this.day % SEASON_DAYS === 0;
@@ -200,6 +206,7 @@ const ACTIONS = {
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null; let note = null;
     if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed('deep') ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
+    else if (block === B.CRYSTAL) got.pack[themeOf(floorOf(z)).gem] = 1; else if (block === B.GLOWCAP) got.pack.glowcap = 1;
     else if (DIG_GIVES[block]) got.inv[DIG_GIVES[block]] = 1;
     if (tree) note = 'tree';
     if (block === B.CHEST) { const c = v.chests.get(key); if (c && Object.keys(c.items).length) return no('chestfull'); v.setChest(key, null); }
@@ -217,7 +224,7 @@ const ACTIONS = {
 
   place(v, { x, y, z, i, r }, key) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
-    if (!id) return no('huh');
+    if (!id) return no('huh'); if (placeOf(x, z) === 'burrow' && !IN_BURROW.has(i)) return no('burrow');
     if (!w.canEdit(x, y, z) || (now !== B.AIR && now !== B.WATER) || v.crops.has(key)) return no('taken');
     v.setB(x, y, z, id); let n = 0; if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
@@ -229,7 +236,7 @@ const ACTIONS = {
   },
 
   till(v, { x, y, z }) {
-    const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone');
+    const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone'); if (!v.world.canEdit(x, y, z)) return no('bottom'); if (placeOf(x, z) === 'burrow') return no('burrow');
     if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
     v.setB(x, y, z, B.TILLED);
   },
@@ -266,7 +273,7 @@ const ACTIONS = {
   pet(v, { id }) {
     const an = v.animals.find(q => q.id === id); if (!an) return no('gone');
     if (!an.readyDrop && an.pettedToday) return no('petted');
-    const item = an.kind === 'chicken' ? 'egg' : 'wool', n = an.readyDrop ? (v.world.all(B.COOP).length ? 2 : 1) : 0, first = !an.pettedToday;
+    const item = ANIMALS[an.kind].gives, n = an.readyDrop ? (v.world.all(B.COOP).length ? 2 : 1) : 0, first = !an.pettedToday;
     an.readyDrop = false; if (first) { an.pettedToday = true; an.hearts = Math.min(5, an.hearts + 1); }
     v.note('a', { ...an }); return { ok: true, got: n ? { pack: { [item]: n } } : null, item, n, first };
   },
@@ -275,8 +282,16 @@ const ACTIONS = {
     s.hp -= lv >= 2 ? 2 : 1; if (s.hp <= 0) s.alive = false; v.note('s', { ...s });
     return { ok: true, popped: !s.alive, got: s.alive ? null : { pack: { jelly: 1, copper: 1 } } };
   },
+  // Bonking something in the Burrow. Which ones there are comes from the day, so only how much puff they have left is kept
+  bonk(v, { id, lv }, key, who) {
+    const m = /^(\d{1,2}):(\d)$/.exec(String(id)), n = m ? +m[1] : 0; if (n < 1 || n > 20) return no('huh'); const foe = floorPlan(v.world.seed, v.day, n).foes[+m[2]]; if (!foe) return no('huh');
+    if (Number.isFinite(who.x) && (placeOf(who.x, who.z) !== 'burrow' || floorOf(who.z) !== n)) return no('far');
+    let hp = v.foes.has(id) ? v.foes.get(id) : foe.hp; if (hp <= 0) return no('gone'); hp = Math.max(0, hp - damage(lv)); v.foes.set(id, hp); v.note('f', [id, hp]); if (hp) return { ok: true, hp };
+    const luck = hash3(n, v.day, +m[2], v.world.seed + 71), ore = n > 12 ? 'gold' : n > 5 ? 'iron' : 'copper', got = { slime: ['pack', 'jelly', 1], mole: ['pack', ore, 2], bat: ['pack', 'velvet', 1], cap: ['pack', 'glowcap', 2], crab: luck < 0.4 ? ['pack', themeOf(n).gem, 1] : ['inv', 'cobble', 5], wisp: ['pack', 'wisplight', 1] }[foe.kind];
+    return { ok: true, hp: 0, popped: true, kind: foe.kind, got: { [got[0]]: { [got[1]]: got[2] } }, item: got[1], n: got[2] };
+  },
   animal(v, { kind }) {
-    if (kind !== 'chicken' && kind !== 'sheep') return no('huh'); if (v.animals.length >= MAX_ANIMALS) return no('full');
+    if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(ANIMALS, kind)) return no('huh'); if (v.animals.length >= MAX_ANIMALS) return no('full');
     let n = 1; while (v.animals.some(q => q.id === 'a' + n)) n++;
     const an = { id: 'a' + n, kind, name: ANIMAL_NAMES[(v.animals.length - 2) % ANIMAL_NAMES.length] || 'Pippin', hearts: 1, pettedToday: false, readyDrop: false };
     v.animals.push(an); v.note('a', { ...an }); return { ok: true, name: an.name };

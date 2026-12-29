@@ -52,12 +52,15 @@ var PLACES = {
   burrow: { x: 3072, z: 0, w: 48, d: 48, name: "The Burrow" }
   // floor n sits at z = (n - 1) * 64
 };
+var BURROW_STEP = 64;
+var BURROW_FLOORS = 20;
 function placeOf(x, z) {
   if (x < 1e3) return "valley";
   if (x < 2e3) return "house";
   if (x < 3e3) return "cove";
   return "burrow";
 }
+var floorOf = (z) => Math.max(1, Math.min(BURROW_FLOORS, Math.floor(z / BURROW_STEP) + 1));
 var HOUSE_X = 1026;
 var HOUSE_Z = 2;
 var HOUSE_Y = 9;
@@ -71,9 +74,209 @@ var c = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255);
 var WALLS = [["Cream", "#f3e7d2", "#efe0c6", "#c79a6b"], ["Sage", "#cfdcc0", "#bccda9", "#a9805a"], ["Sky", "#cfe2ec", "#bad4e3", "#d8c3a0"], ["Rose", "#f1d3d3", "#e8c0c4", "#b98768"], ["Butter", "#f6e3a4", "#f0d784", "#a87a4e"], ["Plum", "#8f7aa6", "#826c9a", "#5d4a5e"], ["Forest", "#5f7f68", "#54735d", "#6a4d38"], ["Cabin", "#c49468", "#b98659", "#8f6242"]].map(([n, ...cs]) => [n, ...cs.map(c)]);
 var FLOORS = [["Cedar", "#d3a272"], ["Oak", "#b98c5e"], ["Walnut", "#7d583f"], ["Birch", "#e4cfa8"], ["Slate", "#8b95a3"], ["Terracotta", "#c9795a"], ["Moss", "#8fa77a"], ["Snow", "#e9eaee"]].map(([n, h]) => [n, c(h)]);
 
+// src/js/burrow.js
+var FLOOR_Y = 9;
+var WALL_TOP = 12;
+var SIZE = 48;
+var THEMES = [
+  { name: "Mossy Tunnels", gem: "mossagate", floor: (B2) => [B2.DIRT, B2.GRASS], wall: (B2) => B2.DIRT, foes: ["slime", "mole", "slime", "cap"], light: [0.62, 0.8, 0.56] },
+  { name: "Moonlit Hollow", gem: "moonpearl", floor: (B2) => [B2.SNOW, B2.STONE], wall: (B2) => B2.STONE, foes: ["bat", "slime", "crab", "bat"], light: [0.6, 0.74, 0.96] },
+  { name: "The Warm Deep", gem: "emberglass", floor: (B2) => [B2.SAND, B2.STONE], wall: (B2) => B2.STONE, foes: ["crab", "mole", "cap", "slime"], light: [1, 0.72, 0.5] },
+  { name: "The Oldest Root", gem: "rootheart", floor: (B2) => [B2.DEEPSTONE, B2.DIRT], wall: (B2) => B2.DEEPSTONE, foes: ["wisp", "cap", "crab", "bat"], light: [0.8, 0.64, 0.96] }
+];
+var themeOf = (n) => THEMES[Math.min(3, Math.floor((n - 1) / 5))];
+var FOES = {
+  slime: { name: "Cave Slime", hp: 2, speed: 1.3, r: 0.42 },
+  mole: { name: "Grumblemole", hp: 3, speed: 1.6, r: 0.4 },
+  bat: { name: "Flitterbat", hp: 1, speed: 2.6, r: 0.34, high: 0.8 },
+  cap: { name: "Stompcap", hp: 3, speed: 1.4, r: 0.4 },
+  crab: { name: "Pebbleback", hp: 5, speed: 0.9, r: 0.42 },
+  wisp: { name: "Lost Lantern", hp: 4, speed: 1.8, r: 0.34, high: 0.2 }
+};
+var foeHp = (kind, n) => FOES[kind].hp + Math.floor((n - 1) / 5);
+var damage = (lv) => Math.max(1, Math.min(3, lv | 0));
+var kept = /* @__PURE__ */ new Map();
+function floorPlan(seed, day, n) {
+  const key = `${seed}:${day}:${n}`;
+  const old = kept.get(key);
+  if (old) return old;
+  let k = 0;
+  const r = () => hash3(k++, day * 31 + n, 7, seed + 4242), pick = (a, b) => a + Math.floor(r() * (b - a + 1)), S = SIZE, open = new Uint8Array(S * S), at = (x, z) => x + z * S, inside = (x, z) => x > 2 && z > 2 && x < S - 3 && z < S - 3, th = themeOf(n);
+  const carve = (cx, cz, rx, rz, v = 1) => {
+    for (let z = Math.floor(cz - rz - 1); z <= cz + rz + 1; z++) for (let x = Math.floor(cx - rx - 1); x <= cx + rx + 1; x++) {
+      const wob = 0.86 + hash3(x >> 1, n, z >> 1, seed + day) * 0.3;
+      if (inside(x, z) && Math.hypot((x - cx) / rx, (z - cz) / rz) < wob) open[at(x, z)] = v;
+    }
+  };
+  const rooms = [];
+  for (let tries = 0; tries < 200 && rooms.length < 8; tries++) {
+    const q = { x: pick(8, S - 9), z: pick(8, S - 9), rx: 3.2 + r() * 2.6, rz: 3.2 + r() * 2.6 };
+    if (rooms.every((o) => Math.hypot(o.x - q.x, o.z - q.z) > 11)) rooms.push(q);
+  }
+  rooms.forEach((q, i) => {
+    carve(q.x, q.z, q.rx, q.rz);
+    if (!i) return;
+    const o = rooms.slice(0, i).sort((a, b) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(b.x - q.x, b.z - q.z))[0];
+    let x = q.x, z = q.z;
+    for (let s = 0; s < 120 && Math.hypot(x - o.x, z - o.z) > 1; s++) {
+      const a = Math.atan2(o.z - z, o.x - x) + (r() - 0.5) * 1.5;
+      x += Math.cos(a);
+      z += Math.sin(a);
+      carve(x, z, 1.5, 1.5);
+    }
+  });
+  const start = rooms[0], far = new Int16Array(S * S).fill(-1), queue = [at(start.x, start.z)];
+  far[queue[0]] = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const c2 = queue[i];
+    for (const s of [1, -1, S, -S]) if (open[c2 + s] === 1 && far[c2 + s] < 0) {
+      far[c2 + s] = far[c2] + 1;
+      queue.push(c2 + s);
+    }
+  }
+  const end = rooms.slice(1).sort((a, b) => far[at(b.x, b.z)] - far[at(a.x, a.z)])[0] || start, taken = /* @__PURE__ */ new Set(), use = (x, z) => taken.add(at(x, z)), free = (x, z) => open[at(x, z)] === 1 && far[at(x, z)] > 0 && !taken.has(at(x, z)) && Math.hypot(x - start.x, z - start.z) > 2.5 && Math.hypot(x - end.x, z - end.z) > 1.8;
+  const things = [], blocked = new Uint8Array(S * S), put = (x, z, id, up = 0) => {
+    things.push([x, z, id, up]);
+    use(x, z);
+    if (id !== B.TORCH) blocked[at(x, z)] = 1;
+  };
+  const count = () => {
+    const seen = new Uint8Array(S * S), q = [at(start.x, start.z)];
+    seen[q[0]] = 1;
+    for (let i = 0; i < q.length; i++) for (const s of [1, -1, S, -S]) {
+      const c2 = q[i] + s;
+      if (open[c2] === 1 && !blocked[c2] && !seen[c2]) {
+        seen[c2] = 1;
+        q.push(c2);
+      }
+    }
+    return q.length;
+  };
+  const scenery = (x, z, id) => {
+    const c2 = at(x, z);
+    if (id !== B.TORCH) {
+      const n0 = count();
+      blocked[c2] = 1;
+      const ok = count() >= n0 - 1;
+      blocked[c2] = 0;
+      if (!ok) return;
+    }
+    put(x, z, id);
+  };
+  put(start.x, start.z - 1, B.LADDER);
+  use(start.x, start.z);
+  if (n < BURROW_FLOORS) put(end.x, end.z, B.HATCH);
+  put(start.x + 1, start.z - 1, B.TORCH);
+  let trove = null;
+  const nook = () => {
+    for (let t = 0; t < 240; t++) {
+      const x = pick(6, S - 7), z = pick(6, S - 7);
+      let near = 99, solid = true;
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (open[at(x + a, z + b)]) {
+        solid = false;
+      }
+      if (!solid) continue;
+      for (let i = 0; i < queue.length; i++) {
+        const q = queue[i], d = Math.hypot(q % S - x, Math.floor(q / S) - z);
+        if (d < near) {
+          near = d;
+          nook.to = q;
+        }
+      }
+      if (near > 6.5) continue;
+      carve(x, z, 1.7, 1.7, 2);
+      const tx = nook.to % S, tz = Math.floor(nook.to / S);
+      for (let i = 0; i <= 20; i++) {
+        const X = Math.round(x + (tx - x) * i / 20), Z = Math.round(z + (tz - z) * i / 20);
+        if (!open[at(X, Z)]) {
+          things.push([X, Z, B.COBBLE, 0], [X, Z, B.COBBLE, 1]);
+          open[at(X, Z)] = 3;
+        }
+      }
+      return { x, z };
+    }
+    return null;
+  };
+  if (n % 5 === 0) {
+    const q = end;
+    trove = { x: q.x, z: q.z + 2 };
+    if (open[at(trove.x, trove.z)] !== 1) trove = { x: q.x + 1, z: q.z };
+  } else if (r() < 0.45) trove = nook();
+  if (trove) put(trove.x, trove.z, B.TROVE);
+  const pools = /* @__PURE__ */ new Set();
+  for (const q of rooms.slice(1)) if (q !== end && r() < 0.34) {
+    const R = 1.3 + r() * 1.1, px = q.x + pick(-1, 1), pz = q.z + pick(-1, 1);
+    for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (Math.hypot(x, z) < R && free(px + x, pz + z)) {
+      pools.add(at(px + x, pz + z));
+      use(px + x, pz + z);
+    }
+  }
+  const spot = (need) => {
+    for (let t = 0; t < 60; t++) {
+      const c2 = queue[Math.floor(r() * queue.length)], x = c2 % S, z = Math.floor(c2 / S);
+      if (free(x, z) && need(x, z)) return [x, z];
+    }
+    return null;
+  }, wallBy = (x, z) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => !open[at(x + a, z + b)]);
+  for (let i = 0; i < 3 + (n % 3 === 0 ? 1 : 0); i++) {
+    const q = spot((x, z) => wallBy(x, z).length === 1);
+    if (q) scenery(q[0], q[1], B.CRYSTAL);
+  }
+  for (let i = 0; i < 6; i++) {
+    const q = spot((x, z) => wallBy(x, z).length >= 1);
+    if (q) scenery(q[0], q[1], i % 2 ? B.TORCH : B.GLOWCAP);
+  }
+  const ore = () => {
+    const v = r() + n * 0.02;
+    return v > 0.95 ? B.GOLD_ORE : v > 0.62 ? B.IRON_ORE : B.COPPER_ORE;
+  };
+  for (let i = 0; i < 9; i++) {
+    const q = spot((x, z) => wallBy(x, z).length === 0 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => free(x + a, z + b)));
+    if (q) scenery(q[0], q[1], r() < 0.5 ? ore() : B.STONE);
+  }
+  for (let i = 0; i < 12; i++) {
+    const q = spot((x, z) => wallBy(x, z).length > 0);
+    if (!q) continue;
+    const [a, b] = wallBy(...q)[0];
+    things.push([q[0] + a, q[1] + b, ore(), r() < 0.6 ? 0 : 1]);
+  }
+  const foes = [], many = Math.min(8, 4 + Math.floor(n / 4));
+  for (let i = 0; i < many; i++) {
+    const q = spot((x, z) => Math.hypot(x - start.x, z - start.z) > 7 && wallBy(x, z).length === 0);
+    if (!q) continue;
+    const kind = th.foes[Math.floor(r() * th.foes.length)];
+    foes.push({ id: `${n}:${foes.length}`, kind, x: q[0], z: q[1], hp: foeHp(kind, n) });
+  }
+  const plan = { n, open, things, pools, start, end, trove, foes, theme: th };
+  kept.set(key, plan);
+  if (kept.size > 12) kept.delete(kept.keys().next().value);
+  return plan;
+}
+var toWorld = (n, x, z) => [PLACES.burrow.x + x, PLACES.burrow.z + (n - 1) * BURROW_STEP + z];
+function digFloor(set, seed, day, n) {
+  const p = floorPlan(seed, day, n), [X, Z] = toWorld(n, 0, 0), [fa, fb] = p.theme.floor(B), wall = p.theme.wall(B);
+  for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) {
+    const c2 = x + z * SIZE, o = p.open[c2];
+    for (let y = FLOOR_Y - 4; y < FLOOR_Y - 1; y++) set(X + x, y, Z + z, B.DEEPSTONE);
+    if (p.pools.has(c2)) {
+      set(X + x, FLOOR_Y - 2, Z + z, B.SAND);
+      set(X + x, FLOOR_Y - 1, Z + z, B.WATER);
+      continue;
+    }
+    set(X + x, FLOOR_Y - 1, Z + z, hash3(x >> 2, n, z >> 2, seed + day) > 0.55 ? fb : fa);
+    if (o !== 1 && o !== 2) for (let y = FLOOR_Y; y < WALL_TOP; y++) set(X + x, y, Z + z, o === 3 && y < FLOOR_Y + 2 ? B.COBBLE : wall);
+  }
+  for (const [x, z, id, up] of p.things) set(X + x, FLOOR_Y + up, Z + z, id);
+}
+var mayDig = (x, y, z) => {
+  const a = x - PLACES.burrow.x, b = z % BURROW_STEP;
+  return y >= FLOOR_Y && y < WALL_TOP && a > 1 && a < SIZE - 2 && b > 1 && b < SIZE - 2;
+};
+
 // src/js/world.js
-var GEN_VERSION = 2;
+var GEN_VERSION = 3;
 var NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
+var NEW_CELLS = [[3, "31,3,2"]];
 var B = {
   AIR: 0,
   GRASS: 1,
@@ -130,7 +333,11 @@ var B = {
   CLOCK: 58,
   TUB: 59,
   FERRY: 60,
-  HATCH: 61
+  HATCH: 61,
+  LADDER: 62,
+  TROVE: 63,
+  CRYSTAL: 64,
+  GLOWCAP: 65
 };
 var CHUNK = 16;
 var Y_MIN = -32;
@@ -160,7 +367,11 @@ LIGHT_SOURCE[B.LAMP] = 15;
 LIGHT_SOURCE[B.SHRINE] = 9;
 LIGHT_SOURCE[B.FIREPLACE] = 14;
 LIGHT_SOURCE[B.STOVE] = 9;
-LIGHT_SOURCE[B.HATCH] = 8;
+LIGHT_SOURCE[B.HATCH] = 9;
+LIGHT_SOURCE[B.LADDER] = 10;
+LIGHT_SOURCE[B.TROVE] = 7;
+LIGHT_SOURCE[B.CRYSTAL] = 12;
+LIGHT_SOURCE[B.GLOWCAP] = 10;
 var TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
 var IS_TRACKED = table(TRACKED);
 function hash3(x, y, z, seed) {
@@ -315,6 +526,7 @@ function buildHome(seed) {
   set(25, 3, 5, B.TORCH);
   set(31, 3, 5, B.TORCH);
   set(28, 3, 3, B.TORCH);
+  set(31, 3, 2, B.HATCH);
   set(20, 9, 10, B.COPPER_ORE);
   set(21, 9, 10, B.COPPER_ORE);
   set(19, 9, 11, B.IRON_ORE);
@@ -326,7 +538,8 @@ function buildHome(seed) {
   return { cells, trees };
 }
 function hasLand(x, z) {
-  const p = PLACES[placeOf(x, z)];
+  const name = placeOf(x, z), p = PLACES[name];
+  if (name === "burrow") return x >= p.x && x < p.x + p.w && z >= 0 && z < BURROW_STEP * BURROW_FLOORS && z % BURROW_STEP < p.d;
   return !!p && x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d;
 }
 var HOUSE_SPINS = [["1026,9,6", 1], ["1032,9,7", 2]];
@@ -354,6 +567,7 @@ var cellIndex = (lx, y, lz) => lx + lz * CHUNK + (y - Y_MIN) * CHUNK * CHUNK;
 var World = class {
   constructor(seed = 1) {
     this.houseLv = 1;
+    this.day = 1;
     this.onChange = null;
     this.onRemake = null;
     this.reset(seed);
@@ -404,13 +618,21 @@ var World = class {
     if (y <= Y_MIN || y > Y_MAX || !this.within(x, z)) return false;
     if (x < 1e3) return true;
     const p = placeOf(x, z);
-    return p === "house" ? inHouse(this.houseLv, x, z) && y >= HOUSE_Y && y < HOUSE_Y + 4 : false;
+    return p === "house" ? inHouse(this.houseLv, x, z) && y >= HOUSE_Y && y < HOUSE_Y + 4 : p === "burrow" ? mayDig(x, y, z) : false;
   }
   // The house got bigger: make its rooms again. What's in them stays, because that's kept as changes
   setHouse(lv) {
     if (lv === this.houseLv) return;
     this.houseLv = lv;
     this.remake(HOUSE_X, HOUSE_Z, HOUSE_X + 29, HOUSE_Z + 29);
+  }
+  // The Burrow is dug afresh every night, so what was changed down there goes
+  setDay(day) {
+    if (day === this.day) return;
+    this.day = day;
+    for (const [k, e] of [...this.edits]) if (e.cx * 16 >= 3e3) this.edits.delete(k);
+    for (const c2 of [...this.chunks.values()]) if (c2.cx * 16 >= 3e3) this.forget(c2.cx, c2.cz);
+    if (this.onRemake) this.onRemake(3e3 >> 4, -1, 3300 >> 4, 200);
   }
   remake(x0, z0, x1, z1) {
     for (let cx = x0 >> 4; cx <= x1 >> 4; cx++) for (let cz = z0 >> 4; cz <= z1 >> 4; cz++) this.forget(cx, cz);
@@ -457,6 +679,7 @@ var World = class {
     if (hasLand(x0, z0)) {
       const p = placeOf(x0, z0);
       if (p === "house") furnish(set, this.houseLv);
+      if (p === "burrow") digFloor(set, this.seed, this.day, floorOf(z0));
     }
     return this.finish(c2, key);
   }
@@ -565,7 +788,7 @@ var World = class {
     z = Math.floor(z);
     if (y > Y_MAX) return [1, 0];
     const c2 = this.peek(x >> 4, z >> 4);
-    if (!c2 || !c2.light || y < Y_MIN) return [y > this.topAt(x, z) ? 1 : 0, 0];
+    if (!c2 || !c2.light || y < Y_MIN) return [y > this.topAt(x, z) && x < 3e3 ? 1 : 0, 0];
     const v = c2.light[(x & 15) + (z & 15) * 16 + (y - Y_MIN) * 256];
     return [(v >> 4) / 15, (v & 15) / 15];
   }
@@ -647,7 +870,9 @@ var FISH = {
   pike: { name: "Glass Pike", icon: "\u{1F41F}", sell: 150, where: ["wild"], odds: 3, pull: 0.75, note: "You can see what it had for lunch." },
   lanternfish: { name: "Lanternfish", icon: "\u{1F420}", sell: 170, where: ["wild"], hours: [20, 5], odds: 3, pull: 0.65, note: "Reads after bedtime." },
   lord: { name: "Lord Bubblesworth", icon: "\u{1F451}", sell: 500, where: ["pond"], rain: true, odds: 1.5, pull: 0.95, level: 5, note: "The pond has a landlord." },
-  boot: { name: "Somebody's Boot", icon: "\u{1F97E}", sell: 5, where: ["pond", "river", "wild"], odds: 2, pull: 0.05, note: "Left foot. Bram has been looking for it." }
+  blinkless: { name: "Blinkless", icon: "\u{1F41F}", sell: 135, where: ["cave"], odds: 7, pull: 0.5, note: "No eyes. Excellent listener." },
+  ghostcarp: { name: "Ghost Carp", icon: "\u{1F47B}", sell: 210, where: ["cave"], odds: 4, pull: 0.7, note: "Not actually a ghost. It gets asked a lot." },
+  boot: { name: "Somebody's Boot", icon: "\u{1F97E}", sell: 5, where: ["pond", "river", "wild", "cave"], odds: 2, pull: 0.05, note: "Left foot. Bram has been looking for it." }
 };
 var MINERALS = {
   copper: { name: "Copper Ore", icon: "\u{1F7E0}", sell: 25, note: "Near the top. Bram calls it breakfast." },
@@ -657,13 +882,29 @@ var MINERALS = {
   amethyst: { name: "Amethyst", icon: "\u{1F7E3}", sell: 140, note: "Turns up while digging stone." },
   sunstone: { name: "Sunstone", icon: "\u{1F536}", sell: 190, note: "Still warm from somewhere." },
   starquartz: { name: "Star Quartz", icon: "\u{1F48E}", sell: 320, note: "Fell up instead of down." },
-  relic: { name: "Old Turnip Coin", icon: "\u{1FA99}", sell: 60, note: "Stamped with a turnip. In deep stone." }
+  relic: { name: "Old Turnip Coin", icon: "\u{1FA99}", sell: 60, note: "Stamped with a turnip. In deep stone." },
+  mossagate: { name: "Moss Agate", icon: "\u{1F7E9}", sell: 90, note: "The Burrow, floors 1 to 5. A tiny garden in a rock." },
+  moonpearl: { name: "Moonpearl", icon: "\u{1F90D}", sell: 150, note: "The Burrow, floors 6 to 10. Cold on one side only." },
+  emberglass: { name: "Emberglass", icon: "\u{1F525}", sell: 230, note: "The Burrow, floors 11 to 15. Don't put it in your pocket." },
+  rootheart: { name: "Rootheart", icon: "\u{1F49C}", sell: 340, note: "The Burrow, floors 16 to 20. It has a pulse. Slow one." },
+  velvet: { name: "Velvet Fluff", icon: "\u{1FAB6}", sell: 40, note: "Dropped by a Flitterbat, who has plenty." },
+  wisplight: { name: "Bottled Wisp", icon: "\u{1F3EE}", sell: 130, note: "From a Lost Lantern. It's happier being found." }
 };
 var FARM = {
+  duckegg: { name: "Duck Egg", icon: "\u{1FABA}", sell: 80, note: "Bigger, bluer, and prouder." },
+  milk: { name: "Fresh Milk", icon: "\u{1F95B}", sell: 140, note: "Still warm. Moo." },
+  goatmilk: { name: "Goat Milk", icon: "\u{1F37C}", sell: 125, note: "Tastes a bit like whatever the goat ate." },
   egg: { name: "Farm Egg", icon: "\u{1F95A}", sell: 55, note: "Warm, and slightly judged." },
   wool: { name: "Fluffy Wool", icon: "\u{1F9F6}", sell: 110, note: "Mallow has plenty." },
   honey: { name: "Wildflower Honey", icon: "\u{1F36F}", sell: 90, note: "From a beehive, overnight." },
   artisan: { name: "Artisan Reserve", icon: "\u{1F37E}", sell: 175, note: "From a keg, overnight." }
+};
+var ANIMALS = {
+  chicken: { name: "Chicken", icon: "\u{1F414}", gives: "egg", price: 120, roams: [5.4, 23.1, 1.5, 1.8], speed: 0.85, looks: 2 },
+  duck: { name: "Duck", icon: "\u{1F986}", gives: "duckegg", price: 170, roams: [6, 27.6, 2.6, 2.4], speed: 0.7, looks: 3, swims: true },
+  sheep: { name: "Sheep", icon: "\u{1F411}", gives: "wool", price: 220, roams: [5.4, 23.1, 1.5, 1.8], speed: 0.8, looks: 1 },
+  goat: { name: "Goat", icon: "\u{1F410}", gives: "goatmilk", price: 280, roams: [2.8, 14.4, 2.2, 4.6], speed: 1.1, looks: 1 },
+  cow: { name: "Cow", icon: "\u{1F404}", gives: "milk", price: 340, roams: [2.8, 14.4, 2, 4.2], speed: 0.6, looks: 1 }
 };
 var DISHES = {
   meal_veg: { name: "Veggie Medley", icon: "\u{1F957}", sell: 95, level: 1, needs: { CROP: 1 }, focus: 60 },
@@ -673,6 +914,9 @@ var DISHES = {
   jam: { name: "Bramble Jam Toast", icon: "\u{1F35E}", sell: 115, level: 2, needs: { BERRY: 2 }, focus: 60, perk: "swift" },
   mash: { name: "Butter Mash", icon: "\u{1F954}", sell: 150, level: 3, needs: { potato: 2 }, focus: 85 },
   meal_feast: { name: "Honey Glazed Feast", icon: "\u{1F356}", sell: 215, level: 3, needs: { honey: 1, CROP: 1 }, focus: 100, perk: "lucky" },
+  pancakes: { name: "Tall Pancakes", icon: "\u{1F95E}", sell: 290, level: 3, needs: { egg: 1, milk: 1 }, focus: 100, perk: "swift" },
+  cheesetoast: { name: "Goat Cheese Toast", icon: "\u{1F9C0}", sell: 265, level: 4, needs: { goatmilk: 1, CROP: 1 }, focus: 90, perk: "floaty" },
+  custard: { name: "Duck Egg Custard", icon: "\u{1F36E}", sell: 330, level: 5, needs: { duckegg: 1, milk: 1 }, focus: 100, perk: "angler" },
   chowder: { name: "River Chowder", icon: "\u{1F963}", sell: 230, level: 4, needs: { FISH: 2, potato: 1 }, focus: 100, perk: "angler" },
   pie: { name: "Pumpkin Pie", icon: "\u{1F967}", sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: "floaty" },
   thymetrout: { name: "Thyme Trout", icon: "\u{1F41F}", sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: "angler" },
@@ -780,9 +1024,10 @@ var inBag = (k) => !!item(k);
 var SPINS = /* @__PURE__ */ new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 var CHEST_MAX = 9999;
 var MAX_ANIMALS = 24;
-var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX]);
+var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE]);
+var IN_BURROW = /* @__PURE__ */ new Set(["torches", "planks", "cobble", "dirt", "sand", "campfires", "lamps"]);
 var MINUTES_PER_SECOND = 2.5;
-var ANIMAL_NAMES = ["Pippin", "Buttercup", "Nutmeg", "Daisy", "Pebble", "Maple", "Biscuit", "Cloud"];
+var ANIMAL_NAMES = ["Pippin", "Buttercup", "Nutmeg", "Daisy", "Pebble", "Maple", "Waffles", "Cloud", "Dumpling", "Clementine", "Moss", "Peaches", "Button", "Marble", "Olive", "Tater"];
 var ORE = { [B.COPPER_ORE]: "copper", [B.IRON_ORE]: "iron", [B.GOLD_ORE]: "gold" };
 var DIG_GIVES = {
   [B.PLANKS]: "planks",
@@ -806,7 +1051,7 @@ var DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 var LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] };
-var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer"]);
+var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer", "bonk"]);
 var whole = (n) => Number.isInteger(n);
 var no = (why) => ({ ok: false, why });
 var Valley = class {
@@ -817,6 +1062,7 @@ var Valley = class {
     this.hives = /* @__PURE__ */ new Map();
     this.chests = /* @__PURE__ */ new Map();
     this.spins = /* @__PURE__ */ new Map();
+    this.foes = /* @__PURE__ */ new Map();
     this.shrine = {};
     this.fresh(seed);
   }
@@ -829,6 +1075,8 @@ var Valley = class {
     this.shrine = {};
     for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
     this.day = 1;
+    this.world.setDay(1);
+    this.foes.clear();
     this.seasonIdx = 0;
     this.minutes = 8 * 60 + 20;
     this.festival = false;
@@ -854,16 +1102,19 @@ var Valley = class {
       chests: [...this.chests],
       spins: [...this.spins],
       shrine: this.shrine,
-      home: this.home
+      home: this.home,
+      foes: [...this.foes]
     };
   }
   fromSave(s, edits) {
-    this.moved = (s.gen || 1) < 2;
+    const gen = s.gen || 1;
+    this.moved = gen < GEN_VERSION;
+    const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c2]) => c2));
     if (this.moved) edits = (edits || []).map(([cx, cz, flat]) => {
       const keep = [];
       for (let i = 0; i < flat.length; i += 2) {
         const x = cx * 16 + (flat[i] & 15), z = cz * 16 + (flat[i] >> 4 & 15), y = (flat[i] >> 8) + Y_MIN;
-        if (y < 8 || !NEW_IN_2.some(([a, b, c2, d]) => x >= a && x <= c2 && z >= b && z <= d)) keep.push(flat[i], flat[i + 1]);
+        if (!cells.has(`${x},${y},${z}`) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c2, d]) => x >= a && x <= c2 && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]);
       }
       return [cx, cz, keep];
     });
@@ -873,6 +1124,8 @@ var Valley = class {
     this.world.loadEdits(edits);
     this.shrine = s.shrine || {};
     Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
+    this.world.day = s.day;
+    for (const [k, v] of s.foes || []) this.foes.set(k, v);
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map((a) => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) {
@@ -941,6 +1194,11 @@ var Valley = class {
   }
   // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
   load(d) {
+    if (d.v && d.v.day !== this.day) {
+      this.world.setDay(d.v.day);
+      this.foes.clear();
+    }
+    for (const [k, v] of d.f || []) this.foes.set(k, v);
     if (d.m) {
       this.home = d.m;
       this.world.setHouse(d.m.lv);
@@ -975,6 +1233,7 @@ var Valley = class {
     }
     if (a.t === "pet") d.a = this.animals.filter((q) => q.id === a.id);
     if (a.t === "slime") d.s = this.slimes.filter((q) => q.id === a.id);
+    if (a.t === "bonk" && this.foes.has(a.id)) d.f = [[a.id, this.foes.get(a.id)]];
     if (a.t === "home") d.m = { ...this.home };
     if (a.t === "offer") d.o = Object.entries(this.shrine);
     return d;
@@ -1005,6 +1264,8 @@ var Valley = class {
     this.day++;
     if ((this.day - 1) % SEASON_DAYS === 0) this.seasonIdx = (this.seasonIdx + 1) % 4;
     this.minutes = 7 * 60 + 30;
+    this.world.setDay(this.day);
+    this.foes.clear();
     const report = { grown: 0, frosted: 0, watered: 0, kegs: 0, honey: 0, rain: false, dew: 0 };
     if (this.festival) this.setB(24, 9, 20, B.AIR);
     this.festival = this.day % SEASON_DAYS === 0;
@@ -1092,6 +1353,8 @@ var ACTIONS = {
     let note = null;
     if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed("deep") ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
+    else if (block === B.CRYSTAL) got.pack[themeOf(floorOf(z)).gem] = 1;
+    else if (block === B.GLOWCAP) got.pack.glowcap = 1;
     else if (DIG_GIVES[block]) got.inv[DIG_GIVES[block]] = 1;
     if (tree) note = "tree";
     if (block === B.CHEST) {
@@ -1133,6 +1396,7 @@ var ACTIONS = {
   place(v, { x, y, z, i, r }, key) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
     if (!id) return no("huh");
+    if (placeOf(x, z) === "burrow" && !IN_BURROW.has(i)) return no("burrow");
     if (!w.canEdit(x, y, z) || now !== B.AIR && now !== B.WATER || v.crops.has(key)) return no("taken");
     v.setB(x, y, z, id);
     let n = 0;
@@ -1150,6 +1414,8 @@ var ACTIONS = {
   till(v, { x, y, z }) {
     const b = v.world.getBlock(x, y, z);
     if (b !== B.GRASS && b !== B.DIRT) return no("gone");
+    if (!v.world.canEdit(x, y, z)) return no("bottom");
+    if (placeOf(x, z) === "burrow") return no("burrow");
     if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no("taken");
     v.setB(x, y, z, B.TILLED);
   },
@@ -1204,7 +1470,7 @@ var ACTIONS = {
     const an = v.animals.find((q) => q.id === id);
     if (!an) return no("gone");
     if (!an.readyDrop && an.pettedToday) return no("petted");
-    const item2 = an.kind === "chicken" ? "egg" : "wool", n = an.readyDrop ? v.world.all(B.COOP).length ? 2 : 1 : 0, first = !an.pettedToday;
+    const item2 = ANIMALS[an.kind].gives, n = an.readyDrop ? v.world.all(B.COOP).length ? 2 : 1 : 0, first = !an.pettedToday;
     an.readyDrop = false;
     if (first) {
       an.pettedToday = true;
@@ -1221,8 +1487,24 @@ var ACTIONS = {
     v.note("s", { ...s });
     return { ok: true, popped: !s.alive, got: s.alive ? null : { pack: { jelly: 1, copper: 1 } } };
   },
+  // Bonking something in the Burrow. Which ones there are comes from the day, so only how much puff they have left is kept
+  bonk(v, { id, lv }, key, who) {
+    const m = /^(\d{1,2}):(\d)$/.exec(String(id)), n = m ? +m[1] : 0;
+    if (n < 1 || n > 20) return no("huh");
+    const foe = floorPlan(v.world.seed, v.day, n).foes[+m[2]];
+    if (!foe) return no("huh");
+    if (Number.isFinite(who.x) && (placeOf(who.x, who.z) !== "burrow" || floorOf(who.z) !== n)) return no("far");
+    let hp = v.foes.has(id) ? v.foes.get(id) : foe.hp;
+    if (hp <= 0) return no("gone");
+    hp = Math.max(0, hp - damage(lv));
+    v.foes.set(id, hp);
+    v.note("f", [id, hp]);
+    if (hp) return { ok: true, hp };
+    const luck = hash3(n, v.day, +m[2], v.world.seed + 71), ore = n > 12 ? "gold" : n > 5 ? "iron" : "copper", got = { slime: ["pack", "jelly", 1], mole: ["pack", ore, 2], bat: ["pack", "velvet", 1], cap: ["pack", "glowcap", 2], crab: luck < 0.4 ? ["pack", themeOf(n).gem, 1] : ["inv", "cobble", 5], wisp: ["pack", "wisplight", 1] }[foe.kind];
+    return { ok: true, hp: 0, popped: true, kind: foe.kind, got: { [got[0]]: { [got[1]]: got[2] } }, item: got[1], n: got[2] };
+  },
   animal(v, { kind }) {
-    if (kind !== "chicken" && kind !== "sheep") return no("huh");
+    if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(ANIMALS, kind)) return no("huh");
     if (v.animals.length >= MAX_ANIMALS) return no("full");
     let n = 1;
     while (v.animals.some((q) => q.id === "a" + n)) n++;
@@ -1284,6 +1566,17 @@ var ACTIONS = {
   }
 };
 for (const k of ["dig", "place", "till", "water", "plant", "harvest", "keg", "hive", "put", "take"]) ACTIONS[k].spot = true;
+
+// src/js/critters.js
+var DOGS = [["Biscuit", [0.86, 0.66, 0.42], [0.97, 0.9, 0.78]], ["Cocoa", [0.46, 0.31, 0.22], [0.8, 0.62, 0.44]], ["Snowy", [0.96, 0.95, 0.92], [1, 1, 1]], ["Pepper", [0.32, 0.32, 0.36], [0.92, 0.92, 0.92]], ["Ginger", [0.86, 0.5, 0.26], [0.98, 0.92, 0.82]], ["Smoke", [0.6, 0.62, 0.68], [0.94, 0.94, 0.95]]];
+var CATS2 = [["Marmalade", [0.93, 0.6, 0.28], [1, 0.93, 0.82]], ["Soot", [0.2, 0.2, 0.24], [0.34, 0.34, 0.38]], ["Milk", [0.97, 0.95, 0.91], [1, 1, 1]], ["Ash", [0.6, 0.62, 0.67], [0.9, 0.9, 0.92]], ["Mitten", [0.3, 0.29, 0.31], [0.98, 0.98, 0.97]], ["Toast", [0.74, 0.56, 0.4], [0.96, 0.88, 0.76]]];
+var PET_KINDS = { dog: ["\u{1F436}", "Dog", DOGS], cat: ["\u{1F431}", "Cat", CATS2] };
+function readPet(t) {
+  if (typeof t !== "string") return null;
+  const [kind, col, ...n] = t.split(","), name = n.join(",").trim().slice(0, 14);
+  return Object.prototype.hasOwnProperty.call(PET_KINDS, kind) && /^[0-5]$/.test(col) && name ? { kind, col: +col, name } : null;
+}
+var writePet = (p) => p ? `${p.kind},${p.col},${p.name}` : "";
 
 // src/server/room.js
 var MAX_ONLINE = 9;
@@ -1409,7 +1702,11 @@ var ValleyRoom = class {
     for (const q of this.here()) if (q.ws !== except) this.send(q.ws, t);
   }
   card(p) {
-    return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role };
+    return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || "" };
+  }
+  petOf(d) {
+    const l = d && d.life && d.life.pet, q = l && readPet(`${l.kind},${l.col},${tidy(l.name, 14)}`);
+    return q ? writePet({ ...q, name: mild(q.name) }) : "";
   }
   async fetch(req) {
     const h = req.headers, path = new URL(req.url).pathname;
@@ -1437,12 +1734,18 @@ var ValleyRoom = class {
         } catch (_) {
         }
       }
+      if (stuff) {
+        try {
+          p.pet = this.petOf(JSON.parse(stuff.d));
+        } catch (_) {
+        }
+      }
       server.serializeAttachment(p);
       this.beat();
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "ba3c6eb23c", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "7fe679dc5a", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1530,8 +1833,10 @@ var ValleyRoom = class {
     } else if (m.t === "stuff") {
       if (!m.d || typeof m.d !== "object") return;
       const look = cleanLook(m.d.look);
-      if (look !== p.look) {
+      const pet = this.petOf(m.d);
+      if (look !== p.look || pet !== (p.pet || "")) {
         p.look = look;
+        p.pet = pet;
         keep();
         this.all({ t: "in", p: this.card(p) }, ws);
       }
@@ -1570,6 +1875,7 @@ var ValleyRoom = class {
   }
   morning() {
     const report = this.valley.newDay(), d = this.valley.takeDelta();
+    this.sql.exec("DELETE FROM edits WHERE CAST(k AS INTEGER) >= 188");
     this.setClock(this.valley.minutes, true);
     this.stateDirty = true;
     for (const q of this.here()) if (q.p.asleep) q.ws.serializeAttachment({ ...q.p, asleep: false });
@@ -1708,7 +2014,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "ba3c6eb23c", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "7fe679dc5a", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");

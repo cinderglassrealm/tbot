@@ -5,11 +5,15 @@
 // Only changes are saved: the seed plus `edits` rebuilds any world exactly.
 // If generation ever changes, bump GEN_VERSION, because old edits sit on top of the old land.
 
-import { PLACES, placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, inHouse } from './places.js';
+import { digFloor, mayDig } from './burrow.js';
+import { PLACES, BURROW_STEP, BURROW_FLOORS, placeOf, floorOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, inHouse } from './places.js';
 
-export const GEN_VERSION = 2;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town
+export const GEN_VERSION = 3;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town. 3: the way into the Burrow
 // Where version 2 put new buildings. Changes made there in older valleys are dropped so nothing pokes through the walls.
 export const NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
+
+// Later versions only touch these exact cells: [version, cell]
+export const NEW_CELLS = [[3, '31,3,2']];
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, TILLED: 3, WET_TILLED: 4,
@@ -22,7 +26,7 @@ export const B = {
   SNOW: 30, DEEPSTONE: 31, CHEST: 32,
   CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
   SHRINE: 50, BOARD: 51, MAILBOX: 52, STOVE: 53, FIREPLACE: 54, SOFA: 55, PICTURE: 56, PLANT: 57, CLOCK: 58, TUB: 59,
-  FERRY: 60, HATCH: 61
+  FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65
 };
 
 export const CHUNK = 16;
@@ -40,7 +44,7 @@ export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.ST
 // Land as nature made it. It is drawn as smooth ground; things people build stay square.
 export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
-LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 8;
+LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 9; LIGHT_SOURCE[B.LADDER] = 10; LIGHT_SOURCE[B.TROVE] = 7; LIGHT_SOURCE[B.CRYSTAL] = 12; LIGHT_SOURCE[B.GLOWCAP] = 10;
 
 // Blocks the daily update has to find again (watering, sprinklers, coops)
 const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
@@ -168,7 +172,7 @@ function buildHome(seed) {
     [33, 3, 4, B.IRON_ORE], [33, 4, 5, B.COPPER_ORE], [26, 3, 7, B.COPPER_ORE], [31, 4, 1, B.GOLD_ORE]
   ];
   for (const [x, y, z, id] of ores) set(x, y, z, id);
-  set(25, 3, 5, B.TORCH); set(31, 3, 5, B.TORCH); set(28, 3, 3, B.TORCH);
+  set(25, 3, 5, B.TORCH); set(31, 3, 5, B.TORCH); set(28, 3, 3, B.TORCH); set(31, 3, 2, B.HATCH);
   set(20, 9, 10, B.COPPER_ORE); set(21, 9, 10, B.COPPER_ORE); set(19, 9, 11, B.IRON_ORE); set(20, 9, 11, B.STONE);
 
   [[4, 8], [10, 6], [14, 9], [5, 12], [13, 12], [3, 20], [14, 30], [20, 29], [30, 28], [32, 14], [19, 6], [15, 5], [27, 29], [32, 24]].forEach(([x, z], i) => {
@@ -179,7 +183,7 @@ function buildHome(seed) {
 }
 
 // Is there anything at all out there? (Only for the places in places.js; everything else to the east is nothing)
-function hasLand(x, z) { const p = PLACES[placeOf(x, z)]; return !!p && x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d; }
+function hasLand(x, z) { const name = placeOf(x, z), p = PLACES[name]; if (name === 'burrow') return x >= p.x && x < p.x + p.w && z >= 0 && z < BURROW_STEP * BURROW_FLOORS && z % BURROW_STEP < p.d; return !!p && x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d; }
 
 // Inside the farmhouse: floor and walls nobody can dig, and the furniture you start with
 export const HOUSE_SPINS = [['1026,9,6', 1], ['1032,9,7', 2]];
@@ -197,7 +201,7 @@ const chunkKey = (cx, cz) => (cx + 2048) * 4096 + (cz + 2048);
 export const cellIndex = (lx, y, lz) => lx + lz * CHUNK + (y - Y_MIN) * CHUNK * CHUNK;
 
 export class World {
-  constructor(seed = 1) { this.houseLv = 1; this.onChange = null; this.onRemake = null; this.reset(seed); }
+  constructor(seed = 1) { this.houseLv = 1; this.day = 1; this.onChange = null; this.onRemake = null; this.reset(seed); }
 
   reset(seed) {
     this.seed = seed >>> 0;
@@ -233,10 +237,15 @@ export class World {
   within(x, z) { return x < 1000 ? x >= -WORLD_LIMIT && x < WORLD_LIMIT && z >= -WORLD_LIMIT && z < WORLD_LIMIT : hasLand(x, z); }
   canEdit(x, y, z) {
     if (y <= Y_MIN || y > Y_MAX || !this.within(x, z)) return false; if (x < 1000) return true;
-    const p = placeOf(x, z); return p === 'house' ? inHouse(this.houseLv, x, z) && y >= HOUSE_Y && y < HOUSE_Y + 4 : false;
+    const p = placeOf(x, z); return p === 'house' ? inHouse(this.houseLv, x, z) && y >= HOUSE_Y && y < HOUSE_Y + 4 : p === 'burrow' ? mayDig(x, y, z) : false;
   }
   // The house got bigger: make its rooms again. What's in them stays, because that's kept as changes
   setHouse(lv) { if (lv === this.houseLv) return; this.houseLv = lv; this.remake(HOUSE_X, HOUSE_Z, HOUSE_X + 29, HOUSE_Z + 29); }
+  // The Burrow is dug afresh every night, so what was changed down there goes
+  setDay(day) {
+    if (day === this.day) return; this.day = day; for (const [k, e] of [...this.edits]) if (e.cx * 16 >= 3000) this.edits.delete(k);
+    for (const c of [...this.chunks.values()]) if (c.cx * 16 >= 3000) this.forget(c.cx, c.cz); if (this.onRemake) this.onRemake(3000 >> 4, -1, 3300 >> 4, 200);
+  }
   remake(x0, z0, x1, z1) {
     for (let cx = x0 >> 4; cx <= x1 >> 4; cx++) for (let cz = z0 >> 4; cz <= z1 >> 4; cz++) this.forget(cx, cz);
     if (this.onRemake) this.onRemake(x0 >> 4, z0 >> 4, x1 >> 4, z1 >> 4);
@@ -276,7 +285,7 @@ export class World {
   generatePlace(cx, cz, key) {
     const c = { cx, cz, data: new Uint8Array(CHUNK_CELLS), tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null }, x0 = cx * 16, z0 = cz * 16;
     const set = (x, y, z, id) => { if (x >= x0 && x < x0 + 16 && z >= z0 && z < z0 + 16) c.data[cellIndex(x - x0, y, z - z0)] = id; };
-    if (hasLand(x0, z0)) { const p = placeOf(x0, z0); if (p === 'house') furnish(set, this.houseLv); }
+    if (hasLand(x0, z0)) { const p = placeOf(x0, z0); if (p === 'house') furnish(set, this.houseLv); if (p === 'burrow') digFloor(set, this.seed, this.day, floorOf(z0)); }
     return this.finish(c, key);
   }
   // Puts changes on top, and works out what sunlight and the daily update need to know
@@ -377,7 +386,7 @@ export class World {
     x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
     if (y > Y_MAX) return [1, 0];
     const c = this.peek(x >> 4, z >> 4);
-    if (!c || !c.light || y < Y_MIN) return [y > this.topAt(x, z) ? 1 : 0, 0];
+    if (!c || !c.light || y < Y_MIN) return [y > this.topAt(x, z) && x < 3000 ? 1 : 0, 0];
     const v = c.light[(x & 15) + (z & 15) * 16 + (y - Y_MIN) * 256];
     return [(v >> 4) / 15, (v & 15) / 15];
   }

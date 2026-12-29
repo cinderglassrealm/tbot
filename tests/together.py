@@ -37,6 +37,11 @@ async def main():
             bob = await device(390, 780, True); await bob.wait_for_selector('#s-up'); await sign_up(bob, 'Bob', 1); await bob.click('#v-join'); await bob.fill('#q-in', code.lower()); await bob.click('#q-go')
             check('join with a code', await until(bob, 'link&&link.online')); check('they see each other', await until(ann, 'link.people.size===1') and await until(bob, 'link.people.size===1'))
             await G(ann, 'g.enterFarmhouse()'); await G(bob, 'g.enterFarmhouse()'); check('meet inside the farmhouse', await until(ann, '[...link.people.values()].some(q=>q.at&&q.at[0]>1020&&q.at[0]<1040)')); await ann.wait_for_timeout(600); await pic(ann, 'house'); await G(ann, 'g.exitFarmhouse()'); await G(bob, 'g.exitFarmhouse()')
+            await G(ann, 's.life.pet={kind:"dog",col:1,name:"Rex"};g.saveNow()'); check('see a friend\'s dog', await until(bob, 'g.pets.size===1&&[...g.pets.values()][0].look.name==="Rex"'))
+            await G(ann, 'g.goFloor(1)'); await G(bob, 'g.goFloor(1)'); check('same creatures in the Burrow', await until(ann, 'g.foes.length>0') and await G(ann, 'return g.foes.map(f=>f.id+f.kind).join()') == await G(bob, 'return g.foes.map(f=>f.id+f.kind).join()')); await pic(ann, 'burrow')
+            await G(bob, 's.tools.pickLevel=3'); hp = await G(bob, 'const f=g.foes[0];P.x=f.x+1;P.z=f.z;return f.hp'); await bob.wait_for_timeout(400)
+            for _ in range(6): await G(bob, 'g.interactTarget({type:"foe",entity:g.foes[0]})'); await bob.wait_for_timeout(450)
+            check('a creature bonked for one is bonked for all', await until(ann, 'g.foes[0].alive===false')); await G(ann, 'g.goHome()'); await G(bob, 'g.goHome()')
             check('same land', await G(ann, 'return w.seed') == await G(bob, 'return w.seed'))
 
             # a visitor can look but not dig; then the owner lets them build

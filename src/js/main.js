@@ -1,7 +1,7 @@
 // Turnip Bottom: the game itself (screens, tools, villagers, controls, drawing).
 import { B, NATURAL, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
 import { Valley, BUILDS, SPINS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
-import { CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES } from './content.js';
+import { ANIMALS, CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES } from './content.js';
 import { FOLK, whereIs } from './folk.js';
 import { NEW_LOOK, personFor, isMade, readLook, writeLook, randomLook } from './looks.js';
 import { createPeople } from './person.js';
@@ -16,6 +16,9 @@ import { createOnline, whyText, esc } from './online.js';
 import { placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, WALLS, FLOORS } from './places.js';
 import { drawHouse, drawFurnitureMore } from './house.js';
 import { createMap } from './map.js';
+import { createCritters, readPet, writePet, PET_KINDS } from './critters.js';
+import { floorPlan, floorStart, toWorld, themeOf, FOES, FLOOR_Y, SIZE } from './burrow.js';
+import { floorOf } from './places.js';
 
 // =========================================================================
 // 1. CONSTANTS, BLOCKS, SEASONS, FESTIVALS, CROPS, RECIPES & BUILDINGS
@@ -711,7 +714,7 @@ function pushOrganicTree(arr, shArr, tx, ty, tz, h, seed, s, tl) {
 // 8. SCENERY: trees, flowers, crops, farm buildings and the town
 // =========================================================================
 // Light reaching a spot, used to darken things down in caves
-function lightShade(x, y, z) { const [sky, lamp] = world.lightAt(x, y, z); return [Math.min(1, Math.max(0.5, sky * sky) + lamp * 0.7), lamp * 0.32 * (1 - sky * 0.6)]; }
+function lightShade(x, y, z) { const [sky, lamp] = world.lightAt(x, y, z); return [Math.min(1, Math.max(x >= 3000 ? 0.8 : 0.5, sky * sky) + lamp * 0.7), lamp * 0.32 * (1 - sky * 0.6)]; }
 function shadeFrom(arr, start, x, y, z) {
   const [f, glow] = lightShade(x, y, z); if (f > 0.99 && glow < 0.01) return;
   const q = arr.f || arr; for (let i = start; i < arr.length; i += 13) { if (q[i + 11] < 0.5) { q[i + 8] *= f; q[i + 9] *= f; q[i + 10] *= f; q[i + 11] += glow; } }
@@ -811,8 +814,8 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
   if (b === B.WOOD) { pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl); return; }
   drawFurnitureMore(DRAW, B, b, op, sh, mx, y, mz, (x0, y0, z0, x1, y1, z1, c, glow) => box(x0, y0, z0, x1, y1, z1, T.WHITE, c, glow), (dx, dz) => !NON_SOLID.has(getBlock(x + dx, y, z + dz)));
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB]);
-const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand };
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP]);
+const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem };
 
 function pushFlower(op, fp, s) {
   const sc = fp.scale, tl = 0, tuftC = [s.grassTop[0]*1.05, s.grassTop[1]*1.08, s.grassTop[2]*0.96];
@@ -1109,11 +1112,16 @@ function pickTarget(sx, sy, far = false) {
   };
   checkSphereEntity(state.npcs, 'npc', 0.9, 0.72);
   checkSphereEntity(state.animals, 'animal', 0.45, 0.62);
-  checkSphereEntity(state.slimes, 'slime', 0.42, 0.68);
+  if (state.place === 'valley') checkSphereEntity(state.slimes, 'slime', 0.42, 0.68);
+  checkSphereEntity(foesNow, 'foe', 0.45, 0.75); if (state.life.pet && pets.has(0)) checkSphereEntity([pets.get(0)], 'pet', 0.3, 0.42);
   checkSphereEntity(wildNow.filter(w => w.type === 'forage'), 'forage', 0.2, 0.42); checkSphereEntity(wildNow.filter(w => w.type === 'bug' && w.at).map(w => ({ w, x: w.at.x, y: w.at.y, z: w.at.z })), 'bug', 0.05, 0.55);
 
   let from = ray.origin.map((v, i) => v + ray.dir[i] * into), past = into; if (state.thirdPerson && !state.indoor) while (past < eyeGap + 2) { const h = castRay(from, ray.dir, eyeGap + 2 - past, false); if (!h || (h.block !== B.WOOD && h.block !== B.LEAVES)) break; if (past + h.t > eyeGap - 1 && !(currentSlot().id !== 'pick' && terrain.visible.some(m => m.extras.trees.some(t => t.x === h.x && t.z === h.z && t.fade > 0.3)))) break; past += h.t + 1.3; from = ray.origin.map((v, i) => v + ray.dir[i] * past); }      // past any see-through tree
-  const hit = groundHit(from, ray.dir, bestDist - past, castRay(from, ray.dir, bestDist - past, toolWantsWater()));
+  if (state.place === 'burrow') {                             // through the walls that aren't drawn, the same ones terrain.js leaves out
+    if (state.thirdPerson) { const way = [player.x - ray.origin[0], player.y + 1.1 - ray.origin[1], player.z - ray.origin[2]], l = Math.hypot(...way), cut = (t) => { const q = ray.dir.map(v => v * t), a = (q[0] * way[0] + q[1] * way[1] + q[2] * way[2]) / l; return ray.origin[1] + q[1] > player.y + 0.35 && a < l - 0.5 && Math.hypot(...q.map((v, i) => v - way[i] * a / l)) < 1.1 + (l - a) * 0.42; }; while (past < bestDist && cut(past)) past += 0.1; }
+    from = ray.origin.map((v, i) => v + ray.dir[i] * past);
+  }
+  const straight = castRay(from, ray.dir, bestDist - past, toolWantsWater()), hit = state.place === 'burrow' ? straight : groundHit(from, ray.dir, bestDist - past, straight);
   if (hit) {
     const { x, y, z } = hit;
     const tooFar = Math.hypot(x + 0.5 - player.x, y + 0.5 - (player.y + 0.9), z + 0.5 - player.z) > REACH; if (tooFar && !far) return null;
@@ -1165,6 +1173,70 @@ const curtain = document.getElementById('curtain');
 function goTo(move) { stopFishing(); trip = journey = null; resetJoystick(); curtain.style.transition = 'none'; curtain.style.opacity = '1'; move(); freePlayer(); terrain.update(player.x, player.z, 300); wildNow = []; wildWait = 0; requestAnimationFrame(() => requestAnimationFrame(() => { curtain.style.transition = 'opacity .35s'; curtain.style.opacity = '0'; })); updateHUD(); saveGame(); }
 function enterFarmhouse() {
   goTo(putInHouse); playSfx('place'); const L = state.life; if (!L.sawHouse) { L.sawHouse = 1; showToast('🏠 Your farmhouse! Tap 🛋️ Decorate to make it yours.', 'good'); }
+}
+
+// ---- the Burrow
+let foesNow = [], foesFor = '', hearts = 5, sore = 0, mend = 0, bonkWait = 0;
+const MAX_HP = 5;
+function goFloor(n) {
+  const first = state.place !== 'burrow', [x, z] = floorStart(world.seed, state.day, n); if (first) hearts = MAX_HP;
+  goTo(() => { Object.assign(player, { x: x + 0.5, y: FLOOR_Y + 0.001, z: z + 1.4, vx: 0, vy: 0, vz: 0, yaw: 0.5, face: 0.5, faceTo: 0.5, pitch: -0.62, camY: null, seen: null, cam: null }); });
+  const L = state.life, th = themeOf(n); if (n > (L.deep || 0)) L.deep = n; life.event('floor', null, 1); life.check(); playSfx('place'); drawHearts();
+  if (first || n % 5 === 1) banner('🕳️', `Floor ${n}`, th.name); else showToast(`Floor ${n}${n % 5 === 0 ? '. Something\'s glinting near the trapdoor.' : ''}`, 'info');
+}
+function toMine() { goTo(() => Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, vx: 0, vy: 0, vz: 0, yaw: 0.6, face: 0.6, faceTo: 0.6, pitch: -0.3, camY: null, seen: null, cam: null })); drawHearts(); }
+function leaveBurrow() { toMine(); playSfx('place'); showToast('Back up in the mine.', 'info'); }
+function drawHearts() { const el = document.getElementById('hearts'), on = state.place === 'burrow'; el.classList.toggle('hidden', !on); if (on) { const n = floorOf(player.z); el.innerHTML = `${'❤️'.repeat(hearts)}<span class="opacity-35">${'🤍'.repeat(Math.max(0, MAX_HP - hearts))}</span><br>Floor ${n} · ${themeOf(n).name}`; } }
+// The creatures on this floor. They potter about their own spot, and come over if somebody gets close
+function updateFoes(dt, t) {
+  bonkWait -= dt; sore -= dt; if (state.place !== 'burrow') { if (foesNow.length) { foesNow = []; foesFor = ''; } return; }
+  const n = floorOf(player.z), key = `${world.seed}:${state.day}:${n}`;
+  if (key !== foesFor) { foesFor = key; foesNow = floorPlan(world.seed, state.day, n).foes.map((f, i) => { const [x, z] = toWorld(n, f.x + 0.5, f.z + 0.5); return { ...f, i, x, z, hx: x, hz: z, y: FLOOR_Y, yaw: i, walk: i, go: 0, kx: 0, kz: 0, phase: 0 }; }); }
+  if (hearts < MAX_HP && (mend += dt) > 22) { mend = 0; hearts++; drawHearts(); }
+  const near = [{ x: player.x, z: player.z, me: true }, ...friendsHere().map(q => ({ x: q.at[0], z: q.at[2] }))];
+  for (const f of foesNow) {
+    const k = FOES[f.kind], left = valley.foes.has(f.id) ? valley.foes.get(f.id) : f.hp; f.alive = left > 0; f.left = left; if (!f.alive) continue;
+    const who = near.map(p => [Math.hypot(p.x - f.x, p.z - f.z), p]).sort((a, b) => a[0] - b[0])[0], keen = who[0] < 5.5 && Math.hypot(f.hx - who[1].x, f.hz - who[1].z) < 10 && !(who[1].me && (sore > 0 || state.modalOpen)); let gx, gz, pace = k.speed;
+    if (keen) { gx = who[1].x; gz = who[1].z; pace *= 1.35; } else { [gx, gz] = roam(400 + f.i + n * 10, Math.floor(t / 3.1 + f.i * 0.37), f.hx, f.hz, 2.6, 2.6); pace *= 0.7; }
+    const dx = gx - f.x, dz = gz - f.z, d = Math.hypot(dx, dz) || 1, move = d > (keen ? 0.55 : 0.12) ? pace : 0, hopping = ['slime', 'cap'].includes(f.kind) ? 0.35 + Math.abs(Math.sin(f.walk * 0.5)) * 1.1 : 1;
+    const step = (vx, vz) => { const x = f.x + vx * dt, z = f.z + vz * dt, bad = (a, b) => { const c = getBlock(Math.floor(a), FLOOR_Y, Math.floor(b)); return !NON_SOLID.has(c) || (!k.high && getBlock(Math.floor(a), FLOOR_Y - 1, Math.floor(b)) === B.WATER); }; if (!bad(x + Math.sign(vx) * 0.25, f.z)) f.x = x; if (!bad(f.x, z + Math.sign(vz) * 0.25)) f.z = z; };
+    if (move) step(dx / d * move * hopping, dz / d * move * hopping); if (f.kx || f.kz) { step(f.kx, f.kz); const q = Math.exp(-dt * 7); f.kx *= q; f.kz *= q; if (Math.hypot(f.kx, f.kz) < 0.2) f.kx = f.kz = 0; }
+    f.go += ((move ? 1 : 0) - f.go) * Math.min(1, dt * 8); f.walk += dt * (5 + move * 3); if (move) { let turn = (Math.atan2(-dx, -dz) - f.yaw) % 6.2832; if (turn > 3.1416) turn -= 6.2832; if (turn < -3.1416) turn += 6.2832; f.yaw += turn * Math.min(1, dt * 7); }
+    if (f.flash > 0) f.flash -= dt;
+    if (who[1].me && who[0] < 0.72 && sore <= 0 && !state.modalOpen && Math.abs(player.y - f.y) < 1.3) hurt(f);
+  }
+}
+function hurt(f) {
+  sore = 1.3; mend = 0; hearts--; playSfx('slime'); const d = Math.hypot(player.x - f.x, player.z - f.z) || 1; player.push = [(player.x - f.x) / d * 7, (player.z - f.z) / d * 7]; spawnBurst(player.x, player.y + 1, player.z, [1, 0.4, 0.45], 12); trip = null; drawHearts();
+  if (hearts <= 0) { toMine(); hearts = MAX_HP; banner('💫', 'Bonked!', 'Somebody carried you back up to the mine. You kept everything you found.'); }
+}
+function bonkFoe(f) {
+  if (bonkWait > 0 || !f.alive) return; if (Math.hypot(f.x - player.x, f.z - player.z) > 3.4) { startTrip({ type: 'foe', entity: f }, { type: 'foe', entity: f }); return; } bonkWait = 0.32; const d = Math.hypot(f.x - player.x, f.z - player.z) || 1, dir = [(f.x - player.x) / d, (f.z - player.z) / d];
+  act({ t: 'bonk', id: f.id, lv: state.tools.pickLevel }, {
+    quiet: true, energy: 1, now() { playSfx('slime'); f.kx = dir[0] * 6; f.kz = dir[1] * 6; f.flash = 0.2; spawnBurst(f.x, f.y + 0.6 + (FOES[f.kind].high || 0), f.z, [1, 0.95, 0.7], 9); },
+    done(r) { if (!r.popped) return; playSfx('coin'); state.stats.slimesBonked++; spawnBurst(f.x, f.y + 0.6, f.z, [0.9, 0.9, 1], 22); const what = life.look(r.item); showToast(`${FOES[f.kind].name} ran off! +${r.n} ${what.join(' ')}`, 'gold'); life.event('bonk', f.kind, 1); life.learn('mine', 6 + f.hp * 3); }
+  });
+}
+// ---- pets: each one trots after its own person, worked out on every phone from where that person is
+const pets = new Map();
+function updatePets(dt, t) {
+  const list = []; if (state.life.pet) list.push([0, player, state.life.pet]); if (link) for (const q of friendsHere()) { const e = readPet(q.pet); if (e) list.push([q.uid, { x: q.at[0], y: q.at[1], z: q.at[2], face: q.at[3], wait: q.asleep }, e]); }
+  const on = new Set(list.map(q => q[0])); for (const k of pets.keys()) if (!on.has(k)) pets.delete(k);
+  for (const [k, who, look] of list) {
+    let q = pets.get(k); const face = who.face ?? who.yaw ?? 0, bx = who.x + Math.sin(face) * 1.1 + Math.cos(face) * 0.7, bz = who.z + Math.cos(face) * 1.1 - Math.sin(face) * 0.7;
+    if (!q || Math.hypot(q.x - who.x, q.z - who.z) > 11 || Math.abs(q.y - who.y) > 5) { q = { x: who.x + 0.6, y: who.y, z: who.z + 0.4, yaw: face, walk: 0, go: 0, sit: 0, rest: 0, happy: 0, ...(q ? { happy: q.happy } : {}) }; pets.set(k, q); }
+    q.look = look; const dx = bx - q.x, dz = bz - q.z, d = Math.hypot(dx, dz), gap = Math.hypot(q.x - who.x, q.z - who.z), run = q.go > 0.3 ? d > 0.35 : gap > 2.3; q.happy = Math.max(0, q.happy - dt);
+    const v = run ? Math.min(7.5, 1.6 + d * 2.0) : 0; if (v) { q.x += dx / d * Math.min(d, v * dt); q.z += dz / d * Math.min(d, v * dt); let turn = (Math.atan2(-dx, -dz) - q.yaw) % 6.2832; if (turn > 3.1416) turn -= 6.2832; if (turn < -3.1416) turn += 6.2832; q.yaw += turn * Math.min(1, dt * 9); q.rest = 0; } else q.rest += dt;
+    q.go += ((v ? 1 : 0) - q.go) * Math.min(1, dt * 9); q.walk += dt * (v ? 7 + v * 1.7 : 0); q.sit += ((q.rest > 2.6 ? 1 : 0) - q.sit) * Math.min(1, dt * 5);
+    const g = footingAt(q.x, q.z, Math.max(q.y, who.y) + 0.2), wet = getBlock(Math.floor(q.x), Math.floor(who.y + 0.1), Math.floor(q.z)) === B.WATER; const to = g === null ? (wet ? Math.floor(who.y + 0.1) + 0.72 : who.y) : groundAt(world, q.x, g, q.z); q.wet = wet; q.y += (to - q.y) * Math.min(1, dt * 11);
+  }
+}
+const critters = createCritters(DRAW), critterStore = new Map();
+function critterOf(kind, v, far) { const k = kind + v + (far ? 'f' : ''); let m = critterStore.get(k); if (!m) { m = critters.build(kind, v, far ? 0.55 : 1); m.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW); m.data = null; critterStore.set(k, m); } return m; }
+function drawCritter(alphaArr, kind, v, x, y, z, yaw, how, size = 1, light = [1, 0], shadow = 0.4) {
+  const m = critterOf(kind, v, Math.hypot(x - lastEye[0], z - lastEye[2]) > 9), k = size; gl.uniform2f(locWorld.uTint, light[0], light[1]); setupWorldBuffer(m.buf);
+  for (const [piece, tip, joint, lift, back] of critters.pose(m, how)) { placeAt(x + back * Math.sin(yaw) * k, y + lift * k, z + back * Math.cos(yaw) * k, k); gl.uniform4f(locWorld.uTurn, Math.cos(yaw), Math.sin(yaw), Math.cos(tip), Math.sin(tip)); gl.uniform1f(locWorld.uJoint, joint); gl.drawArrays(gl.TRIANGLES, ...m.at[piece]); }
+  doneWorldBuffer(); placeAt(0, 0, 0, 1); if (shadow) pushShadowDisc(alphaArr, x, y, z, shadow * k);
 }
 
 function goHome() {
@@ -1224,7 +1296,7 @@ function showToast(msg, tone = 'info') {
 
 // Fishing: cast, wait for the bite, tap, then hold to lift the green bar and let go to drop it
 const fishOverlay = document.getElementById('fish-overlay'), btnReel = document.getElementById('btn-reel'), reelBox = document.getElementById('reel');
-function waterKind(x, z) { if (x >= 3 && x <= 10 && z >= 24 && z <= 31) return 'pond'; return Math.hypot(x - 18, z - 18) < 48 ? 'river' : 'wild'; }
+function waterKind(x, z) { const w = placeOf(x, z); if (w === 'burrow') return 'cave'; if (w === 'cove') return 'cove'; if (x >= 3 && x <= 10 && z >= 24 && z <= 31) return 'pond'; return Math.hypot(x - 18, z - 18) < 48 ? 'river' : 'wild'; }
 function pickFish(where) {
   const h = state.timeMinutes / 60, lv = life.level('fish'), pool = Object.entries(FISH).filter(([, f]) => f.where.includes(where) && (!f.when || f.when.includes(state.seasonIdx)) && (!f.rain || raining()) && (!f.level || lv >= f.level) && (!f.hours || (f.hours[0] < f.hours[1] ? h >= f.hours[0] && h < f.hours[1] : h >= f.hours[0] || h < f.hours[1])));
   let at = Math.random() * pool.reduce((a, [, f]) => a + f.odds, 0); for (const [k, f] of pool) { at -= f.odds; if (at <= 0) return k; } return 'boot';
@@ -1355,6 +1427,8 @@ function interactTarget(hit, secondaryBreak = false) {
   if (hit.type === 'bug') { swingNet(hit.entity.w); return; }
   if (hit.type === 'animal') { interactAnimal(hit.entity); return; }
   if (hit.type === 'slime') { interactSlime(hit.entity); return; }
+  if (hit.type === 'foe') { bonkFoe(hit.entity); return; }
+  if (hit.type === 'pet') { const q = pets.get(0); q.happy = 1.4; spawnBurst(q.x, q.y + 0.6, q.z, [1, 0.45, 0.58], 9); life.patPet(); return; }
 
   let { x, y, z, nx, ny, nz, block } = hit;
   const slot = currentSlot();
@@ -1372,6 +1446,9 @@ function interactTarget(hit, secondaryBreak = false) {
 
   if ((!secondaryBreak && slot.id !== 'pick') || FIXTURES.has(block)) {
     if (block === B.SHIPPING_BIN) { life.screens.pack(); return; }
+    if (block === B.HATCH) { if (state.place === 'burrow') goFloor(floorOf(player.z) + 1); else life.screens.burrow(); return; }
+    if (block === B.LADDER) { leaveBurrow(); return; }
+    if (block === B.TROVE) { life.trove(floorOf(z), `${x},${z}`); terrain.decorChanged(x, z); return; }
     if (block === B.SHRINE) { life.screens.shrine(); return; }
     if (block === B.BOARD) { life.screens.board(); return; }
     if (block === B.MAILBOX) { life.screens.journal('mail'); return; }
@@ -1494,7 +1571,8 @@ function sleepNextDay() {
 function newDayForMe() {
   state.festivalEnteredToday = false; state.festivalTreatToday = false; state.energy = Math.max(state.energy, life.maxFocus()); state.seenDay = state.day; life.morning(); wildNow = []; wildWait = 0;
 }
-function morning({ grown, watered, kegs: brews, honey, frosted, rain, dew }) {
+function morning(report) { const under = state.place === 'burrow'; if (under) toMine(); morningNews(report); if (under) showToast('The Burrow shifts overnight, so you\'re back in the mine.', 'info'); }
+function morningNews({ grown, watered, kegs: brews, honey, frosted, rain, dew }) {
   stopFishing(); newDayForMe();
   rebuildWorldMesh(); playSfx(state.festivalActive ? 'festival' : 'sleep');
   const s = SEASONS[state.seasonIdx];
@@ -1575,6 +1653,7 @@ const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
   scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
+  floor: goFloor, ate() { if (hearts < MAX_HP && state.place === 'burrow') { hearts = Math.min(MAX_HP, hearts + 2); drawHearts(); } },
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
 });
 window._resetSave = () => {
@@ -1613,6 +1692,7 @@ function updateHUD() {
   } else festBtn.classList.add('hidden');
 
   document.getElementById('indoor-exit-btn').classList.toggle('hidden', !state.indoor);
+  drawHearts();
   document.getElementById('decorate-btn').classList.toggle('hidden', !state.indoor || !!(link && !link.role));
 
   const cur = currentSlot(), slots = getHotbarSlots();
@@ -1644,6 +1724,7 @@ function updateDigging(dt) {
   dig.wait = digPace();
   const hit = pickTarget(mouseX, mouseY); if (!hit) return;
   if (hit.type === 'slime') { player.swingTimer = 0.25; interactSlime(hit.entity); return; }
+  if (hit.type === 'foe') { player.swingTimer = 0.25; bonkFoe(hit.entity); return; }
   if (hit.type === 'forage') { pickForage(hit.entity); return; }
   if (hit.type !== 'block') return;
   player.swingTimer = 0.25;
@@ -1674,7 +1755,7 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---- tap to move
 // Would a tap here do something with what you're holding? If not, it means "walk there"
-const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE]);
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY]);
 function useful(hit) {
   if (hit.type !== 'block' && hit.type !== 'crop') return true;
   const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
@@ -1710,10 +1791,10 @@ function walkFar(to) {
 const journeyEnd = () => { const w = journey.who && journey.who.find && journey.who.find(); return w ? [w.x, w.z] : [journey.x, journey.z]; };
 function nextLeg() {
   if (!player.onGround && !wetBlock(Math.floor(player.x), Math.floor(player.y + 0.45), Math.floor(player.z))) return;
-  const [x, z] = journeyEnd(), gap = Math.hypot(x - player.x, z - player.z), label = journey.label || 'your spot'; if (gap < (journey.who ? 2.4 : 1.6)) { journey = null; showToast(`Here we are: ${label}.`, 'good'); return; }
+  const [x, z] = journeyEnd(), gap = Math.hypot(x - player.x, z - player.z), label = journey.label || 'your spot'; if (gap < (journey.who ? 2.4 : 1.6) && !(journey.y && Math.abs(player.y - journey.y) > 2)) { journey = null; showToast(`Here we are: ${label}.`, 'good'); return; }
   if (gap > journey.best - 2) journey.tries++; else journey.tries = 0; journey.best = Math.min(journey.best, gap); if (journey.tries > 4) { journey = null; showToast('That\'s as close as I can get.', 'info'); return; }
   // Aim part of the way when it's far, a little to one side if the straight line got stuck
-  const step = Math.min(1, 34 / gap), side = journey.tries ? (journey.tries % 2 ? 1 : -1) * journey.tries * 9 : 0, gx = Math.floor(player.x + (x - player.x) * step - (z - player.z) / gap * side), gz = Math.floor(player.z + (z - player.z) * step + (x - player.x) / gap * side); let gy = world.topAt(gx, gz) + 1; if (wetBlock(gx, 8, gz)) gy = 8;
+  const step = Math.min(1, 34 / gap), side = journey.tries ? (journey.tries % 2 ? 1 : -1) * journey.tries * 9 : 0, gx = Math.floor(player.x + (x - player.x) * step - (z - player.z) / gap * side), gz = Math.floor(player.z + (z - player.z) * step + (x - player.x) / gap * side); let gy = world.topAt(gx, gz) + 1; if (wetBlock(gx, 8, gz)) gy = 8; if (journey.y && step === 1 && !side) gy = journey.y;
   const from = feet(), way = findWay(solidBlock, wetBlock, from, [gx, gy, gz], step < 1 ? 5 : 1.4, 2600); if (!way.length) { journey.tries++; if (journey.tries > 4) { journey = null; showToast('That\'s as close as I can get.', 'info'); } return; }
   const end = way[way.length - 1]; trip = { way, then: null, at: null, slot: currentSlot().id, end: [end[0] + 0.5, end[1], end[2] + 0.5], age: 0, stuck: 0, was: [player.x, player.z] };
 }
@@ -1937,7 +2018,7 @@ function updateSimulation(dt) {
       mz = (fwdZ*(inputFwd/ilen)+rightZ*(inputRight/ilen))*speed*thr;
       player.walkPhase += dt * (3 + 11 * thr); player.pace = Math.max(0.15, thr); player.faceTo = Math.atan2(-mx, -mz);
     }
-    turnBody(dt);
+    turnBody(dt); if (player.push) { mx += player.push[0]; mz += player.push[1]; const q = Math.exp(-dt * 8); player.push = Math.hypot(...player.push) < 0.4 ? null : player.push.map(a => a * q); }
 
     {
       const wet = getBlock(Math.floor(player.x), Math.floor(player.y + 0.45), Math.floor(player.z)) === B.WATER;
@@ -1987,9 +2068,12 @@ function updateSimulation(dt) {
   music.set({ on: musicOn && !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
   for (const ani of state.animals) {
     const n = Number(ani.id.slice(1)) % 1000 || 7;
-    if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), 5.4, 23.1, 1.5, 1.8); Object.assign(ani, { x: at[0], y: 9, z: at[1], vx: 0, vz: 0, yaw: n }); }
-    wander(ani, 100 + n, t, 3.4, 5.4, 23.1, 1.5, 1.8, 0.85); walkTo(ani, dt, (x, z) => x > 3.2 && x < 7.2 && z > 20.5 && z < 25.5);
+    const k = ANIMALS[ani.kind] || ANIMALS.sheep, [hx, hz, rx, rz] = k.roams; if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), hx, hz, rx, rz); Object.assign(ani, { x: at[0], y: 9, z: at[1], vx: 0, vz: 0, yaw: n, look: n % k.looks, walk: 0, go: 0 }); }
+    wander(ani, 100 + n, t, 3.4, hx, hz, rx, rz, k.speed); const paddle = (x, z) => getBlock(Math.floor(x), 8, Math.floor(z)) === B.WATER && getBlock(Math.floor(x), 9, Math.floor(z)) === B.AIR; ani.swim = !!k.swims && paddle(ani.x, ani.z);
+    if (k.swims && paddle(ani.x + ani.vx * dt, ani.z + ani.vz * dt)) { ani.x += ani.vx * dt; ani.z += ani.vz * dt; ani.y += (8.92 - ani.y) * Math.min(1, dt * 8); } else walkTo(ani, dt, (x, z) => Math.abs(x - hx) < rx + 0.8 && Math.abs(z - hz) < rz + 0.8);
+    const v = Math.hypot(ani.vx, ani.vz); ani.go += ((v > 0.05 ? 1 : 0) - ani.go) * Math.min(1, dt * 8); ani.walk += dt * v * 9;
   }
+  updateFoes(dt, t); updatePets(dt, t);
   state.slimes.forEach((sl, i) => {
     const h = SLIMES[i % 2]; sl.color = h.color; sl.phase = (t * 3.4 + i * 2.1) % 6283.2;
     sl.x = h.x + Math.sin(sl.phase * 0.45) * 1.1; sl.z = h.z + Math.cos(sl.phase * 0.35) * 0.8; sl.y = 3.0 + Math.abs(Math.sin(sl.phase)) * 0.45;
@@ -2051,30 +2135,6 @@ function pushGlider(arr, x, y, z, yaw, t) {
   for (const s of [-1, 1]) { const tip = p(s * 1.7, 1.94, 0.35), mid = p(s * 0.85, 2.0, 0.62), c1 = [0.95, 0.62, 0.30], c2 = [0.98, 0.90, 0.72]; for (const [a, b, c, col] of [[nose, tip, mid, c1], [nose, mid, tail, c2]]) { pushTri(arr, a, b, c, T.WHITE, ...col, 0.1); pushTri(arr, a, c, b, T.WHITE, ...col, 0.1); } const h = p(s * 0.25, 1.2, 0), top = p(s * 0.25, 2.0, -0.1); pushSpokeBox(arr, h[0] - 0.02, h[0] + 0.02, h[1], h[2], Math.atan2(top[1] - h[1], top[2] - h[2]), 0, 0.82, 0.02, 0.5, 0.36, 0.24); }
 }
 const SHAPES = { ball: (arr, ...a) => pushSphere(arr, ...a), cyl: (arr, x, y, z, r0, r1, h, r, g, b, seg, glow, flags) => pushCylinder(arr, x, y, z, r0, r1, h, r, g, b, seg, glow, flags), quad: (arr, a, b, c, d, col, glow) => pushQuad(arr, a, b, c, d, T.WHITE, col[0], col[1], col[2], glow, 0, [0, 1, 0]) };
-
-function pushFarmAnimal(arr, alphaArr, ani, tSec) {
-  const { x, y, z, yaw, kind } = ani, cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const tx = (lx, lz) => x + lx*cos + lz*sin, tz = (lx, lz) => z - lx*sin + lz*cos;
-  const hop = Math.hypot(ani.vx, ani.vz) > 0.05 ? Math.abs(Math.sin(tSec*9+x))*0.06 : Math.sin(tSec*2.5+x)*0.015;
-  if (kind === 'chicken') {
-    pushShadowDisc(alphaArr, x, y, z, 0.36);
-    pushSphere(arr, x, y+0.28+hop, z, 0.24, 0.20, 0.28, 0.99, 0.97, 0.90, 5, 8);
-    pushSphere(arr, tx(0,-0.22), y+0.44+hop, tz(0,-0.22), 0.15, 0.15, 0.15, 0.99, 0.97, 0.92, 5, 8);
-    pushSphere(arr, tx(0,-0.22), y+0.59+hop, tz(0,-0.22), 0.05, 0.07, 0.09, 0.92, 0.24, 0.22, 4, 6);
-    pushSphere(arr, tx(0,-0.37), y+0.42+hop, tz(0,-0.37), 0.05, 0.04, 0.07, 0.98, 0.64, 0.16, 4, 6);
-    pushCylinder(arr, tx(-0.08,0), y, tz(-0.08,0), 0.025, 0.025, 0.14, 0.94, 0.62, 0.18, 5);
-    pushCylinder(arr, tx( 0.08,0), y, tz( 0.08,0), 0.025, 0.025, 0.14, 0.94, 0.62, 0.18, 5);
-  } else {
-    pushShadowDisc(alphaArr, x, y, z, 0.56);
-    pushSphere(arr, x, y+0.46+hop, z, 0.38, 0.32, 0.46, 0.98, 0.96, 0.92, 6, 9);
-    pushSphere(arr, tx(-0.18,0.10), y+0.52+hop, tz(-0.18,0.10), 0.24, 0.22, 0.24, 0.96, 0.94, 0.89, 5, 7);
-    pushSphere(arr, tx( 0.18,-0.08), y+0.54+hop, tz( 0.18,-0.08), 0.24, 0.22, 0.24, 0.99, 0.98, 0.95, 5, 7);
-    pushSphere(arr, tx(0,-0.44), y+0.54+hop, tz(0,-0.44), 0.18, 0.17, 0.20, 0.36, 0.31, 0.29, 5, 8);
-    pushSphere(arr, tx(-0.19,-0.40), y+0.56+hop, tz(-0.19,-0.40), 0.09, 0.05, 0.06, 0.32, 0.27, 0.25, 4, 6);
-    pushSphere(arr, tx( 0.19,-0.40), y+0.56+hop, tz( 0.19,-0.40), 0.09, 0.05, 0.06, 0.32, 0.27, 0.25, 4, 6);
-    [[-0.18,-0.20],[0.18,-0.20],[-0.18,0.20],[0.18,0.20]].forEach(([lx,lz]) => pushCylinder(arr, tx(lx,lz), y, tz(lx,lz), 0.055, 0.06, 0.28, 0.34, 0.30, 0.28, 6));
-  }
-}
 
 // Box spanning x0..x1, turned about the x axis: from radius r0 to r1 at angle ang, hw thick either side
 function pushSpokeBox(arr, x0, x1, cy, cz, ang, r0, r1, hw, r, g, b) {
@@ -2147,7 +2207,7 @@ function updateHomePill(dt) {
   document.getElementById('home-pill').classList.toggle('hidden', !show); if (!show) return;
   const facing = Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw)), way = Math.atan2(dx, dz);
   document.getElementById('home-arrow').style.transform = `rotate(${(facing - way) * 180 / Math.PI}deg)`;
-  document.getElementById('home-text').textContent = far > 1000 ? 'Home' : `Home ${Math.round(far)}m`; document.getElementById('home-arrow').classList.toggle('hidden', far > 1000);
+  document.getElementById('home-text').textContent = far > 1000 ? 'Home' : `Home ${Math.round(far)}m`; document.getElementById('home-arrow').style.display = far > 1000 ? 'none' : '';
 }
 
 let lastTime = performance.now(), clockTickAccum = 0, skyView = 1;
@@ -2192,8 +2252,8 @@ function renderFrame(now) {
   if (state.thirdPerson) {
     const camDist = zoom, head = [player.x, player.camY + 1.50, player.z];
     eye = [head[0]-lookDir[0]*camDist, head[1]-lookDir[1]*camDist + 0.65, head[2]-lookDir[2]*camDist];
-    if (state.indoor) {
-      eye[1] = Math.max(HOUSE_Y + 0.6, eye[1]); camGap = eyeGap = camDist;            // the near walls aren't drawn, so the camera can stand outside the room
+    if (state.indoor || state.place === 'burrow') {
+      eye[1] = Math.max(HOUSE_Y + (state.indoor ? 0.6 : 2.6), eye[1]); camGap = eyeGap = camDist;            // the near walls aren't drawn, so the camera can stand outside the room
     } else {
       // When a wall or hillside is in the way, look from higher up if that helps, and only then move in. It goes in at once but eases back out
       const flat = Math.hypot(eye[0]-head[0], eye[2]-head[2]) || 0.001, len = Math.hypot(flat, eye[1]-head[1]), tilt = Math.atan2(eye[1]-head[1], flat), ux = (eye[0]-head[0]) / flat, uz = (eye[2]-head[2]) / flat;
@@ -2219,8 +2279,8 @@ function renderFrame(now) {
   {
     // --- RENDER OUTDOOR VALLEY ---
     // Down in a cave the distance fades to dark instead of to sky
-    const seen = state.indoor && !paused ? 0 : world.lightAt(eye[0], eye[1], eye[2])[0]; if (state.indoor && !paused) skyView = 0; else skyView += (Math.min(1, seen * 1.6) - skyView) * Math.min(1, dt * 3);
-    const reach = terrain.radius * 16, dark = state.indoor ? [0.15, 0.12, 0.13] : [0.05, 0.05, 0.07], inCave = (v, i) => dark[i] + (v - dark[i]) * skyView;
+    const seen = (state.indoor || state.place === 'burrow') && !paused ? 0 : world.lightAt(eye[0], eye[1], eye[2])[0]; if (state.indoor && !paused) skyView = 0; else skyView += (Math.min(1, seen * 1.6) - skyView) * Math.min(1, dt * 3);
+    const reach = terrain.radius * 16, under = state.place === 'burrow' && !paused, dark = state.indoor ? [0.15, 0.12, 0.13] : under ? themeOf(floorOf(player.z)).light.map(v => v * 0.10) : [0.05, 0.05, 0.07], inCave = (v, i) => dark[i] + (v - dark[i]) * skyView;
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     gl.useProgram(progSky);
     if (lastInvVP) gl.uniformMatrix4fv(locSky.uInvVP, false, lastInvVP);
@@ -2231,7 +2291,7 @@ function renderFrame(now) {
     gl.drawArrays(gl.TRIANGLES, 0, 6); gl.disableVertexAttribArray(locSky.aQuad);
 
     const room = state.indoor && !paused, warm = room ? [1.03, 0.97, 0.88] : s.sunWarmth, tint = room ? [1.0, 0.93, 0.86] : s.shadowTint, frame = {
-      vp: lastVP, time: tSec, eye, sunDir: atm.sunDir, sunWarmth: warm, shadowTint: tint, daylight: atm.daylight,
+      vp: lastVP, time: tSec, eye, cut: under && state.thirdPerson, sunDir: atm.sunDir, sunWarmth: warm, shadowTint: tint, daylight: atm.daylight,
       fogColor: atm.horizon.map(inCave), grass: s.grassTop, grassDeep: s.grassHill, sand: s.bankCol, hand: [player.x, player.y + 1.1, player.z], fog: state.indoor && !paused ? [60, 120] : [12 + (reach * 0.45 - 12) * skyView, 52 + (reach * 0.94 - 52) * skyView]
     };
     terrain.cull(lastVP, eye);
@@ -2273,9 +2333,11 @@ function renderFrame(now) {
       if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.face ?? player.yaw, tSec);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
-    if (nearHome) for (const ani of state.animals) if (close(ani, 50)) pushFarmAnimal(dyn, dynAlpha, { ...ani, y: groundAt(world, ani.x, ani.y, ani.z) }, tSec);
+    if (nearHome) for (const ani of state.animals) if (close(ani, 50) && inView(ani)) drawCritter(dynAlpha, ANIMALS[ani.kind] ? ani.kind : 'sheep', ani.look || 0, ani.x, ani.swim ? ani.y : groundAt(world, ani.x, ani.y, ani.z), ani.z, ani.yaw, { walk: ani.walk, go: ani.go, t: tSec + (ani.look || 0) * 3 + ani.id.charCodeAt(1) * 1.7, swim: ani.swim }, 1, lightShade(ani.x, ani.y + 1, ani.z), ani.swim ? 0 : ({ cow: .75, sheep: .56, goat: .5 })[ani.kind] || .3);
+    for (const [k, q] of pets) if (!paused && close(q, 40) && inView(q)) drawCritter(dynAlpha, q.look.kind, q.look.col, q.x, q.y, q.z, q.yaw, { walk: q.walk, go: q.go, t: tSec + k, sit: q.wet ? 0 : q.sit, happy: q.happy > 0 }, 1.12, lightShade(q.x, q.y + 1, q.z), .34);
+    for (const f of foesNow) if (f.alive && close(f, 26) && inView(f)) { const [a, b] = lightShade(f.x, f.y + 0.5, f.z), lit = f.flash > 0 ? 1.7 : 1; drawCritter(dynAlpha, f.kind, f.kind === 'slime' ? floorOf(f.z) % 4 : 0, f.x, f.y, f.z, f.yaw, { walk: f.walk, go: f.go, t: tSec + f.i }, 1.15, [Math.max(0.85, a) * lit, b + 0.12], .42); }
     if (nearHome) for (const sl of state.slimes) { if (!sl.alive || !close(sl, 26)) continue; pushShadowDisc(dynAlpha, sl.x, 3.0, sl.z, 0.48); const sq = 1+Math.sin(sl.phase*2)*0.08; pushSphere(dyn, sl.x, sl.y+0.32, sl.z, 0.40*sq, 0.32/sq, 0.40*sq, sl.color[0], sl.color[1], sl.color[2], 6, 9, 0.45); }
-    if (close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
+    if (outside && close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
     for (const sp of activeSprinklers) { const a = tSec*4.5+sp.x; pushSphere(dyn, sp.x+0.5+Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5+Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); pushSphere(dyn, sp.x+0.5-Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5-Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); }
     if (fishing.active && fishing.bobber) { const by = fishing.bobber.y + (fishing.biting ? Math.sin(tSec*24)*0.12-0.06 : Math.sin(tSec*3)*0.03); pushSphere(dyn, fishing.bobber.x, by, fishing.bobber.z, 0.13, 0.13, 0.13, 0.96, 0.24, 0.22, 5, 7, 0.3); pushSphere(dyn, fishing.bobber.x, by+0.08, fishing.bobber.z, 0.10, 0.08, 0.10, 1, 1, 1, 4, 6, 0.3); }
 
@@ -2292,7 +2354,8 @@ function renderFrame(now) {
     if (skyView > 0.6) for (const p of ambientParticles) if (p.y > world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1) pData.push(p.x, p.y, p.z, s.particleCol[0], s.particleCol[1], s.particleCol[2], viewSeasonIdx() === 3 ? 6.0 : 5.0);
     if (nearHome) for (const sm of smokeParticles) pData.push(sm.x, sm.y, sm.z, 0.95, 0.95, 0.97, 9.0 + (sm.y-15.5)*1.6);
     for (const sp of activeSprinklers) for (let k = 0; k < 4; k++) { const ang = tSec*4.5+k*1.57, r = ((tSec*1.6+k*0.25)%1.0)*1.25; pData.push(sp.x+0.5+Math.cos(ang)*r, sp.y+0.58+Math.sin(r*2.4)*0.35, sp.z+0.5+Math.sin(ang)*r, 0.65, 0.90, 1.0, 5.0); }
-    for (const bh of activeBeehives) for (let k = 0; k < 3; k++) { const a = tSec*3.4+k*2.1; pData.push(bh.x+0.5+Math.cos(a)*0.55, bh.y+0.9+Math.sin(tSec*5+k)*0.2, bh.z+0.5+Math.sin(a)*0.55, 1.0, 0.85, 0.15, 5.5); }
+    // Bees go out to the flowers and back
+    for (const bh of activeBeehives) for (let k = 0; k < 5; k++) { const u = (tSec * 0.11 + k * 0.2 + sRand(bh.x + bh.z)) % 1, out = Math.sin(u * Math.PI) * (2.2 + k * 0.9), way = k * 1.26 + Math.floor(tSec * 0.11 + k * 0.2) * 2.1, wob = tSec * 4 + k * 2; pData.push(bh.x + 0.5 + Math.cos(way) * out + Math.cos(wob) * 0.22, bh.y + 0.75 + Math.sin(u * Math.PI) * 0.5 + Math.sin(wob * 1.3) * 0.16, bh.z + 0.5 + Math.sin(way) * out + Math.sin(wob) * 0.22, 1.0, 0.82, 0.16, 6.5); }
     if (atm.daylight < 0.72 || state.festivalActive) if (nearHome && skyView > 0.6) for (const ff of fireflies) pData.push(ff.x, ff.y+Math.sin(ff.phase)*0.3, ff.z, 1.0, 0.92, 0.48, 6.5);
     for (const f of fires) for (let k = 0; k < 5; k++) { const u = (tSec * 0.7 + k * 0.2) % 1; pData.push(f.x + 0.5 + Math.sin(tSec * 3 + k * 2) * 0.12 * u, f.y + 0.4 + u * 1.3, f.z + 0.5 + Math.cos(tSec * 2.6 + k) * 0.12 * u, 1.0, 0.75 - u * 0.4, 0.3, 6 * (1 - u) + 1.5); }
     // Something to pick sparkles now and then
@@ -2311,7 +2374,7 @@ function renderFrame(now) {
       if (Math.hypot(ani.x-player.x, ani.z-player.z) > 14) continue;
       const pt = projectToScreen(lastVP, ani.x, ani.y+1.05, ani.z, canvas.clientWidth, canvas.clientHeight);
       if (pt && pt.x>-40 && pt.x<canvas.clientWidth+40 && pt.y>0 && pt.y<canvas.clientHeight)
-        lblHtml += `<div class="floating-label text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/55 text-amber-100 border border-white/15" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${ani.kind==='chicken'?'🐔':'🐑'} ${ani.name}${ani.readyDrop?(ani.kind==='chicken'?' 🥚!':' 🧶!'):''}</div>`;
+        lblHtml += `<div class="floating-label text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/55 text-amber-100 border border-white/15" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${ANIMALS[ani.kind].icon} ${ani.name}${ani.readyDrop ? ` ${ITEMS[ANIMALS[ani.kind].gives].icon}!` : ''}</div>`;
     }
     for (const [kKey, keg] of kegs.entries()) {
       if (!keg.ready) continue; const [kx,ky,kz] = kKey.split(',').map(Number);
@@ -2339,7 +2402,9 @@ function renderFrame(now) {
     hoverPill.classList.remove('hidden');
     if (hoveredHit.type === 'npc') hoverText.textContent = `${hoveredHit.entity.emoji} ${hoveredHit.entity.name}: tap to talk`;
     else if (hoveredHit.type === 'forage' || hoveredHit.type === 'bug') { const w = hoveredHit.type === 'bug' ? hoveredHit.entity.w : hoveredHit.entity, k = wild.kindOf(w); hoverText.textContent = `${k.icon} ${state.life.found[w.id] ? k.name : 'Something new!'}`; }
-    else if (hoveredHit.type === 'animal') hoverText.textContent = `${hoveredHit.entity.kind==='chicken'?'🐔':'🐑'} ${hoveredHit.entity.name} — Tap to Pet${hoveredHit.entity.readyDrop?' & Collect!':''}`;
+    else if (hoveredHit.type === 'animal') hoverText.textContent = `${ANIMALS[hoveredHit.entity.kind].icon} ${hoveredHit.entity.name}: tap to pet${hoveredHit.entity.readyDrop ? ' and collect' : ''}`;
+    else if (hoveredHit.type === 'pet') hoverText.textContent = `${PET_KINDS[state.life.pet.kind][0]} ${state.life.pet.name}: tap for a pat`;
+    else if (hoveredHit.type === 'foe') hoverText.textContent = `${FOES[hoveredHit.entity.kind].name}: tap to bonk`;
     else if (hoveredHit.type === 'slime') hoverText.textContent = `🟢 Cave Slime (HP ${hoveredHit.entity.hp}) — Tap to Bonk!`;
     else {
       const { x, y, z, block } = hoveredHit;
@@ -2384,7 +2449,7 @@ function renderFrame(now) {
 // =========================================================================
 // Shows a different piece of land (another valley, or a fresh one)
 function landChanged() {
-  terrain.clear(); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
+  terrain.clear(); if (state.place === 'burrow' && collidesPlayer(player.x, player.y, player.z)) Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, camY: null, seen: null }); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
 }
 
 // ---- the character creator
@@ -2394,7 +2459,7 @@ function setLook(l) { if (!l) return; state.look = l; if (link) link.saveStuff(t
 const wardrobe = () => creator.open({ look: state.look, done: setLook });
 const creator = createCreator({ sfx: playSfx, opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; } });
 const map = createMap({
-  get state() { return state; }, world, player, toast: showToast, save: saveGame, trip: () => journey, walk: walkFar, places: () => [],
+  get state() { return state; }, world, player, toast: showToast, save: saveGame, trip: () => journey, walk: (s) => walkFar({ ...s, y: s.who && s.who.y }), places: () => [],
   folk: () => state.npcs.filter(n => n.alive && state.life.folk[n.id].met).map(n => ({ x: n.x, z: n.z, emoji: n.emoji, name: n.name, find: () => n.alive ? n : null })),
   friends: () => link ? [...link.people.values()].filter(q => q.at && placeOf(q.at[0], q.at[2]) === 'valley').map(q => ({ x: q.at[0], z: q.at[2], name: q.name, find: () => q.at ? { x: q.at[0], z: q.at[2] } : null })) : [],
   opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; }
@@ -2466,4 +2531,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
