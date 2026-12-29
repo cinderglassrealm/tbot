@@ -6,10 +6,12 @@ import { LOOKS } from './looks.js';
 const SPOTS = {
   farm: [12.6, 16.6], westpath: [12.6, 20.5], bridgeW: [14.4, 20.5], bridgeE: [21.4, 20.5], plaza: [22.6, 22.4], square: [25.2, 21.6], north: [23.5, 16.4], forge: [24.6, 13.4], mine: [27.6, 13.4],
   marenhome: [26.4, 20.5], stall: [25.6, 24.4], south: [23.5, 25.2], innpath: [23.5, 31.5], inn: [26.6, 31.4], garden: [13.4, 27.0], pier: [9.6, 27.6], hut: [9.8, 32.4], riverbank: [14.2, 31.6],
-  northwest: [12.6, 12.4], shrine: [11.4, 9.2], cottage: [7.8, 5.4], meadow: [14.0, 3.6], pasture: [8.6, 21.4], board: [22.4, 17.2]
+  northwest: [12.6, 12.4], shrine: [11.4, 9.2], cottage: [7.8, 5.4], meadow: [14.0, 3.6], pasture: [8.6, 21.4], board: [22.4, 17.2],
+  dock: [2095, 80], covesquare: [2095, 65], junes: [2100.6, 63.4], covefork: [2095, 50], lighthouse: [2110, 31], radish: [2081, 42.6], boathouse: [2089.6, 64.4], westbeach: [2082, 66]
 };
 const ROADS = [['farm', 'westpath'], ['westpath', 'bridgeW'], ['bridgeW', 'bridgeE'], ['bridgeE', 'plaza'], ['plaza', 'square'], ['plaza', 'south'], ['square', 'marenhome'], ['square', 'north'], ['bridgeE', 'board'], ['board', 'north'], ['north', 'forge'], ['forge', 'mine'],
-  ['square', 'stall'], ['south', 'stall'], ['south', 'innpath'], ['innpath', 'inn'], ['westpath', 'garden'], ['garden', 'pier'], ['pier', 'hut'], ['garden', 'riverbank'], ['riverbank', 'hut'], ['farm', 'northwest'], ['northwest', 'shrine'], ['shrine', 'cottage'], ['shrine', 'meadow'], ['westpath', 'pasture']];
+  ['square', 'stall'], ['south', 'stall'], ['south', 'innpath'], ['innpath', 'inn'], ['westpath', 'garden'], ['garden', 'pier'], ['pier', 'hut'], ['garden', 'riverbank'], ['riverbank', 'hut'], ['farm', 'northwest'], ['northwest', 'shrine'], ['shrine', 'cottage'], ['shrine', 'meadow'], ['westpath', 'pasture'],
+  ['dock', 'covesquare'], ['covesquare', 'junes'], ['covesquare', 'covefork'], ['covefork', 'lighthouse'], ['covefork', 'radish'], ['covesquare', 'boathouse'], ['boathouse', 'westbeach']];
 const next = {}; for (const [a, b] of ROADS) { (next[a] || (next[a] = [])).push(b); (next[b] || (next[b] = [])).push(a); }
 const routes = new Map();
 function route(a, b) {
@@ -62,15 +64,35 @@ export const FOLK = [
     day: [[8, 'garden'], [11, 'meadow'], [14, 'riverbank'], [17, 'square'], [20, 'inn']],
     loves: ['stag', 'icecake', 'cloudhopper'], likes: ['bug', 'meal', 'mineral'], hates: ['wildleek', 'mushsoup'],
     lines: ['Did you know a stag beetle can lift a whole other stag beetle? I made them do it.', 'You have to WALK. If you run they ALL leave. I learned that eleven times.', 'Gran says no bugs at the table. So I eat under the table.', 'I\'m going to find a bug nobody\'s ever seen and name it Dave.', 'Fireflies come out at night. I\'m supposed to be asleep then. I have notes.', 'Dottie\'s my gran. She\'s the best cook in the world. She\'s the only cook in the world. That I know.'],
-    rain: ['WORMS! Everywhere! Best day!'], hearts: { 3: 'You\'re my second best friend. First is a beetle. No offense.', 6: 'I put my ear on the big stone turnip and it went mmmmm. Nobody believes me. Do you?', 9: 'When I name the new bug, its middle name is going to be you.' }, seasons: ['Blushwings! They\'re pink! They\'re FAST!', 'Bug season. The best season. All seasons, but this one.', 'There are moths that look like they\'re on fire. They\'re not. I checked.', 'Everyone says there are no bugs in winter. Everyone is WRONG.'] }
+    rain: ['WORMS! Everywhere! Best day!'], hearts: { 3: 'You\'re my second best friend. First is a beetle. No offense.', 6: 'I put my ear on the big stone turnip and it went mmmmm. Nobody believes me. Do you?', 9: 'When I name the new bug, its middle name is going to be you.' }, seasons: ['Blushwings! They\'re pink! They\'re FAST!', 'Bug season. The best season. All seasons, but this one.', 'There are moths that look like they\'re on fire. They\'re not. I checked.', 'Everyone says there are no bugs in winter. Everyone is WRONG.'] },
+  // ---- Saltbutton Cove
+  { id: 'otto', name: 'Captain Otto', role: 'Ferry Captain', emoji: '⛴️', teaches: 'fish', shop: 'ferry', home: 'cove',
+    shirt: [0.22, 0.32, 0.52], apron: [0.92, 0.80, 0.42], pants: [0.90, 0.88, 0.82], hair: [0.80, 0.42, 0.22], skin: [0.90, 0.68, 0.54], is: ['Female', { build: 'Sturdy', height: 'Short', style: 'Braids', hat: 'Cap', outfit: 'Jacket', shoes: 1, bag: 'None', eyes: 'Wink', mouth: 'Grin', extra: 'Freckles' }], hatCol: [0.95, 0.94, 0.90],
+    day: [[6, 'dock'], [13, 'covesquare'], [15, 'dock'], [20, 'boathouse']],
+    loves: ['cornbread', 'blanketray', 'seastew'], likes: ['meal', 'fish'], hates: ['boot', 'driftwood'],
+    lines: ['Never been lost. I\'ve been early to the wrong island, twice.', 'It\'s short for Ottoline. You may not use the long version.', 'The ferry\'s free. The jokes cost extra. That was one.', 'If you hear a bell, that\'s me. If you hear two bells, that\'s me again.', 'You lot call that a river? Sweet little thing.', 'Port is left. Starboard is the other left.'],
+    rain: ['Wet on top, wet underneath. That\'s just balance.'], hearts: { 3: 'I\'d let you steer. Not near anything. But I\'d let you.', 6: 'My great-gran rowed the last Supper boat across. She rowed back alone, and nobody ever told me why.', 9: 'I painted your name on the life ring. You\'re crew. It\'s spelled wrong.' }, seasons: ['Spring tide. Everything smells hopeful and slightly of crab.', 'Calm water, hot deck. Bring sandals.', 'Autumn fog. I steer by the smell of Dottie\'s pies.', 'Ice on the ropes. Hot tea in the wheelhouse.'] },
+  { id: 'june', name: 'June', role: 'Shopkeeper & Potter', emoji: '🐚', teaches: 'craft', shop: 'cove', home: 'cove',
+    shirt: [0.94, 0.62, 0.46], apron: [0.36, 0.66, 0.64], pants: [0.44, 0.36, 0.34], hair: [0.16, 0.13, 0.15], skin: [0.42, 0.28, 0.20], is: ['Female', { build: 'Round', style: 'Afro', hat: 'Bandana', outfit: 'Apron', shoes: 5, bag: 'Basket', eyes: 'Happy', mouth: 'Smile', extra: 'Round glasses' }], hatCol: [0.98, 0.84, 0.44],
+    day: [[7.5, 'junes'], [12, 'radish'], [14, 'junes'], [19, 'covesquare'], [21.5, 'junes']],
+    loves: ['sandstar', 'moonpearl', 'custard'], likes: ['forage', 'mineral', 'farm'], hates: ['jelly', 'copper'],
+    lines: ['The sea gives everything back eventually. I just sell it a second time.', 'Every pot I make has a wobble. That\'s how you know it isn\'t from a shop. It\'s from MY shop.', 'Take something home. Your mantelpiece looks nervous. I can tell from here.', 'It\'s a radish. I\'ll say it to anyone. I\'ll say it to your mayor.', 'I found a message in a bottle once. It said "wrong bottle."', 'Sea glass is what happens when the ocean decides to be nice about litter.'],
+    rain: ['Rain brings up the good shells. Fetch a bucket.'], hearts: { 3: 'I made you a mug. It leans to the left. So do you, I\'ve noticed.', 6: 'My family carved that stone, you know. Or argued with the people who did. The story changes at every birthday.', 9: 'I\'ve decided you\'re from here. It\'s not up for discussion.' }, seasons: ['New tides, new treasure.', 'Barefoot season. Mind the crabs.', 'The storms bring the best bits up.', 'I fire the kiln every day in winter. For the pots. And my feet.'] },
+  { id: 'marlow', name: 'Marlow', role: 'Lighthouse Keeper', emoji: '🔦', teaches: 'mine', shop: 'lights', home: 'cove',
+    shirt: [0.90, 0.86, 0.72], apron: [0.36, 0.40, 0.48], pants: [0.30, 0.34, 0.42], hair: [0.86, 0.84, 0.80], skin: [0.95, 0.80, 0.70], is: ['Male', { build: 'Slim', height: 'Tall', style: 'Swept', beard: 'Mustache', hat: 'Beanie', outfit: 'Jumper', shoes: 0, bag: 'None', eyes: 'Sleepy', mouth: 'Calm', extra: 'Square glasses' }], hatCol: [0.72, 0.30, 0.28],
+    day: [[9, 'lighthouse'], [15, 'covefork'], [17, 'lighthouse']],
+    loves: ['wisplight', 'firefly', 'glowstew'], likes: ['bug', 'meal', 'mineral'], hates: ['eel', 'glowcap'],
+    lines: ['I\'m the lighthouse keeper, and I\'m afraid of the dark. It was this or a different job entirely.', 'A hundred and four steps. I count them so the dark knows I\'m not alone.', 'Moths write to me. Not letters. But they turn up, and that\'s more than most.', 'If the lamp goes out, hum. I don\'t know why it helps. It helps.', 'Ships? Oh, there\'s one ship. It\'s Otto. She knows the way.', 'I like you. You\'re well lit.'],
+    rain: ['Listen to it on the glass. It\'s like applause for staying in.'], hearts: { 3: 'I left the lamp on a bit longer last night. In case you were out.', 6: 'There\'s a humming under the rocks. It matches the one under your valley. They take turns.', 9: 'I turned the big light off for a whole minute yesterday. On purpose. I thought you\'d like to know.' }, seasons: ['Longer days. Bless them.', 'The nights are short and warm, and I almost don\'t mind them.', 'The dark\'s coming back. I\'ve bought candles. So many candles.', 'Snow helps. It keeps the light on the ground.'] }
 ];
 // What person.js needs to draw each of them: the names above turned into choices, with their own colors
 for (const f of FOLK) {
   const o = Object.fromEntries(Object.keys(LOOKS).map(p => [p, 0])); o.body = LOOKS.body.list.indexOf(f.is[0]);
   for (const [p, v] of Object.entries(f.is[1])) o[p] = typeof v === 'string' ? LOOKS[p].list.indexOf(v) : [0, 2, 4].map(k => parseInt(LOOKS[p].list[v][1].slice(1 + k, 3 + k), 16) / 255);
-  const n = parseInt(LOOKS.eyecol.list[{ maren: 4, pip: 3, bram: 1, dottie: 0, gil: 2, hazel: 0, wren: 3 }[f.id]][1].slice(1), 16);
+  const n = parseInt(LOOKS.eyecol.list[{ maren: 4, pip: 3, bram: 1, dottie: 0, gil: 2, hazel: 0, wren: 3, otto: 2, june: 3, marlow: 6 }[f.id]][1].slice(1), 16);
   f.person = { ...o, shirt: f.shirt, pants: f.pants, trim: f.apron, hair: f.hair, skin: f.skin, hatcol: f.hatCol, eyecol: [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255), small: f.small };
 }
+export const TOWN = FOLK.filter(f => !f.home), COVE_FOLK = FOLK.filter(f => f.home === 'cove');
 export const folkById = Object.fromEntries(FOLK.map(f => [f.id, f]));
 
 // Where somebody is: a place on the map worked out only from the time, so every phone agrees. Null means they're indoors asleep.

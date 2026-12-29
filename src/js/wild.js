@@ -2,6 +2,7 @@
 // and friends see the same things. Everybody gets their own: picking something doesn't take it from anyone else.
 import { B, NATURAL, columnAt, hash3 } from './world.js';
 import { FORAGE, BUGS } from './content.js';
+import { placeOf } from './places.js';
 
 const inHours = ([a, b], h) => a < b ? h >= a && h < b : h >= a || h < b;
 function choose(list, where, season, r, hour) {
@@ -16,7 +17,7 @@ export function createWild(world) {
     const key = `${cx},${cz}`, at = cache.get(key); if (at) return at;
     const out = [], seed = world.seed, home = cx >= 0 && cx <= 2 && cz >= 0 && cz <= 2, slot = Math.floor(hour / 3), x0 = cx * 16, z0 = cz * 16;
     const r = (n, k) => hash3(cx * 31 + n, day * 17 + k, cz, seed + 900);
-    const spot = (n, k) => { const x = x0 + Math.floor(r(n, k) * 16), z = z0 + Math.floor(r(n, k + 1) * 16); if (home && x > 3 && x < 33 && z > 11 && z < 34 && !(x < 13 && z > 28)) return null; const y = world.topAt(x, z), b = world.getBlock(x, y, z); return NATURAL[b] && world.getBlock(x, y + 1, z) === B.AIR && b !== B.STONE ? { x, y: y + 1, z, where: columnAt(x, z, seed).biome } : null; };
+    const spot = (n, k) => { const x = x0 + Math.floor(r(n, k) * 16), z = z0 + Math.floor(r(n, k + 1) * 16); if (home && x > 3 && x < 33 && z > 11 && z < 34 && !(x < 13 && z > 28)) return null; const y = world.topAt(x, z), b = world.getBlock(x, y, z); return NATURAL[b] && world.getBlock(x, y + 1, z) === B.AIR && b !== B.STONE ? { x, y: y + 1, z, where: placeOf(x, z) === 'cove' ? 'cove' : columnAt(x, z, seed).biome } : null; };
     const forage = (home ? 1 : 2) + (more ? 1 : 0), bugs = (home ? 1 : 2) + (more ? 1 : 0);
     for (let n = 0; n < forage; n++) { const s = spot(n, 1); if (!s || r(n, 3) > 0.72) continue; const id = choose(FORAGE, s.where, season, r(n, 4)); if (id) out.push({ type: 'forage', id, key: `${day}:f${n}:${key}`, x: s.x + 0.5, y: s.y, z: s.z + 0.5, turn: r(n, 5) * 6.28 }); }
     for (let n = 0; n < bugs; n++) { const k = 40 + slot * 7, s = spot(n + 9, k); if (!s || r(n + 9, k + 3) > 0.6) continue; const id = choose(BUGS, s.where, season, r(n + 9, k + 4), slot * 3 + 1.5); if (id) out.push({ type: 'bug', id, key: `${day}:b${slot}${n}:${key}`, x: s.x + 0.5, y: s.y, z: s.z + 0.5, turn: r(n + 9, 5) * 6.28 }); }

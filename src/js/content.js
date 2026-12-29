@@ -30,9 +30,13 @@ export const FORAGE = {
   hazelnut:   { name: 'Hazelnut',        icon: '🌰', sell: 30, where: ['forest'], when: [2], odds: 5, draw: 'pile', col: [0.64, 0.42, 0.22], note: 'No relation to Hazel.' },
   rubycap:    { name: 'Rubycap',         icon: '🍄', sell: 58, where: ['forest', 'highland'], when: [2], odds: 2, draw: 'mushroom', col: [0.88, 0.22, 0.20], note: 'Looks deadly. Tastes like toast.' },
   thyme:      { name: 'Mountain Thyme',  icon: '🌿', sell: 40, where: ['highland'], when: [0, 1, 2, 3], odds: 5, draw: 'sprig', col: [0.50, 0.70, 0.52], note: 'Grows where goats fear to tread.' },
-  shell:      { name: 'Sand Shell',      icon: '🐚', sell: 44, where: ['dunes'], when: [0, 1, 2, 3], odds: 6, draw: 'shell', col: [0.98, 0.84, 0.78], note: 'Nobody knows how it got here.' },
+  shell:      { name: 'Sand Shell',      icon: '🐚', sell: 44, where: ['dunes', 'cove'], when: [0, 1, 2, 3], odds: 6, draw: 'shell', col: [0.98, 0.84, 0.78], note: 'Nobody knows how it got here.' },
   prickle:    { name: 'Prickle Bloom',   icon: '🌵', sell: 48, where: ['dunes'], when: [0, 1, 2], odds: 3, draw: 'flower', col: [0.96, 0.44, 0.62], note: 'Hold it by the other end.' },
   snowdrop:   { name: 'Snowdrop',        icon: '🤍', sell: 42, where: ['meadow', 'forest'], when: [3], odds: 6, draw: 'flower', col: [0.94, 0.97, 1.0], note: 'Brave little thing.' },
+  seaglass:   { name: 'Sea Glass',       icon: '🔷', sell: 52, where: ['cove'], when: [0, 1, 2, 3], odds: 6, draw: 'shell', col: [0.42, 0.86, 0.80], glow: 0.25, note: 'Used to be a bottle. Retired.' },
+  sandstar:   { name: 'Sandstar',        icon: '⭐', sell: 62, where: ['cove'], when: [0, 1, 2, 3], odds: 3, draw: 'flower', col: [0.98, 0.62, 0.36], note: 'Fell off the bottom of the sky.' },
+  samphire:   { name: 'Sea Beans',       icon: '🌿', sell: 38, where: ['cove'], when: [0, 1, 2, 3], odds: 5, draw: 'sprig', col: [0.36, 0.76, 0.52], note: 'Not beans. Salty about it.' },
+  driftwood:  { name: 'Driftwood',       icon: '🪵', sell: 30, where: ['cove'], when: [0, 1, 2, 3], odds: 4, draw: 'pile', col: [0.78, 0.70, 0.60], note: 'Well traveled.' },
   glowcap:    { name: 'Glowcap',         icon: '🔆', sell: 66, where: ['cave'], when: [0, 1, 2, 3], odds: 6, draw: 'mushroom', col: [0.36, 0.92, 0.86], glow: 1.1, note: 'A night light you can eat.' }
 };
 // ---- bugs. hours: when they're out, shy: how easily they fly off (0 to 1)
@@ -49,6 +53,8 @@ export const BUGS = {
   scarab:     { name: 'Dune Scarab',     icon: '🪲', sell: 90, where: ['dunes'], when: [0, 1, 2, 3], hours: [8, 20], odds: 4, shy: 0.4, draw: 'beetle', col: [0.20, 0.66, 0.62], note: 'Polishes itself every morning.' },
   frostfly:   { name: 'Frostfly',        icon: '🦋', sell: 72, where: ['meadow', 'forest', 'highland'], when: [3], hours: [0, 24], odds: 5, shy: 0.4, draw: 'fly', col: [0.62, 0.86, 1.0], glow: 0.4, note: 'Melts if you stare too long. Kidding.' },
   cloudhopper:{ name: 'Cloudhopper',     icon: '🦗', sell: 110, where: ['highland'], when: [0, 1, 2], hours: [6, 20], odds: 3, shy: 0.7, draw: 'beetle', col: [0.80, 0.86, 0.96], note: 'Jumps first, thinks never.' },
+  sandhopper: { name: 'Sandhopper',      icon: '🦗', sell: 46, where: ['cove'], when: [0, 1, 2, 3], hours: [6, 20], odds: 5, shy: 0.4, draw: 'beetle', col: [0.94, 0.84, 0.62], note: 'All legs, no plan.' },
+  saltmoth:   { name: 'Salt Moth',       icon: '🦋', sell: 88, where: ['cove'], when: [0, 1, 2, 3], hours: [18, 6], odds: 4, shy: 0.4, draw: 'fly', col: [0.80, 0.92, 1.0], glow: 0.6, note: 'In love with the lighthouse.' },
   glowworm:   { name: 'Cave Glowworm',   icon: '🐛', sell: 95, where: ['cave'], when: [0, 1, 2, 3], hours: [0, 24], odds: 4, shy: 0.1, draw: 'glow', col: [0.40, 0.90, 1.0], glow: 1.4, note: 'Afraid of the dark. Solved it.' }
 };
 // ---- fish. where: pond, river (in town), wild (river far from town). pull: how hard it fights (0 to 1)
@@ -66,6 +72,12 @@ export const FISH = {
   pike:      { name: 'Glass Pike',       icon: '🐟', sell: 150, where: ['wild'], odds: 3, pull: 0.75, note: 'You can see what it had for lunch.' },
   lanternfish:{ name: 'Lanternfish',     icon: '🐠', sell: 170, where: ['wild'], hours: [20, 5], odds: 3, pull: 0.65, note: 'Reads after bedtime.' },
   lord:      { name: 'Lord Bubblesworth',icon: '👑', sell: 500, where: ['pond'], rain: true, odds: 1.5, pull: 0.95, level: 5, note: 'The pond has a landlord.' },
+  sardine:   { name: 'Penny Sardine',    icon: '🐟', sell: 48, where: ['cove'], odds: 9, pull: 0.2, note: 'Never alone. Terribly chatty.' },
+  mackerel:  { name: 'Stripe Mackerel',  icon: '🐟', sell: 92, where: ['cove'], odds: 6, pull: 0.45, note: 'Dressed for a boat party.' },
+  puff:      { name: 'Worry Puff',       icon: '🐡', sell: 125, where: ['cove'], odds: 4, pull: 0.4, note: 'Swells up when it overthinks.' },
+  horsefish: { name: 'Rocking Horsefish',icon: '🐠', sell: 155, where: ['cove'], hours: [6, 19], odds: 3, pull: 0.55, note: 'Goes back and forth on things.' },
+  ollie:     { name: 'Eight-Hand Ollie', icon: '🐙', sell: 230, where: ['cove'], hours: [18, 6], odds: 3, pull: 0.75, note: 'Will shake all of your hands.' },
+  blanketray:{ name: 'Blanket Ray',      icon: '🪁', sell: 280, where: ['cove'], odds: 1.6, pull: 0.85, level: 4, note: 'King size.' },
   blinkless: { name: 'Blinkless',        icon: '🐟', sell: 135, where: ['cave'], odds: 7, pull: 0.5, note: 'No eyes. Excellent listener.' },
   ghostcarp: { name: 'Ghost Carp',       icon: '👻', sell: 210, where: ['cave'], odds: 4, pull: 0.7, note: 'Not actually a ghost. It gets asked a lot.' },
   boot:      { name: 'Somebody\'s Boot', icon: '🥾', sell: 5, where: ['pond', 'river', 'wild', 'cave'], odds: 2, pull: 0.05, note: 'Left foot. Bram has been looking for it.' }
@@ -118,6 +130,7 @@ export const DISHES = {
   custard:    { name: 'Duck Egg Custard',  icon: '🍮', sell: 330, level: 5, needs: { duckegg: 1, milk: 1 }, focus: 100, perk: 'angler' },
   chowder:    { name: 'River Chowder',     icon: '🥣', sell: 230, level: 4, needs: { FISH: 2, potato: 1 }, focus: 100, perk: 'angler' },
   pie:        { name: 'Pumpkin Pie',       icon: '🥧', sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: 'floaty' },
+  seastew:    { name: 'Two-Shore Stew',    icon: '🥘', sell: 330, level: 4, needs: { FISH: 2, samphire: 1 }, focus: 100, perk: 'angler' },
   thymetrout: { name: 'Thyme Trout',       icon: '🐟', sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: 'angler' },
   cornbread:  { name: 'Honey Cornbread',   icon: '🍰', sell: 285, level: 6, needs: { corn: 1, honey: 1 }, focus: 100, perk: 'swift' },
   glowstew:   { name: 'Glowcap Stew',      icon: '🍵', sell: 310, level: 7, needs: { glowcap: 2, CROP: 1 }, focus: 100, perk: 'floaty' },
@@ -142,7 +155,7 @@ export const SUPPLIES = {
   sprinklers: ['💦', 'Copper Sprinkler'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Barn Coop'], chests: ['🧰', 'Wooden Chest'],
   campfires: ['🔥', 'Campfire'], fences: ['🚧', 'Rail Fence'], chairs: ['🪑', 'Cozy Chair'], tables: ['🟤', 'Round Table'], benches: ['🪵', 'Garden Bench'], lamps: ['💡', 'Lamp Post'], shelves: ['📚', 'Bookshelf'],
   pots: ['🪴', 'Flower Pot'], rugs: ['🟥', 'Woven Rug'], beds: ['🛏️', 'Quilted Bed'], hays: ['🟨', 'Hay Bale'], gnomes: ['🗿', 'Stone Turnip'],
-  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🧱', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy']
+  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🧱', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy'], shelllamps: ['🐚', 'Shell Lamp'], anchors: ['⚓', 'Old Anchor']
 };
 // What the stall sells for building: [what, how many, price for the lot]
 export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
@@ -150,7 +163,7 @@ export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], 
 export const SPARE = {
   planks: 1, cobble: 1, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
   campfires: 20, fences: 1, chairs: 12, tables: 16, benches: 26, lamps: 100, shelves: 34, pots: 18, rugs: 120, beds: 240, hays: 40, gnomes: 170,
-  stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110, trophies: 100
+  stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110, trophies: 100, shelllamps: 90, anchors: 70
 };
 export const CRAFTS = {
   torches:   { n: 4, level: 1, needs: { planks: 2, jelly: 1 }, xp: 8 },

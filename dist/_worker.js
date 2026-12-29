@@ -273,10 +273,78 @@ var mayDig = (x, y, z) => {
   return y >= FLOOR_Y && y < WALL_TOP && a > 1 && a < SIZE - 2 && b > 1 && b < SIZE - 2;
 };
 
+// src/js/cove.js
+var COVE_X = 2048;
+var DOCK = [47, 81];
+var LIGHT = [66, 26];
+var RADISH = [30, 40];
+var COTTAGES = [[36, 61, [0.62, 1, 1.2]], [54, 57, [1.12, 0.92, 0.72]]];
+var smooth = (a, b, v) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+var PATHS = [[47.5, 80, 47.5, 63], [47.5, 63, 47, 50], [47, 50, 62, 31], [47, 50, 33, 42], [47.5, 63, 53, 63], [47.5, 64, 41.5, 64]];
+var nearPath = (x, z) => {
+  let d = 99;
+  for (const [a, b, c2, e] of PATHS) {
+    const l = (c2 - a) ** 2 + (e - b) ** 2, t = Math.max(0, Math.min(1, ((x - a) * (c2 - a) + (z - b) * (e - b)) / l));
+    d = Math.min(d, Math.hypot(x - a - (c2 - a) * t, z - b - (e - b) * t));
+  }
+  return d;
+};
+function coveAt(x, z) {
+  const px = x + 0.5, pz = z + 0.5, r = Math.hypot((px - 48) / 1.15, pz - 43), edge = 32 + (noise2(px / 13, pz / 13, 91) - 0.5) * 11, in_ = edge - r;
+  if (in_ < 0) return { top: Math.round(7 - Math.min(4, -in_ * 0.34)), sand: true, sea: true };
+  const town = smooth(17, 10, Math.hypot(px - 47, (pz - 61) * 1.1)), old = smooth(9, 5, Math.hypot(px - 30.5, pz - 40.5)), hill = smooth(4, 14, in_) * (noise2(px / 15, pz / 15, 92) * 4.2 - 0.9) * (1 - town) * (1 - old), cliff = smooth(13, 5, Math.hypot(px - 66.5, pz - 26.5)) * 5.5;
+  return { top: Math.round(8 + Math.max(0, hill) + cliff), sand: in_ < 4.5 + noise2(px / 6, pz / 6, 93) * 2, sea: false };
+}
+function buildCove(c2, x0, z0, put) {
+  const lx0 = x0 - COVE_X, lz0 = z0;
+  for (let z = lz0; z < lz0 + 16; z++) for (let x = lx0; x < lx0 + 16; x++) {
+    const q = coveAt(x, z), p = nearPath(x + 0.5, z + 0.5);
+    for (let y = -4; y <= q.top; y++) put(x, y, z, y < q.top - 3 ? B.STONE : q.sand ? B.SAND : y === q.top ? B.GRASS : B.DIRT);
+    if (q.sea) {
+      for (let y = q.top + 1; y <= 8; y++) put(x, y, z, B.WATER);
+    } else if (p < 0.9 + hash3(x, 2, z, 94) * 0.5 && !(q.sand && z > 66)) put(x, q.top, z, B.COBBLE);
+    if (q.sea || p < 2.6) continue;
+    const r = hash3(x, 5, z, 95);
+    if (q.sand ? r < 0.018 && z < 72 : r < 0.026) {
+      const far = Math.min(...COTTAGES.map(([a, b]) => Math.hypot(x - a - 2, z - b - 2)), Math.hypot(x - LIGHT[0], z - LIGHT[1]), Math.hypot(x - RADISH[0], z - RADISH[1]));
+      if (far > 5 && !c2.trees.some((t) => Math.hypot(t.x - x - COVE_X, t.z - z) < 4)) c2.trees.push({ x: x + COVE_X, y: q.top + 1, z, kind: q.sand || r < 0.012 ? 6 : 4 + (x & 1), size: 0.85 + hash3(x, 6, z, 95) * 0.35 });
+    } else if (!q.sand && r > 0.86) c2.flora.push({ x: x + COVE_X + 0.2 + hash3(x, 7, z, 95) * 0.6, y: q.top + 1, z: z + 0.2 + hash3(x, 8, z, 95) * 0.6, kind: r > 0.93 ? "flower" : r > 0.915 ? "pebble" : "tuft", color: Math.floor(hash3(x, 9, z, 95) * 5), size: 0.8 + hash3(x, 10, z, 95) * 0.5 });
+  }
+  for (const t of c2.trees) {
+    put(t.x - COVE_X, t.y, t.z, B.WOOD);
+    put(t.x - COVE_X, t.y + 1, t.z, B.WOOD);
+  }
+  for (let z = 70; z <= DOCK[1] + 3; z++) for (const x of [46, 47, 48]) if (coveAt(x, z).sea || coveAt(x, z).sand) put(x, 8, z, B.PLANKS);
+  for (let x = 44; x <= 50; x++) for (const z of [DOCK[1] + 2, DOCK[1] + 3]) put(x, 8, z, B.PLANKS);
+  put(46, 9, DOCK[1] - 1, B.FERRY);
+  put(48, 9, 72, B.TORCH);
+  put(46, 9, 77, B.TORCH);
+  put(50, 9, DOCK[1] + 3, B.TORCH);
+  for (const [a, b] of COTTAGES) for (let x = a; x < a + 5; x++) for (let z = b; z < b + 5; z++) {
+    put(x, 8, z, B.GRASS);
+    for (let y = 9; y <= 11; y++) put(x, y, z, B.HOUSE_PART);
+  }
+  const base = coveAt(...LIGHT).top;
+  for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (Math.hypot(x, z) < 2.4) for (let y = base; y <= base + 9; y++) put(LIGHT[0] + x, y, LIGHT[1] + z, B.HOUSE_PART);
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) if (Math.hypot(x, z) < 2.5) put(RADISH[0] + x, 8, RADISH[1] + z, B.COBBLE);
+  put(RADISH[0], 9, RADISH[1], B.RADISH);
+  put(RADISH[0], 10, RADISH[1], B.RADISH);
+  put(43, 9, 62, B.BENCH);
+  put(51, 9, 66, B.CAMPFIRE);
+  put(50, 9, 65, B.BENCH);
+  put(45, 9, 59, B.TORCH);
+  put(52, 9, 56, B.TORCH);
+  put(33, 9, 44, B.TORCH);
+  put(61, coveAt(61, 31).top + 1, 31, B.TORCH);
+}
+
 // src/js/world.js
-var GEN_VERSION = 3;
+var GEN_VERSION = 4;
 var NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
-var NEW_CELLS = [[3, "31,3,2"]];
+var NEW_CELLS = [[3, "31,3,2"], [4, "21,9,24"], [4, "21,8,24"], [4, "21,10,24"]];
 var B = {
   AIR: 0,
   GRASS: 1,
@@ -338,7 +406,10 @@ var B = {
   TROVE: 63,
   CRYSTAL: 64,
   GLOWCAP: 65,
-  TROPHY: 66
+  TROPHY: 66,
+  SHELLLAMP: 67,
+  RADISH: 68,
+  ANCHOR: 69
 };
 var CHUNK = 16;
 var Y_MIN = -32;
@@ -369,6 +440,8 @@ LIGHT_SOURCE[B.SHRINE] = 9;
 LIGHT_SOURCE[B.FIREPLACE] = 14;
 LIGHT_SOURCE[B.STOVE] = 9;
 LIGHT_SOURCE[B.HATCH] = 9;
+LIGHT_SOURCE[B.SHELLLAMP] = 14;
+LIGHT_SOURCE[B.FERRY] = 9;
 LIGHT_SOURCE[B.LADDER] = 10;
 LIGHT_SOURCE[B.TROVE] = 7;
 LIGHT_SOURCE[B.CRYSTAL] = 12;
@@ -493,6 +566,8 @@ function buildHome(seed) {
   set(10, 10, 7, B.SHRINE);
   set(21, 9, 17, B.BOARD);
   set(11, 9, 14, B.MAILBOX);
+  set(21, 8, 24, B.COBBLE);
+  set(21, 9, 24, B.FERRY);
   set(26, 10, 12, B.TORCH);
   set(30, 10, 12, B.TORCH);
   for (let x = 24; x <= 32; x++) for (let z = 2; z <= 6; z++) {
@@ -680,6 +755,7 @@ var World = class {
     if (hasLand(x0, z0)) {
       const p = placeOf(x0, z0);
       if (p === "house") furnish(set, this.houseLv);
+      if (p === "cove") buildCove(c2, x0, z0, (x, y, z, id) => set(x + COVE_X, y, z, id));
       if (p === "burrow") digFloor(set, this.seed, this.day, floorOf(z0));
     }
     return this.finish(c2, key);
@@ -837,9 +913,13 @@ var FORAGE = {
   hazelnut: { name: "Hazelnut", icon: "\u{1F330}", sell: 30, where: ["forest"], when: [2], odds: 5, draw: "pile", col: [0.64, 0.42, 0.22], note: "No relation to Hazel." },
   rubycap: { name: "Rubycap", icon: "\u{1F344}", sell: 58, where: ["forest", "highland"], when: [2], odds: 2, draw: "mushroom", col: [0.88, 0.22, 0.2], note: "Looks deadly. Tastes like toast." },
   thyme: { name: "Mountain Thyme", icon: "\u{1F33F}", sell: 40, where: ["highland"], when: [0, 1, 2, 3], odds: 5, draw: "sprig", col: [0.5, 0.7, 0.52], note: "Grows where goats fear to tread." },
-  shell: { name: "Sand Shell", icon: "\u{1F41A}", sell: 44, where: ["dunes"], when: [0, 1, 2, 3], odds: 6, draw: "shell", col: [0.98, 0.84, 0.78], note: "Nobody knows how it got here." },
+  shell: { name: "Sand Shell", icon: "\u{1F41A}", sell: 44, where: ["dunes", "cove"], when: [0, 1, 2, 3], odds: 6, draw: "shell", col: [0.98, 0.84, 0.78], note: "Nobody knows how it got here." },
   prickle: { name: "Prickle Bloom", icon: "\u{1F335}", sell: 48, where: ["dunes"], when: [0, 1, 2], odds: 3, draw: "flower", col: [0.96, 0.44, 0.62], note: "Hold it by the other end." },
   snowdrop: { name: "Snowdrop", icon: "\u{1F90D}", sell: 42, where: ["meadow", "forest"], when: [3], odds: 6, draw: "flower", col: [0.94, 0.97, 1], note: "Brave little thing." },
+  seaglass: { name: "Sea Glass", icon: "\u{1F537}", sell: 52, where: ["cove"], when: [0, 1, 2, 3], odds: 6, draw: "shell", col: [0.42, 0.86, 0.8], glow: 0.25, note: "Used to be a bottle. Retired." },
+  sandstar: { name: "Sandstar", icon: "\u2B50", sell: 62, where: ["cove"], when: [0, 1, 2, 3], odds: 3, draw: "flower", col: [0.98, 0.62, 0.36], note: "Fell off the bottom of the sky." },
+  samphire: { name: "Sea Beans", icon: "\u{1F33F}", sell: 38, where: ["cove"], when: [0, 1, 2, 3], odds: 5, draw: "sprig", col: [0.36, 0.76, 0.52], note: "Not beans. Salty about it." },
+  driftwood: { name: "Driftwood", icon: "\u{1FAB5}", sell: 30, where: ["cove"], when: [0, 1, 2, 3], odds: 4, draw: "pile", col: [0.78, 0.7, 0.6], note: "Well traveled." },
   glowcap: { name: "Glowcap", icon: "\u{1F506}", sell: 66, where: ["cave"], when: [0, 1, 2, 3], odds: 6, draw: "mushroom", col: [0.36, 0.92, 0.86], glow: 1.1, note: "A night light you can eat." }
 };
 var BUGS = {
@@ -855,6 +935,8 @@ var BUGS = {
   scarab: { name: "Dune Scarab", icon: "\u{1FAB2}", sell: 90, where: ["dunes"], when: [0, 1, 2, 3], hours: [8, 20], odds: 4, shy: 0.4, draw: "beetle", col: [0.2, 0.66, 0.62], note: "Polishes itself every morning." },
   frostfly: { name: "Frostfly", icon: "\u{1F98B}", sell: 72, where: ["meadow", "forest", "highland"], when: [3], hours: [0, 24], odds: 5, shy: 0.4, draw: "fly", col: [0.62, 0.86, 1], glow: 0.4, note: "Melts if you stare too long. Kidding." },
   cloudhopper: { name: "Cloudhopper", icon: "\u{1F997}", sell: 110, where: ["highland"], when: [0, 1, 2], hours: [6, 20], odds: 3, shy: 0.7, draw: "beetle", col: [0.8, 0.86, 0.96], note: "Jumps first, thinks never." },
+  sandhopper: { name: "Sandhopper", icon: "\u{1F997}", sell: 46, where: ["cove"], when: [0, 1, 2, 3], hours: [6, 20], odds: 5, shy: 0.4, draw: "beetle", col: [0.94, 0.84, 0.62], note: "All legs, no plan." },
+  saltmoth: { name: "Salt Moth", icon: "\u{1F98B}", sell: 88, where: ["cove"], when: [0, 1, 2, 3], hours: [18, 6], odds: 4, shy: 0.4, draw: "fly", col: [0.8, 0.92, 1], glow: 0.6, note: "In love with the lighthouse." },
   glowworm: { name: "Cave Glowworm", icon: "\u{1F41B}", sell: 95, where: ["cave"], when: [0, 1, 2, 3], hours: [0, 24], odds: 4, shy: 0.1, draw: "glow", col: [0.4, 0.9, 1], glow: 1.4, note: "Afraid of the dark. Solved it." }
 };
 var FISH = {
@@ -871,6 +953,12 @@ var FISH = {
   pike: { name: "Glass Pike", icon: "\u{1F41F}", sell: 150, where: ["wild"], odds: 3, pull: 0.75, note: "You can see what it had for lunch." },
   lanternfish: { name: "Lanternfish", icon: "\u{1F420}", sell: 170, where: ["wild"], hours: [20, 5], odds: 3, pull: 0.65, note: "Reads after bedtime." },
   lord: { name: "Lord Bubblesworth", icon: "\u{1F451}", sell: 500, where: ["pond"], rain: true, odds: 1.5, pull: 0.95, level: 5, note: "The pond has a landlord." },
+  sardine: { name: "Penny Sardine", icon: "\u{1F41F}", sell: 48, where: ["cove"], odds: 9, pull: 0.2, note: "Never alone. Terribly chatty." },
+  mackerel: { name: "Stripe Mackerel", icon: "\u{1F41F}", sell: 92, where: ["cove"], odds: 6, pull: 0.45, note: "Dressed for a boat party." },
+  puff: { name: "Worry Puff", icon: "\u{1F421}", sell: 125, where: ["cove"], odds: 4, pull: 0.4, note: "Swells up when it overthinks." },
+  horsefish: { name: "Rocking Horsefish", icon: "\u{1F420}", sell: 155, where: ["cove"], hours: [6, 19], odds: 3, pull: 0.55, note: "Goes back and forth on things." },
+  ollie: { name: "Eight-Hand Ollie", icon: "\u{1F419}", sell: 230, where: ["cove"], hours: [18, 6], odds: 3, pull: 0.75, note: "Will shake all of your hands." },
+  blanketray: { name: "Blanket Ray", icon: "\u{1FA81}", sell: 280, where: ["cove"], odds: 1.6, pull: 0.85, level: 4, note: "King size." },
   blinkless: { name: "Blinkless", icon: "\u{1F41F}", sell: 135, where: ["cave"], odds: 7, pull: 0.5, note: "No eyes. Excellent listener." },
   ghostcarp: { name: "Ghost Carp", icon: "\u{1F47B}", sell: 210, where: ["cave"], odds: 4, pull: 0.7, note: "Not actually a ghost. It gets asked a lot." },
   boot: { name: "Somebody's Boot", icon: "\u{1F97E}", sell: 5, where: ["pond", "river", "wild", "cave"], odds: 2, pull: 0.05, note: "Left foot. Bram has been looking for it." }
@@ -920,6 +1008,7 @@ var DISHES = {
   custard: { name: "Duck Egg Custard", icon: "\u{1F36E}", sell: 330, level: 5, needs: { duckegg: 1, milk: 1 }, focus: 100, perk: "angler" },
   chowder: { name: "River Chowder", icon: "\u{1F963}", sell: 230, level: 4, needs: { FISH: 2, potato: 1 }, focus: 100, perk: "angler" },
   pie: { name: "Pumpkin Pie", icon: "\u{1F967}", sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: "floaty" },
+  seastew: { name: "Two-Shore Stew", icon: "\u{1F958}", sell: 330, level: 4, needs: { FISH: 2, samphire: 1 }, focus: 100, perk: "angler" },
   thymetrout: { name: "Thyme Trout", icon: "\u{1F41F}", sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: "angler" },
   cornbread: { name: "Honey Cornbread", icon: "\u{1F370}", sell: 285, level: 6, needs: { corn: 1, honey: 1 }, focus: 100, perk: "swift" },
   glowstew: { name: "Glowcap Stew", icon: "\u{1F375}", sell: 310, level: 7, needs: { glowcap: 2, CROP: 1 }, focus: 100, perk: "floaty" },
@@ -976,7 +1065,9 @@ var SUPPLIES = {
   plants: ["\u{1F33F}", "Leafy Plant"],
   clocks: ["\u{1F570}\uFE0F", "Tall Clock"],
   tubs: ["\u{1F6C1}", "Bubble Bath"],
-  trophies: ["\u{1F3C6}", "Festival Trophy"]
+  trophies: ["\u{1F3C6}", "Festival Trophy"],
+  shelllamps: ["\u{1F41A}", "Shell Lamp"],
+  anchors: ["\u2693", "Old Anchor"]
 };
 var BUNDLES = {
   garden: { name: "From the Garden", icon: "\u{1F33E}", needs: { turnip: 5, sunmelon: 3, pumpkin: 3, frostroot: 3, honey: 2 }, gift: "Dew Blessing", text: "Some beds water themselves every morning." },
@@ -1020,14 +1111,16 @@ var BUILDS = {
   plants: B.PLANT,
   clocks: B.CLOCK,
   tubs: B.TUB,
-  trophies: B.TROPHY
+  trophies: B.TROPHY,
+  shelllamps: B.SHELLLAMP,
+  anchors: B.ANCHOR
 };
 var chestable = (k) => typeof k === "string" && k.length < 24 && (!!item(k) || k === "seeds" || k.startsWith("s_") && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2)) || Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== "chests");
 var inBag = (k) => !!item(k);
 var SPINS = /* @__PURE__ */ new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 var CHEST_MAX = 9999;
 var MAX_ANIMALS = 24;
-var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE]);
+var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH]);
 var IN_BURROW = /* @__PURE__ */ new Set(["torches", "planks", "cobble", "dirt", "sand", "campfires", "lamps"]);
 var MINUTES_PER_SECOND = 2.5;
 var ANIMAL_NAMES = ["Pippin", "Buttercup", "Nutmeg", "Daisy", "Pebble", "Maple", "Waffles", "Cloud", "Dumpling", "Clementine", "Moss", "Peaches", "Button", "Marble", "Olive", "Tater"];
@@ -1370,7 +1463,7 @@ var ACTIONS = {
   dig(v, { x, y, z, lv }, key) {
     const w = v.world, block = w.getBlock(x, y, z);
     if (block === B.AIR || block === B.WATER) return no("gone");
-    if (!w.canEdit(x, y, z)) return no("bottom");
+    if (!w.canEdit(x, y, z)) return no(placeOf(x, z) === "cove" ? "cove" : "bottom");
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no("fixture");
     {
       const c2 = v.crops.get(`${x},${y + 1},${z}`);
@@ -1424,6 +1517,7 @@ var ACTIONS = {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
     if (!id) return no("huh");
     if (placeOf(x, z) === "burrow" && !IN_BURROW.has(i)) return no("burrow");
+    if (placeOf(x, z) === "cove") return no("cove");
     if (!w.canEdit(x, y, z) || now !== B.AIR && now !== B.WATER || v.crops.has(key)) return no("taken");
     v.setB(x, y, z, id);
     let n = 0;
@@ -1441,7 +1535,7 @@ var ACTIONS = {
   till(v, { x, y, z }) {
     const b = v.world.getBlock(x, y, z);
     if (b !== B.GRASS && b !== B.DIRT) return no("gone");
-    if (!v.world.canEdit(x, y, z)) return no("bottom");
+    if (!v.world.canEdit(x, y, z)) return no(placeOf(x, z) === "cove" ? "cove" : "bottom");
     if (placeOf(x, z) === "burrow") return no("burrow");
     if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no("taken");
     v.setB(x, y, z, B.TILLED);
@@ -1798,7 +1892,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "9947550c60", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "babb44af20", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -2094,7 +2188,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "9947550c60", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "babb44af20", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");

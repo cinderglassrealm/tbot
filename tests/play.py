@@ -98,6 +98,15 @@ async def main():
             if await G('const o=g.fair.things().find(o=>!o.gone);if(!g.fair.on||g.fair.score>=17)return true;Object.assign(P,{x:o.x,y:o.y+.01,z:o.z,vy:0});return false'): break
             await pg.wait_for_timeout(170)
         n = await G('return g.fair.score'); await G('g.fair.hurry(.01)'); await pg.wait_for_timeout(400); r = await G('return [s.gold,s.inv.trophies,g.valley.scores.list]'); check('win the egg hunt', n >= 16 and r[0] == 600 and r[1] == 1 and r[2] == [{'n': 'You', 's': n}], [n, r])
+        # across the water: the ferry, the new people, and the second story
+        await G('s.life.done.push("s7");g.life.start();s.timeMinutes=720;Object.assign(P,{x:22.6,y:9.001,z:25.6,vy:0})'); check('a letter from the Cove', await G('return !!s.life.quests.t1&&s.life.mail[0].from==="otto"')); await G('g.interactTarget({type:"block",x:21,y:9,z:24,nx:0,ny:1,nz:0,block:B.FERRY})'); await pg.wait_for_timeout(900); r = await G('return [s.place,Math.abs(P.y-9)<.2,s.npcs.filter(n=>n.home==="cove"&&n.alive&&Math.abs(n.y-(w.topAt(Math.floor(n.x),Math.floor(n.z))+1))<.1).length]'); check('sail to Saltbutton Cove', r == ['cove', True, 3], r)
+        for who in ('otto', 'june', 'marlow'): await G('g.life.screens.talk(a)', who); await pg.wait_for_timeout(100)
+        await G('g.life.screens.talk("otto")'); await pg.click('[data-do="finish|t1"]'); await G('g.life.screens.talk("otto")'); await pg.click('[data-do="finish|t2"]'); await G('for(let i=0;i<6;i++)g.life.event("covefind","shell");s.inv.pack.seaglass=5;s.inv.torches=9;s.inv.pack.jelly=5;s.life.deep=12;for(let i=0;i<5;i++)g.life.event("bonk");s.inv.pack.mossagate=5;s.inv.cobble=50;s.inv.pack.relic=3;s.inv.pack.seastew=1;s.inv.chairs=4;s.inv.tables=2')
+        for q, who in (('t3', 'june'), ('t4', 'marlow'), ('t5', 'marlow'), ('t6', 'june'), ('t7', 'hazel'), ('t8', 'maren')):
+            if q == 't5': await G('for(let i=0;i<5;i++)g.life.event("bonk","slime")')
+            if q == 't7': await G('g.life.event("talk","maren");g.life.event("talk","june")')
+            await G('g.life.screens.talk(a)', who); await pg.click(f'[data-do="finish|{q}"]'); await pg.wait_for_timeout(60)
+        check('finish the second story', await G('return s.life.done.includes("t8")&&s.life.title==="Friend of Both Vegetables"')); await G('g.life.screens.shop("cove")'); await pg.click('[data-do^="covebuy|shelllamps"]'); await G('g.life.screens.shop("lights")'); await pg.click('[data-do^="covebuy|torches"]'); check('buy a shell lamp', await G('return s.inv.shelllamps>=3')); await pg.keyboard.press('Escape'); await G('s.life.deep=0;g.ferry()'); await pg.wait_for_timeout(300); check('sail home', await G('return s.place==="valley"&&!g.collidesPlayer(P.x,P.y,P.z)'))
         # animals, a pet, and the Burrow
         await G('s.gold=3000'); await pg.click('#btn-shop'); await pg.click('[data-do="animal|cow|340"]'); await pg.click('[data-do="petshop"]'); await pg.click('[data-do="petkind|cat"]'); await pg.fill('#pet-name', 'Mittens <b>'); await pg.click('[data-do="petcol|3"]'); await pg.click('[data-do="adopt"]'); await pg.wait_for_timeout(500)
         r = await G('return [s.life.pet.kind,s.life.pet.name,s.life.pet.col,s.gold,g.pets.size,s.animals.some(a=>a.kind==="cow"&&Number.isFinite(a.x))]'); check('a cow and a cat', r[:4] == ['cat', 'Mittens <b>', 3, 2410] and r[4] == 1 and r[5], r)
@@ -175,7 +184,11 @@ async def main():
         pg = await fresh(390, 780, True); s = await pg.evaluate('()=>[document.documentElement.scrollWidth,document.getElementById("touch-controls").classList.contains("hidden")]'); check('phone layout', s == [390, False], s)
         # a villager near the top of the screen: the window stays open after the tap
         await G('s.selectedId="walk";s.timeMinutes=500;Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0,pitch:-.2})'); await pg.wait_for_timeout(600); await G('const n=s.npcs.find(n=>n.alive&&Math.hypot(n.x-P.x,n.z-P.z)<20)||s.npcs[0];window.who=n.id;Object.assign(P,{x:n.x+.5,z:n.z+6,yaw:0,y:9.001});g.zoomTo(5.4)'); await pg.wait_for_timeout(2000)
-        n = await G('const n=s.npcs.find(n=>n.id===who);return [n.x,n.y+.9,n.z]'); q = await spot(*n); await pg.touchscreen.tap(q['x'], q['y']); await pg.wait_for_timeout(700); check('a tapped villager keeps talking', await G('return s.modalOpen'), q); await pg.evaluate('()=>{const b=document.querySelector(\'#modal-card [aria-label="Close"]\');b&&b.click()}')
+        for _ in range(12):                                # not while they're behind the corner of a house
+            n = await G('const n=s.npcs.find(n=>n.id===who);return [n.x,n.y+.9,n.z]'); q = await spot(*n)
+            if await G('const h=g.pickTarget(a.x,a.y,true);return !!h&&h.type==="npc"', q): break
+            await pg.wait_for_timeout(500)
+        await pg.touchscreen.tap(q['x'], q['y']); await pg.wait_for_timeout(700); check('a tapped villager keeps talking', await G('return s.modalOpen'), q); await pg.evaluate('()=>{const b=document.querySelector(\'#modal-card [aria-label="Close"]\');b&&b.click()}')
         # legs really swing while you walk (stick, tap or keys), and stop when you do
         await G('s.selectedId="walk";s.thirdPerson=true;Object.assign(P,{x:13.5,y:9.001,z:32.5,vy:0,yaw:0})'); await pg.keyboard.down('d'); await pg.wait_for_timeout(500); r = await pg.evaluate(LEGS); await pg.keyboard.up('d'); check('legs swing when you walk', r and min(r) > 0.5, r)
         await pg.wait_for_timeout(2500); r = await pg.evaluate(LEGS); check('and rest when you stand', max(r) < 0.05, r)

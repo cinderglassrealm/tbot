@@ -20,6 +20,7 @@ import { createFair, GAMES } from './fair.js';
 import { createCritters, readPet, writePet, PET_KINDS } from './critters.js';
 import { floorPlan, floorStart, toWorld, themeOf, FOES, FLOOR_Y, SIZE } from './burrow.js';
 import { floorOf } from './places.js';
+import { COVE_X, COTTAGES, DOCK, LIGHT, RADISH, coveAt } from './cove.js';
 
 // =========================================================================
 // 1. CONSTANTS, BLOCKS, SEASONS, FESTIVALS, CROPS, RECIPES & BUILDINGS
@@ -812,11 +813,12 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
     pushBox(op, x+0.02, y+0.88, z+0.05, x+0.98, y+1.00, z+0.95, T.WHITE, fc[0], fc[1], fc[2], 0.85);
     pushSphere(op, x+0.5, y+1.26, z+0.5, 0.24, 0.24, 0.24, 1.0, 0.88, 0.32, 6, 8, 1.25); return;
   }
+  if (b === B.RADISH && getBlock(x, y - 1, z) === B.RADISH) return;
   if (b === B.WOOD) { pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl); return; }
   drawFurnitureMore(DRAW, B, b, op, sh, mx, y, mz, (x0, y0, z0, x1, y1, z1, c, glow) => box(x0, y0, z0, x1, y1, z1, T.WHITE, c, glow), (dx, dz) => !NON_SOLID.has(getBlock(x + dx, y, z + dz)));
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY]);
-const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem };
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY, B.SHELLLAMP, B.RADISH, B.ANCHOR]);
+const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem, mended: () => state.life.done.includes('t6') };
 
 function pushFlower(op, fp, s) {
   const sc = fp.scale, tl = 0, tuftC = [s.grassTop[0]*1.05, s.grassTop[1]*1.08, s.grassTop[2]*0.96];
@@ -903,6 +905,13 @@ function buildTreeShapes() {
   const puff = [];                                          // clouds share the same store
   pushSphere(puff, 0, 0, 0, 1.5, 0.72, 1.1, 1, 0.99, 0.98, 5, 8, 0.25); pushSphere(puff, 1.1, 0.25, 0.2, 1.2, 0.65, 0.95, 1, 0.99, 0.98, 5, 8, 0.25); pushSphere(puff, -1.0, 0.1, -0.15, 1.1, 0.58, 0.9, 0.98, 0.98, 0.99, 5, 8, 0.22);
   save(14, puff);
+  // Palms, for the Cove
+  for (const [slot, n, segs] of [[6, 8, 7], [16, 6, 5]]) { const a = []; let x = 0, z = 0; for (let i = 0; i < 7; i++) { pushCylinder(a, x, i * 0.52 - 0.15, z, 0.20 - i * 0.012, 0.17 - i * 0.012, 0.56, 0.62 - (i % 2) * 0.06, 0.48 - (i % 2) * 0.05, 0.33, segs, 0, 0, false); x += 0.035 * i; z += 0.018 * i; }
+    for (let i = 0; i < n + 1; i++) {                       // long leaves that rise, then droop, with a fold down the middle
+      const g = i * 6.283 / (n + 1) + 0.3, c = i % 2 ? [0.34, 0.64, 0.32] : [0.46, 0.74, 0.38], cs = Math.cos(g), sn = Math.sin(g), droop = 0.9 + (i % 3) * 0.25; const at = (u, w, dip) => { const r = 0.05 + u * 2.15; return [x + cs * r - sn * w, 3.55 + Math.sin(u * 2.3) * 0.62 - u * u * droop - dip, z + sn * r + cs * w]; };
+      for (let k = 0; k < 5; k++) { const u = k / 5, v = (k + 1) / 5, w0 = Math.sin(0.25 + u * 2.7) * 0.40, w1 = k === 4 ? 0.01 : Math.sin(0.25 + v * 2.7) * 0.40, m = c.map(q => q * (1 - u * 0.12)); for (const e of [-1, 1]) for (const [p, q, r, o] of [[at(u, 0, 0), at(v, 0, 0), at(v, w1 * e, 0.13), at(u, w0 * e, 0.13)]]) { pushTri(a, p, q, r, T.WHITE, ...m, 0, 2, [0, 1, 0]); pushTri(a, p, r, o, T.WHITE, ...m, 0, 2, [0, 1, 0]); pushTri(a, q, p, r, T.WHITE, ...m.map(b => b * 0.86), 0, 2, [0, 1, 0]); pushTri(a, r, p, o, T.WHITE, ...m.map(b => b * 0.86), 0, 2, [0, 1, 0]); } }
+    }
+    for (let i = 0; i < 3; i++) pushSphere(a, x + Math.cos(i * 2.1) * 0.2, 3.42, z + Math.sin(i * 2.1) * 0.2, 0.13, 0.13, 0.13, 0.46, 0.32, 0.22, 5, 7); save(slot, a); }
   for (let k = 4; k < 6; k++) {
     const snow = viewSeasonIdx() === 3 ? 0.45 : 0, c = [0.20 + snow * 0.6, 0.46 + snow * 0.42, 0.34 + snow * 0.62], h = k === 4 ? 1 : 1.25;
     for (const [slot, segs] of [[k, 9], [k + 8, 5]]) {
@@ -911,6 +920,30 @@ function buildTreeShapes() {
       save(slot, a);
     }
   }
+}
+
+// Saltbutton Cove's cottages, lighthouse and dock, and the open sea around the island. Drawn once
+const coveBuf = gl.createBuffer(), coveShadowBuf = gl.createBuffer(), seaBuf = gl.createBuffer(); let coveCount = 0, coveShadowCount = 0, seaCount = 0;
+function buildCoveMesh() {
+  const op = [], sh = [], sea = [], X = COVE_X, white = [0.96, 0.95, 0.92], red = [0.86, 0.36, 0.32], wood = [0.56, 0.42, 0.30];
+  COTTAGES.forEach(([x, z, tint], i) => pushStorybookCottage(op, sh, X + x, 9, z, 5, 5, 2.8, 2.2, i ? '-X' : '+X', true, 0.45, tint));
+  for (const [x, z] of [[45.9, 74], [49.1, 74], [45.9, 78], [49.1, 78], [45.9, 82], [49.1, 82], [43.9, 85], [51.1, 85]]) pushCylinder(op, X + x, 5, z, 0.15, 0.14, 4.7, ...wood, 8);
+  // The lighthouse: a striped tower with a gallery and a lamp room
+  const lx = X + LIGHT[0] + 0.5, lz = LIGHT[1] + 0.5, y = coveAt(...LIGHT).top + 0.6; pushShadowDisc(sh, lx, y + 0.35, lz, 3.4); pushCylinder(op, lx, y - 0.4, lz, 2.7, 2.5, 0.9, 0.66, 0.64, 0.62, 20);
+  for (let i = 0; i < 6; i++) { const r0 = 2.2 - i * 0.16, c = i % 2 ? red : white; pushCylinder(op, lx, y + 0.5 + i * 1.5, lz, r0, r0 - 0.16, 1.5, ...c, 22, 0, 0, false); }
+  const t = y + 9.5; pushCylinder(op, lx, t, lz, 1.75, 1.75, 0.16, 0.40, 0.34, 0.34, 20); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; pushCylinder(op, lx + Math.cos(a) * 1.65, t + 0.16, lz + Math.sin(a) * 1.65, 0.035, 0.035, 0.6, 0.36, 0.32, 0.34, 5); } pushCylinder(op, lx, t + 0.74, lz, 1.70, 1.70, 0.06, 0.36, 0.32, 0.34, 20, 0, 0, false);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; pushCylinder(op, lx + Math.cos(a) * 0.95, t + 0.16, lz + Math.sin(a) * 0.95, 0.05, 0.05, 1.5, 0.36, 0.32, 0.34, 5); } pushCylinder(op, lx, t + 1.62, lz, 1.25, 0.1, 1.1, ...red, 18); pushSphere(op, lx, t + 2.8, lz, 0.14, 0.14, 0.14, 0.95, 0.80, 0.36, 6, 8);
+  pushQuad(op, [lx - 0.55, y + 0.5, lz + 2.24], [lx + 0.55, y + 0.5, lz + 2.24], [lx + 0.55, y + 2.4, lz + 2.0], [lx - 0.55, y + 2.4, lz + 2.0], T.DOOR, 1, 1, 1, 0, 0, [0, 0, 1]); for (const h of [4.4, 7.2]) pushSphere(op, lx, y + h, lz + 1.9 - h * 0.1, 0.28, 0.4, 0.1, 1, 0.92, 0.66, 7, 9, 0.5);
+  // Broken bits of an old stone ring round the radish
+  for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.4, x = X + RADISH[0] + 0.5 + Math.cos(a) * 4, z = RADISH[1] + 0.5 + Math.sin(a) * 4, h = 0.5 + sRand(i * 7) * 1.5; pushCylinder(op, x, 8.9, z, 0.34, 0.30, h, 0.70, 0.69, 0.66, 9); if (i % 3 === 0) pushCylinder(op, x, 8.9 + h, z, 0.40, 0.40, 0.18, 0.76, 0.75, 0.71, 9); pushShadowDisc(sh, x, 9, z, 0.6); }
+  for (const [x0, z0, x1, z1] of [[-260, -260, 356, 0], [-260, 96, 356, 356], [-260, 0, 0, 96], [96, 0, 356, 96]]) for (let x = x0; x < x1; x += 52) for (let z = z0; z < z1; z += 52) { const a = Math.min(x1, x + 52), b = Math.min(z1, z + 52); pushQuad(sea, [X + x, 8.88, b], [X + a, 8.88, b], [X + a, 8.88, z], [X + x, 8.88, z], T.WHITE, 0.30, 0.66, 0.80, 0, 1, [0, 1, 0]); }
+  const up = (buf, a) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return a.length / 13; }; coveCount = up(coveBuf, op); coveShadowCount = up(coveShadowBuf, sh); seaCount = up(seaBuf, sea);
+}
+// Captain Otto's boat, rocking at its mooring
+function pushBoat(arr, x, y, z, t, k = 1) {
+  const b = Math.sin(t * 1.3) * 0.05, hull = [0.30, 0.44, 0.62], trim = [0.96, 0.93, 0.86], wood = [0.72, 0.52, 0.34]; y += b;
+  for (let i = -6; i <= 6; i++) { const u = i / 6.5, w = Math.sqrt(1 - u * u * 0.92) * 0.86; pushBox(arr, x - w * k, y + (0.06 + u * u * 0.22) * k, z + (i * 0.32 - 0.17) * k, x + w * k, y + (0.62 + u * u * 0.34) * k, z + (i * 0.32 + 0.17) * k, T.WHITE, ...hull); pushBox(arr, x - (w + 0.05) * k, y + (0.62 + u * u * 0.34) * k, z + (i * 0.32 - 0.17) * k, x + (w + 0.05) * k, y + (0.72 + u * u * 0.34) * k, z + (i * 0.32 + 0.17) * k, T.WHITE, ...(Math.abs(i) > 4 ? trim : wood)); }
+  pushBox(arr, x - 0.46 * k, y + 0.7 * k, z - 0.2 * k, x + 0.46 * k, y + 1.5 * k, z + 0.8 * k, T.WHITE, ...trim); pushBox(arr, x - 0.56 * k, y + 1.5 * k, z - 0.3 * k, x + 0.56 * k, y + 1.6 * k, z + 0.9 * k, T.WHITE, 0.86, 0.36, 0.32); pushBox(arr, x - 0.30 * k, y + 1.0 * k, z - 0.22 * k, x + 0.30 * k, y + 1.35 * k, z - 0.19 * k, T.WHITE, 0.62, 0.84, 0.94, 0.4); pushCylinder(arr, x, y + 1.6 * k, z + 0.5 * k, 0.12 * k, 0.12 * k, 0.5 * k, 0.86, 0.36, 0.32, 9); pushCylinder(arr, x, y + 2.1 * k, z + 0.5 * k, 0.13 * k, 0.13 * k, 0.12 * k, ...trim, 9);
 }
 
 // The cottages, forge, market stall, bridge rails and festival decorations
@@ -1220,6 +1253,13 @@ function bonkFoe(f) {
     done(r) { if (!r.popped) return; playSfx('coin'); state.stats.slimesBonked++; spawnBurst(f.x, f.y + 0.6, f.z, [0.9, 0.9, 1], 22); const what = life.look(r.item); showToast(`${FOES[f.kind].name} ran off! +${r.n} ${what.join(' ')}`, 'gold'); life.event('bonk', f.kind, 1); life.learn('mine', 6 + f.hp * 3); }
   });
 }
+// ---- the ferry to Saltbutton Cove
+function ferry() {
+  const home = state.place === 'cove', at = home ? { x: 22.6, y: 9.001, z: 24.6, yaw: 0.6 } : { x: COVE_X + DOCK[0] + 0.5, y: 9.001, z: DOCK[1] - 1.5, yaw: 0 };
+  goTo(() => Object.assign(player, { ...at, face: at.yaw, faceTo: at.yaw, vx: 0, vy: 0, vz: 0, pitch: -0.24, camY: null, seen: null, cam: null })); playSfx('splash');
+  if (home) showToast('⛴️ Back in Turnip Bottom.', 'good'); else { banner('⛴️', 'Saltbutton Cove', 'Mind the third plank.'); life.event('visit', 'cove', 1); }
+}
+
 // ---- pets: each one trots after its own person, worked out on every phone from where that person is
 const pets = new Map();
 function updatePets(dt, t) {
@@ -1349,7 +1389,7 @@ const takenToday = () => { const t = state.life.taken; if (t.day !== state.day) 
 function takeWild(w) { state.life.taken.keys.push(w.key); wildNow = wildNow.filter(q => q !== w); }
 function pickForage(w) {
   const k = wild.kindOf(w); takenToday(); takeWild(w); player.swingTimer = 0.25; const n = Math.random() < life.level('forage') * 0.035 ? 2 : 1;
-  playSfx('harvest'); spawnBurst(w.x, w.y + 0.3, w.z, k.col, 10); showToast(life.give(w.id, n, 'forage'), 'good'); life.event('forage', w.id); life.learn('forage', 8 + k.sell / 7); updateHUD(); saveGame();
+  playSfx('harvest'); spawnBurst(w.x, w.y + 0.3, w.z, k.col, 10); showToast(life.give(w.id, n, 'forage'), 'good'); life.event('forage', w.id); if (state.place === 'cove') life.event('covefind', w.id); life.learn('forage', 8 + k.sell / 7); updateHUD(); saveGame();
 }
 function swingNet(w) {
   const k = wild.kindOf(w); player.swingTimer = 0.25; if (Math.hypot(w.at.x - player.x, w.at.z - player.z) > 3.4 + state.tools.netLevel * 0.7) { showToast('A bit closer. Slowly...', 'info'); return; }
@@ -1359,7 +1399,7 @@ function swingNet(w) {
   life.event('bug', w.id); if (k.glow) life.event('glowbug', w.id); life.learn('bug', 11 + k.sell / 7); updateHUD(); saveGame();
 }
 function updateWild(dt, t, moving) {
-  wildWait -= dt; if (wildWait <= 0) { wildWait = 0.4; wildNow = state.place !== 'valley' ? [] : wild.near(player, state.day, state.seasonIdx, state.timeMinutes / 60, valley.blessed('meadow'), takenToday()); for (const w of wildNow) if (w.gy == null) w.gy = groundAt(world, w.x, w.y, w.z); }
+  wildWait -= dt; if (wildWait <= 0) { wildWait = 0.4; wildNow = state.place !== 'valley' && state.place !== 'cove' ? [] : wild.near(player, state.day, state.seasonIdx, state.timeMinutes / 60, valley.blessed('meadow'), takenToday()); for (const w of wildNow) if (w.gy == null) w.gy = groundAt(world, w.x, w.y, w.z); }
   const tiptoe = currentSlot().id === 'net';
   for (const w of wildNow) if (w.type === 'bug') {
     const k = wild.kindOf(w); wild.pose(w, t);
@@ -1368,7 +1408,7 @@ function updateWild(dt, t, moving) {
     if (Math.random() < dt * k.shy * (tiptoe ? 0.35 : 2.6) * (1 - life.level('bug') * 0.05) * (1.2 - state.tools.netLevel * 0.2)) { w.away = 0.01; }
   }
 }
-const raining = () => state.place === 'valley' && valley.rainy();
+const raining = () => (state.place === 'valley' || state.place === 'cove') && valley.rainy();
 
 function interactKeg(x, y, z) {
   const keg = kegs.get(`${x},${y},${z}`) || { item: null, ready: false };
@@ -1486,6 +1526,8 @@ function interactTarget(hit, secondaryBreak = false) {
     if (block === B.SHIPPING_BIN) { life.screens.pack(); return; }
     if (block === B.HATCH) { if (state.place === 'burrow') goFloor(floorOf(player.z) + 1); else life.screens.burrow(); return; }
     if (block === B.LADDER) { leaveBurrow(); return; }
+    if (block === B.FERRY) { ferry(); return; }
+    if (block === B.RADISH) { life.screens.radish(); return; }
     if (block === B.TROVE) { life.trove(floorOf(z), `${x},${z}`); terrain.decorChanged(x, z); return; }
     if (block === B.SHRINE) { life.screens.shrine(); return; }
     if (block === B.BOARD) { life.screens.board(); return; }
@@ -1563,7 +1605,7 @@ function interactTarget(hit, secondaryBreak = false) {
     });
   }
 }
-const FURNITURE = new Set([B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.TROPHY]);
+const FURNITURE = new Set([B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.TROPHY, B.SHELLLAMP, B.ANCHOR]);
 const SEATS = new Set([B.CHAIR, B.BENCH, B.SOFA]);
 const PUT_DOWN = {
   planks: { col: [0.82, 0.62, 0.38] }, dirt: { col: [0.60, 0.43, 0.29] }, sand: { col: [0.88, 0.80, 0.60] }, cobble: { col: [0.76, 0.72, 0.66] }, glass: { col: [0.76, 0.93, 0.98] }, sprinklers: { col: [0.92, 0.64, 0.30] },
@@ -1680,7 +1722,7 @@ function openFestivalModal() {
 }
 window._festivalContest = () => {
   const best = Object.keys(state.inv.pack).filter(k => state.inv.pack[k] > 0 && item(k) && plain(k) !== 'boot').sort((a, b) => item(b).sell - item(a).sell)[0]; if (festivalPrizeTaken() || !best) return;
-  life.spend({ [best]: 1 }); state.festivalEnteredToday = true; state.lastPrizeSeason = seasonNumber(state.day); state.gold += PRIZE + item(best).sell; state.stats.festivalsWon++; for (const f of FOLK) life.friend(f.id, 25);
+  life.spend({ [best]: 1 }); state.festivalEnteredToday = true; state.lastPrizeSeason = seasonNumber(state.day); state.gold += PRIZE + item(best).sell; state.stats.festivalsWon++; for (const f of FOLK) if (state.life.folk[f.id].met) life.friend(f.id, 25);
   playSfx('festival'); spawnBurst(24.5, 10.6, 20.5, [1.0, 0.88, 0.30], 24); banner('🏆', 'You won!', `+${PRIZE + item(best).sell} gold, and everyone's impressed`); updateHUD(); saveGame(); openFestivalModal();
 };
 window._fairStart = () => { closeModal(); fair.start(); };
@@ -1802,7 +1844,7 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---- tap to move
 // Would a tap here do something with what you're holding? If not, it means "walk there"
-const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.CHAIR, B.BENCH, B.SOFA]);
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.RADISH, B.CHAIR, B.BENCH, B.SOFA]);
 function useful(hit) {
   if (hit.type !== 'block' && hit.type !== 'crop') return true;
   const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
@@ -1832,7 +1874,7 @@ function startTrip(hit, then) {
 // ---- longer walks, from the map: one stretch after another until you're there
 let journey = null, lookAround = 0;
 function walkFar(to) {
-  if (placeOf(to.x, to.z) !== state.place) { if (state.indoor) exitFarmhouse(); else { showToast('That\'s somewhere else. Head back home first.', 'info'); return; } }
+  if (placeOf(to.x, to.z) !== state.place) { if (state.indoor && placeOf(to.x, to.z) === 'valley') exitFarmhouse(); else { showToast('That\'s somewhere else. Head back home first.', 'info'); return; } }
   trip = null; journey = { ...to, best: 1e9, tries: 0 }; showToast(`👣 Walking to ${to.label || 'your spot'}. Move or tap to stop.`, 'info');
 }
 const journeyEnd = () => { const w = journey.who && journey.who.find && journey.who.find(); return w ? [w.x, w.z] : [journey.x, journey.z]; };
@@ -2112,7 +2154,7 @@ function updateSimulation(dt) {
 
   // Villagers and animals wander to the same spots at the same moments on everyone's screen
   const t = (Date.now() + clock.shift) / 1000;
-  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
+  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = placeOf(p.x, p.z) !== state.place ? 9 : state.place === 'cove' ? world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1 : footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
   updateWild(dt, t, moving); updateReel(dt);
   const pk = state.life.perk; if (pk) { pk.left -= dt; if (pk.left <= 0) { state.life.perk = null; updateHUD(); } }
   music.set({ on: musicOn && !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
@@ -2356,13 +2398,14 @@ function renderFrame(now) {
     gl.uniform3fv(locWorld.uEyePos, eye); gl.uniform1f(locWorld.uDaylight, atm.daylight);
     placeAt(0, 0, 0, 1);
     const nearHome = outside && Math.hypot(player.x - 18, player.z - 18) < reach + 20;
+    const atSea = state.place === 'cove' && !paused; if (atSea) { if (!coveCount) buildCoveMesh(); drawWorldBuffer(coveBuf, coveCount); }
     if (state.indoor && !paused) { buildHouse(); drawWorldBuffer(houseBuf, houseCount); }
     if (nearHome) drawWorldBuffer(homeBuf, homeVertCount);
     const nearby = terrain.visible.filter(m => m.far < 62), activeSprinklers = [], activeBeehives = [], fires = [];
     for (const m of nearby) { drawWorldBuffer(m.decor, m.decorCount); activeSprinklers.push(...m.extras.sprinklers); activeBeehives.push(...m.extras.hives); fires.push(...m.extras.fires); }
     for (const m of terrain.visible) for (const t of m.extras.trees) {
       if (state.thirdPerson && Math.hypot(t.x + 0.5 - eye[0], t.z + 0.5 - eye[2]) < 2.1 * t.size && eye[1] > t.y + 1.2) continue;     // the camera is inside this one
-      const shape = treeShapes[t.kind + (Math.hypot(t.x - eye[0], t.z - eye[2]) > 30 ? 8 : 0)];
+      const distant = Math.hypot(t.x - eye[0], t.z - eye[2]) > 30, shape = treeShapes[t.kind === 6 ? (distant ? 16 : 6) : t.kind + (distant ? 8 : 0)];
       t.fade = (t.fade || 0) + ((state.thirdPerson && inTheWay(t, eye) ? 0.84 : 0) - (t.fade || 0)) * (1 - Math.exp(-dt * 10)); const faded = t.fade > 0.02;
       if (faded) gl.uniform1f(locWorld.uFade, t.fade); placeAt(t.x + 0.5, t.y, t.z + 0.5, t.size); drawWorldBuffer(shape.buf, shape.count); if (faded) gl.uniform1f(locWorld.uFade, 0);
     }
@@ -2372,7 +2415,7 @@ function renderFrame(now) {
 
     const inView = (e) => (e.x - eye[0]) * lookDir[0] + (e.z - eye[2]) * lookDir[2] > -2;      // not behind the camera
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
-    if (nearHome) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue, act: npc.heyLeft > 0 ? npc.hey : 0 }, lightShade(npc.x, npc.y + 1, npc.z)); }
+    if (nearHome || atSea) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue, act: npc.heyLeft > 0 ? npc.hey : 0 }, lightShade(npc.x, npc.y + 1, npc.z)); }
     drawFinds();
     for (const w of wildNow) if (w.at && Math.hypot(w.x - player.x, w.z - player.z) < 34 && inView(w.at)) { const from = dyn.length; drawWild(SHAPES, dyn, w, tSec); shadeFrom(dyn, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); }
     drawFriends(dyn, dynAlpha, tSec);
@@ -2388,6 +2431,7 @@ function renderFrame(now) {
     if (outside) fair.draw(DRAW, dyn, dynAlpha, tSec, (kind, x, y, z, yaw, walk) => drawCritter(dynAlpha, kind, 0, x, y, z, yaw, { walk, go: 1, t: tSec }, 1.15, [1, 0], .4));
     for (const f of foesNow) if (f.alive && close(f, 26) && inView(f)) { const [a, b] = lightShade(f.x, f.y + 0.5, f.z), lit = f.flash > 0 ? 1.7 : 1; drawCritter(dynAlpha, f.kind, f.kind === 'slime' ? floorOf(f.z) % 4 : 0, f.x, f.y, f.z, f.yaw, { walk: f.walk, go: f.go, t: tSec + f.i }, 1.15, [Math.max(0.85, a) * lit, b + 0.12], .42); }
     if (nearHome) for (const sl of state.slimes) { if (!sl.alive || !close(sl, 26)) continue; pushShadowDisc(dynAlpha, sl.x, 3.0, sl.z, 0.48); const sq = 1+Math.sin(sl.phase*2)*0.08; pushSphere(dyn, sl.x, sl.y+0.32, sl.z, 0.40*sq, 0.32/sq, 0.40*sq, sl.color[0], sl.color[1], sl.color[2], 6, 9, 0.45); }
+    if (outside && close({ x: 18.6, z: 25.4 }, 60)) pushBoat(dyn, 18.9, 8.62, 25.6, tSec, 0.72); if (atSea) { pushBoat(dyn, COVE_X + 51.6, 8.55, 80.5, tSec, 1.25); if (state.life.done.includes('t4')) { const lx = COVE_X + LIGHT[0] + 0.5, lz = LIGHT[1] + 0.5, y = coveAt(...LIGHT).top + 10.95; const a = tSec * 0.9; pushSphere(dyn, lx, y, lz, 0.42, 0.5, 0.42, 1, 0.92, 0.62, 8, 12, 1.6); for (const q of [0, 3.1416]) pushSphere(dyn, lx + Math.cos(a + q) * 0.5, y, lz + Math.sin(a + q) * 0.5, 0.22, 0.30, 0.22, 1, 0.98, 0.84, 6, 9, 2); } }
     if (outside && close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
     for (const sp of activeSprinklers) { const a = tSec*4.5+sp.x; pushSphere(dyn, sp.x+0.5+Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5+Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); pushSphere(dyn, sp.x+0.5-Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5-Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); }
     if (fishing.active && fishing.bobber) { const by = fishing.bobber.y + (fishing.biting ? Math.sin(tSec*24)*0.12-0.06 : Math.sin(tSec*3)*0.03); pushSphere(dyn, fishing.bobber.x, by, fishing.bobber.z, 0.13, 0.13, 0.13, 0.96, 0.24, 0.22, 5, 7, 0.3); pushSphere(dyn, fishing.bobber.x, by+0.08, fishing.bobber.z, 0.10, 0.08, 0.10, 1, 1, 1, 4, 6, 0.3); }
@@ -2395,7 +2439,7 @@ function renderFrame(now) {
     const dynF32 = dyn.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dynF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynBuf, dynF32.length/13);
 
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
-    if (nearHome) drawWorldBuffer(homeShadowBuf, homeShadowVertCount);
+    if (nearHome) drawWorldBuffer(homeShadowBuf, homeShadowVertCount); if (atSea) { drawWorldBuffer(coveShadowBuf, coveShadowCount); drawWorldBuffer(seaBuf, seaCount); }
     for (const m of nearby) drawWorldBuffer(m.shadow, m.shadowCount);
     if (dynAlpha.length > 0) { const daF32 = dynAlpha.data; gl.bindBuffer(gl.ARRAY_BUFFER, dynAlphaBuf); gl.bufferData(gl.ARRAY_BUFFER, daF32, gl.DYNAMIC_DRAW); drawWorldBuffer(dynAlphaBuf, daF32.length/13); }
     terrain.drawClear(frame);
@@ -2510,9 +2554,9 @@ function setLook(l) { if (!l) return; state.look = l; if (link) link.saveStuff(t
 const wardrobe = () => creator.open({ look: state.look, done: setLook });
 const creator = createCreator({ sfx: playSfx, opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; } });
 const map = createMap({
-  get state() { return state; }, world, player, toast: showToast, save: saveGame, trip: () => journey, walk: (s) => walkFar({ ...s, y: s.who && s.who.y }), places: () => [],
+  get state() { return state; }, world, player, toast: showToast, save: saveGame, trip: () => journey, walk: (s) => walkFar({ ...s, y: s.who && s.who.y }), places: () => [['The dock', 47.5, 83], ['The lighthouse', 66.5, 22], ['June\'s shop', 56.5, 55.5], ['Otto\'s', 38.5, 59.5], ['The old stone', 30.5, 36]].map(([name, x, z]) => ({ name, x: x + COVE_X, z })),
   folk: () => state.npcs.filter(n => n.alive && state.life.folk[n.id].met).map(n => ({ x: n.x, z: n.z, emoji: n.emoji, name: n.name, find: () => n.alive ? n : null })),
-  friends: () => link ? [...link.people.values()].filter(q => q.at && placeOf(q.at[0], q.at[2]) === 'valley').map(q => ({ x: q.at[0], z: q.at[2], name: q.name, find: () => q.at ? { x: q.at[0], z: q.at[2] } : null })) : [],
+  friends: () => link ? [...link.people.values()].filter(q => q.at && ['valley', 'cove'].includes(placeOf(q.at[0], q.at[2]))).map(q => ({ x: q.at[0], z: q.at[2], name: q.name, find: () => q.at ? { x: q.at[0], z: q.at[2] } : null })) : [],
   opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; }
 });
 const stageBuf = gl.createBuffer(); let stageCount = 0;
@@ -2583,4 +2627,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

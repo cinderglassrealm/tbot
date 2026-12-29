@@ -53,7 +53,7 @@ export function createMap(G) {
     if (!on) return; const now = `${G.world.seed}:${G.state.seasonIdx}`; if (now !== stamp) { stamp = now; tiles.clear(); dirty = true; } load();
     const q = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cv.clientWidth * q), h = Math.round(cv.clientHeight * q); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; dirty = true; }
     if (dirty) {
-      dirty = false; const t0 = performance.now(), size = 16 * px * q; c2.fillStyle = '#e9dcc0'; c2.fillRect(0, 0, w, h); c2.imageSmoothingEnabled = px < 2.5;
+      dirty = false; const t0 = performance.now(), size = 16 * px * q; c2.fillStyle = placeOf(cx, cz) === 'cove' ? '#5cb0d3' : '#e9dcc0'; c2.fillRect(0, 0, w, h); c2.imageSmoothingEnabled = px < 2.5;
       const [x0, z0] = toLand(0, 0), [x1, z1] = toLand(cv.clientWidth, cv.clientHeight), cove = placeOf(cx, cz) === 'cove';
       for (let b = Math.floor(z0) >> 4; b <= Math.floor(z1) >> 4; b++) for (let a = Math.floor(x0) >> 4; a <= Math.floor(x1) >> 4; a++) {
         if (cove ? !G.world.within(a * 16, b * 16) : !been(a, b)) continue; const have = tiles.has(a + ',' + b); if (!have && performance.now() - t0 > 14) { dirty = true; continue; }
@@ -70,7 +70,7 @@ export function createMap(G) {
     const me = here(), cove = placeOf(cx, cz) === 'cove', out = [], put = (kind, x, z, html, label, find, y) => { if ((placeOf(x, z) === 'cove') === cove) out.push({ kind, x, z, html, label, find, y }); };
     if (!cove && px > 3) for (const [n, x, z] of PLACE_NAMES) put('name', x, z, n);
     for (const n of G.places()) put('name', n.x, n.z, n.name);
-    put('home', 11.5, 16.5, '🏡', 'your farmhouse'); put('home', 29.5, 5.5, '⛏️', 'the mine', null, 3); (life().pins || []).forEach((p, i) => put('pin', p.x, p.z, p.icon, 'your pin'));
+    put('home', 11.5, 16.5, '🏡', 'your farmhouse'); put('home', 29.5, 5.5, '⛏️', 'the mine', null, 3); put('home', 22, 25, '⛴️', 'the ferry'); put('home', PLACES.cove.x + 47.5, 80.5, '⛴️', 'the ferry'); (life().pins || []).forEach((p, i) => put('pin', p.x, p.z, p.icon, 'your pin'));
     for (const n of G.folk()) put('folk', n.x, n.z, n.emoji, n.name, n.find); for (const f of G.friends()) put('friend', f.x, f.z, X(f.name[0] || '?').toUpperCase(), f.name, f.find);
     if (spot) put('spot', spot.x, spot.z, ''); put('me', me.x, me.z, '', 'you'); return out;
   }

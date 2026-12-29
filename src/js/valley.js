@@ -15,14 +15,14 @@ export const BUILDS = {
   planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
   beehives: B.BEEHIVE, scarecrows: B.SCARECROW, kegs: B.KEG, coops: B.COOP, chests: B.CHEST,
   campfires: B.CAMPFIRE, fences: B.FENCE, chairs: B.CHAIR, tables: B.TABLE, benches: B.BENCH, lamps: B.LAMP, shelves: B.SHELF, pots: B.POT, rugs: B.RUG, beds: B.BED, hays: B.HAY, gnomes: B.GNOME,
-  stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB, trophies: B.TROPHY
+  stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB, trophies: B.TROPHY, shelllamps: B.SHELLLAMP, anchors: B.ANCHOR
 };
 // What a chest will take: anything in the bag, starred or not, seeds, and building supplies
 export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!item(k)) || k === 'seeds' || (k.startsWith('s_') && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2))) || (Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== 'chests'));
 export const inBag = (k) => !!item(k);          // goes in the pack rather than with the supplies
 export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 export const CHEST_MAX = 9999, MAX_ANIMALS = 24;
-export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE]);
+export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH]);
 const IN_BURROW = new Set(['torches', 'planks', 'cobble', 'dirt', 'sand', 'campfires', 'lamps']);          // it's all gone by morning, so nothing with anything in it
 export const MINUTES_PER_SECOND = 2.5;
 
@@ -207,7 +207,7 @@ const ACTIONS = {
   dig(v, { x, y, z, lv }, key) {
     const w = v.world, block = w.getBlock(x, y, z);
     if (block === B.AIR || block === B.WATER) return no('gone');
-    if (!w.canEdit(x, y, z)) return no('bottom');
+    if (!w.canEdit(x, y, z)) return no(placeOf(x, z) === 'cove' ? 'cove' : 'bottom');
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no('fixture');
     { const c = v.crops.get(`${x},${y + 1},${z}`); if (c && (c.giant || c.of)) return no('giant'); }
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null; let note = null;
@@ -231,7 +231,7 @@ const ACTIONS = {
 
   place(v, { x, y, z, i, r }, key) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
-    if (!id) return no('huh'); if (placeOf(x, z) === 'burrow' && !IN_BURROW.has(i)) return no('burrow');
+    if (!id) return no('huh'); if (placeOf(x, z) === 'burrow' && !IN_BURROW.has(i)) return no('burrow'); if (placeOf(x, z) === 'cove') return no('cove');
     if (!w.canEdit(x, y, z) || (now !== B.AIR && now !== B.WATER) || v.crops.has(key)) return no('taken');
     v.setB(x, y, z, id); let n = 0; if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
@@ -243,7 +243,7 @@ const ACTIONS = {
   },
 
   till(v, { x, y, z }) {
-    const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone'); if (!v.world.canEdit(x, y, z)) return no('bottom'); if (placeOf(x, z) === 'burrow') return no('burrow');
+    const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone'); if (!v.world.canEdit(x, y, z)) return no(placeOf(x, z) === 'cove' ? 'cove' : 'bottom'); if (placeOf(x, z) === 'burrow') return no('burrow');
     if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
     v.setB(x, y, z, B.TILLED);
   },

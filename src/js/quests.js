@@ -2,7 +2,7 @@
 // A goal is [what happens, which thing (or null for any), how many, words]. 'bring' goals are handed over at the end.
 import { hash3 } from './world.js';
 import { CROPS, FORAGE, ITEMS, item } from './content.js';
-import { FOLK } from './folk.js';
+import { TOWN } from './folk.js';
 
 export const STORY = [
   { id: 's1', from: 'maren', name: 'Settling In', text: 'The farm\'s all yours. It\'s a bit dusty. Till some ground, plant some seeds, and give them a drink, then come find me across the bridge.',
@@ -29,6 +29,26 @@ export const STORY = [
     goals: [['bundles', null, 4, 'Finish all 4 gifts to the Old Turnip']], end: 'The whole valley\'s humming. Dottie\'s been cooking since Tuesday. Come and sit down. You\'re the guest of honor, and also you brought all the food.', gold: 2000, supplies: { gnomes: 1 }, title: 'Friend of the Turnip', xp: { farm: 200, forage: 200, fish: 200, mine: 200 } }
 ];
 
+// Chapter two: across the water. It starts once you've finished "Something Warm" (s7) and runs alongside the first story
+export const STORY2 = [
+  { id: 't1', from: 'otto', name: 'A Bottle With Opinions', text: 'A bottle bobs down the brook with a note in it: "WHO ARE YOU LOT? We can see your chimney smoke. We have never once been invited to anything. Ferry\'s at the post by Turnip Square. Come and explain yourselves. Yours, Capt. Otto, Saltbutton Cove."',
+    goals: [['visit', 'cove', 1, 'Take the ferry by Turnip Square']], end: 'You came! Nobody comes. I\'d half decided your valley was a painting. Mind the third plank.', gold: 150, supplies: { anchors: 1 }, xp: { fish: 40 } },
+  { id: 't2', from: 'otto', name: 'Shore Leave', text: 'There\'s three of us, so be thorough. June will try to sell you something. Marlow will try to hide. Say hello anyway.',
+    goals: [['meet', 'cove', 3, 'Meet everyone in Saltbutton Cove']], end: 'That\'s the whole crew. Marlow came DOWN? The stairs and everything? He must like you.', gold: 180, items: { cornbread: 1 }, xp: { craft: 40 } },
+  { id: 't3', from: 'june', name: 'What the Tide Left', text: 'You\'ll want to learn the beach. Walk along the edge and pick up whatever\'s sparkling. If it pinches you, put it down and apologize.',
+    goals: [['covefind', null, 6, 'Pick 6 things in the Cove'], ['bring', 'seaglass', 2, 'Bring June 2 Sea Glass']], end: 'Oh, these are lovely. This green one\'s older than the pair of us. Have a lamp. I made too many, on purpose.', gold: 220, supplies: { shelllamps: 1 }, xp: { forage: 90 } },
+  { id: 't4', from: 'marlow', name: 'Somebody Has to Light It', text: 'The big lamp\'s gone out. I haven\'t told Otto. I\'ve just been... standing up there with a candle, turning around slowly. If you had some lanterns, and something sticky to fix them with?',
+    goals: [['bring', 'torches', 4, 'Bring 4 Garden Lanterns'], ['bring', 'jelly', 2, 'Bring 2 Cave Slime Jelly']], end: 'It\'s on. Look at it GO. I might even close my eyes tonight. Both of them.', gold: 300, xp: { mine: 90 } },
+  { id: 't5', from: 'marlow', name: 'Knocking Down Below', text: 'Now that it\'s light I can hear better, which is worse. Something\'s knocking under the rocks. Three knocks, then a hum. Your Burrow runs this way, doesn\'t it? Could you go down a bit and... ask it to stop?',
+    goals: [['deep', null, 5, 'Reach floor 5 of the Burrow'], ['bonk', null, 5, 'Bonk 5 creatures down there']], end: 'It wasn\'t them? They were just as confused as you? Then it\'s the stone. The old one, in the clearing. Oh dear. June will be unbearable.', gold: 400, items: { mossagate: 2 }, xp: { mine: 140 } },
+  { id: 't6', from: 'june', name: 'It\'s a Radish', text: 'See the stone in the clearing? Your lot have a turnip. We have a RADISH. My family has said so for a hundred years, and we haven\'t been invited to a Supper since. It\'s worn down to a nub. Help me mend it, and we\'ll settle this.',
+    goals: [['bring', 'mossagate', 2, 'Bring 2 Moss Agate'], ['bring', 'seaglass', 3, 'Bring 3 Sea Glass'], ['bring', 'cobble', 20, 'Bring 20 Stone Pavers']], end: 'There. Leaves, blush, pointy bit. I\'d know a radish anywhere. And... it\'s humming. The same tune as yours. Well, now I feel silly.', gold: 500, xp: { craft: 160, mine: 80 } },
+  { id: 't7', from: 'hazel', name: 'A Very Old Argument', text: 'June sent me a rubbing of the stone! I\'ve been up all night. There were TWO of them. They were a pair, and the towns fell out over which vegetable was which. I need two coins to be sure of the date, and somebody should tell Maren. Gently.',
+    goals: [['bring', 'relic', 2, 'Bring Hazel 2 Old Turnip Coins'], ['talk', 'maren', 1, 'Talk to Maren'], ['talk', 'june', 1, 'Talk to June']], end: 'Turnip on one side, and on the back, so worn I took it for a scratch... a radish. They were the same coin. A hundred years of not speaking, over a salad.', gold: 600, xp: { forage: 160 } },
+  { id: 't8', from: 'maren', name: 'The Longest Table', text: 'Right. One Supper, both towns, no arguing about vegetables until pudding. I need places for them to sit, and something hot that tastes of both sides of the water.',
+    goals: [['bring', 'chairs', 4, 'Bring 4 Cozy Chairs'], ['bring', 'tables', 2, 'Bring 2 Round Tables'], ['bring', 'seastew', 1, 'Cook a Two-Shore Stew']], end: 'Otto cried. Bram cried and denied it. June and Hazel have started a book club. You did that. You and a radish.', gold: 2500, supplies: { shelllamps: 2, trophies: 1 }, title: 'Friend of Both Vegetables', xp: { cook: 250, craft: 250, forage: 250, fish: 250 } }
+];
+
 // Favors villagers ask once they like you well enough
 export const FAVORS = [
   { id: 'f_maren', from: 'maren', hearts: 2, name: 'The Wobbly Council', text: 'Town meetings would go better if we weren\'t all sitting on one bucket. Could you make me three chairs?', goals: [['bring', 'chairs', 3, 'Bring 3 Cozy Chairs']], end: 'Three chairs! We can finally have a proper argument.', gold: 260, supplies: { rugs: 1 }, xp: { craft: 60 } },
@@ -44,9 +64,15 @@ export const FAVORS = [
   { id: 'g_dottie', from: 'dottie', hearts: 5, name: 'A Full Table', text: 'You\'ve got good hands. Now show me some range. Learn six different dishes.', goals: [['kinds', 'meal', 6, 'Cook 6 kinds of dish']], end: 'My mother would have loved you. She\'d have told you it needed salt, but she\'d have loved you.', gold: 500, items: { meal_feast: 2 }, xp: { cook: 160 } },
   { id: 'g_gil', from: 'gil', hearts: 5, name: 'All Sorts', text: 'You\'ve caught fish. Have you met them, though? Eight different kinds.', goals: [['kinds', 'fish', 8, 'Catch 8 kinds of fish']], end: 'That\'s most of my friends. Take care of them. By which I mean cook them.', gold: 550, xp: { fish: 160 } },
   { id: 'g_hazel', from: 'hazel', hearts: 5, name: 'From Up There', text: 'I\'ve mapped this valley on foot for thirty years. I\'d love to know what it looks like from above. Fly a while, and tell me.', goals: [['glide', null, 250, 'Glide 250 steps']], end: 'Like a quilt somebody\'s still sewing. Yes. That\'s going in the book, word for word.', gold: 500, xp: { forage: 160 } },
-  { id: 'g_wren', from: 'wren', hearts: 5, name: 'Night Watch', text: 'I\'m not allowed out late, so YOU have to be the Bug Club at night. Get four that glow.', goals: [['glowbug', null, 4, 'Catch 4 glowing bugs']], end: 'They\'re like tiny lamps with LEGS. I\'m so jealous. I\'m going to grow up immediately.', gold: 450, xp: { bug: 160 } }
+  { id: 'g_wren', from: 'wren', hearts: 5, name: 'Night Watch', text: 'I\'m not allowed out late, so YOU have to be the Bug Club at night. Get four that glow.', goals: [['glowbug', null, 4, 'Catch 4 glowing bugs']], end: 'They\'re like tiny lamps with LEGS. I\'m so jealous. I\'m going to grow up immediately.', gold: 450, xp: { bug: 160 } },
+  { id: 'f_otto', from: 'otto', hearts: 2, name: 'Ship\'s Rations', text: 'I live on biscuits. The hard kind. The kind you could build with. Bring me something somebody actually cooked?', goals: [['bring', 'meal_fish', 2, 'Bring 2 Grilled Fish']], end: 'It\'s HOT. It\'s SOFT. I\'d forgotten food could be both.', gold: 280, supplies: { anchors: 1 }, xp: { cook: 70 } },
+  { id: 'f_june', from: 'june', hearts: 2, name: 'Glaze', text: 'I\'m after a new glaze and I need something with a real shine to it. Two of those cold white stones would do nicely.', goals: [['bring', 'moonpearl', 2, 'Bring 2 Moonpearls']], end: 'Oh, that\'ll be like eating soup out of the moon.', gold: 420, supplies: { pots: 3 }, xp: { craft: 90 } },
+  { id: 'f_marlow', from: 'marlow', hearts: 2, name: 'Company', text: 'The moths are very good listeners. I\'d like to know their names. Could you catch me two, gently, so we can be introduced?', goals: [['bug', 'saltmoth', 2, 'Catch 2 Salt Moths after dark']], end: 'This one\'s Beatrice. That one\'s also Beatrice. They\'ve agreed to it.', gold: 300, xp: { bug: 110 } },
+  { id: 'g_otto', from: 'otto', hearts: 5, name: 'The One That Tucked Me In', text: 'There\'s a ray out there the size of my mainsail. I hooked it once and it just... laid on the boat until I apologized. Prove I\'m not making it up.', goals: [['fish', 'blanketray', 1, 'Catch a Blanket Ray in the Cove']], end: 'HA! There she is! Put her back, put her back. No, wait. Let me say sorry first.', gold: 700, supplies: { rugs: 1 }, xp: { fish: 220 } },
+  { id: 'g_june', from: 'june', hearts: 5, name: 'The Good Clay', text: 'The best clay\'s down deep, where it\'s warm. I\'m too round for ladders. Get down to floor twelve and bring me back something glowing, so I know you were really there.', goals: [['deep', null, 12, 'Reach floor 12 of the Burrow'], ['bring', 'emberglass', 1, 'Bring 1 Emberglass']], end: 'Look at it. It\'s still cross about being moved. Perfect.', gold: 800, supplies: { shelllamps: 1, plants: 2 }, xp: { craft: 200, mine: 120 } },
+  { id: 'g_marlow', from: 'marlow', hearts: 5, name: 'Finding the Lost Lanterns', text: 'I read that some lanterns wander off, underground, when nobody\'s left to carry them. I can\'t stop thinking about it. If you met some, right at the bottom... would you bring two home?', goals: [['bring', 'wisplight', 2, 'Bring 2 Bottled Wisps']], end: 'Hello, you two. It\'s warm up here, and there\'s a window. You can stay as long as you like. So can the dark, I suppose.', gold: 900, supplies: { lamps: 2 }, xp: { mine: 240 } }
 ];
-export const questById = Object.fromEntries([...STORY, ...FAVORS].map(q => [q.id, q]));
+export const questById = Object.fromEntries([...STORY, ...STORY2, ...FAVORS].map(q => [q.id, q]));
 
 // Three small jobs on the notice board each day, the same for everybody in the valley
 const WORDS = { maren: 'For the town. Mostly for me.', pip: 'It\'s for the sheep. Don\'t ask.', bram: 'Need it. Will pay.', dottie: 'Supper\'s short, love!', gil: '...please.', hazel: 'For research. And tea.', wren: 'IT\'S IMPORTANT' };
@@ -55,7 +81,7 @@ export function requestsFor(seed, day, season) {
     ['trout', 2], ['perch', 2], ['copper', 4], ['iron', 3], ['egg', 2], ['wool', 1], ['jelly', 2], ['honey', 1], ['meal_veg', 1], ['meal_egg', 1], ['meal_fish', 1]];
   const out = [], used = new Set(), folk = new Set();
   for (let n = 0; out.length < 3 && n < 40; n++) {
-    const [k, most] = pool[Math.floor(hash3(day, n, 1, seed + 5) * pool.length)], f = FOLK[Math.floor(hash3(day, n, 2, seed + 5) * FOLK.length)];
+    const [k, most] = pool[Math.floor(hash3(day, n, 1, seed + 5) * pool.length)], f = TOWN[Math.floor(hash3(day, n, 2, seed + 5) * TOWN.length)];
     if (used.has(k) || folk.has(f.id) || f.hates.includes(k)) continue; used.add(k); folk.add(f.id);
     const many = 1 + Math.floor(hash3(day, n, 3, seed + 5) * most); out.push({ id: `${day}:${n}`, from: f.id, item: k, n: many, gold: Math.round(item(k).sell * many * 1.7 / 5) * 5 + 25, words: WORDS[f.id] });
   }

@@ -6,14 +6,15 @@
 // If generation ever changes, bump GEN_VERSION, because old edits sit on top of the old land.
 
 import { digFloor, mayDig } from './burrow.js';
+import { buildCove, COVE_X } from './cove.js';
 import { PLACES, BURROW_STEP, BURROW_FLOORS, placeOf, floorOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, inHouse } from './places.js';
 
-export const GEN_VERSION = 3;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town. 3: the way into the Burrow
+export const GEN_VERSION = 4;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town. 3: the way into the Burrow. 4: the ferry post
 // Where version 2 put new buildings. Changes made there in older valleys are dropped so nothing pokes through the walls.
 export const NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
 
 // Later versions only touch these exact cells: [version, cell]
-export const NEW_CELLS = [[3, '31,3,2']];
+export const NEW_CELLS = [[3, '31,3,2'], [4, '21,9,24'], [4, '21,8,24'], [4, '21,10,24']];
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, TILLED: 3, WET_TILLED: 4,
@@ -26,7 +27,7 @@ export const B = {
   SNOW: 30, DEEPSTONE: 31, CHEST: 32,
   CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
   SHRINE: 50, BOARD: 51, MAILBOX: 52, STOVE: 53, FIREPLACE: 54, SOFA: 55, PICTURE: 56, PLANT: 57, CLOCK: 58, TUB: 59,
-  FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65, TROPHY: 66
+  FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65, TROPHY: 66, SHELLLAMP: 67, RADISH: 68, ANCHOR: 69
 };
 
 export const CHUNK = 16;
@@ -44,7 +45,7 @@ export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.ST
 // Land as nature made it. It is drawn as smooth ground; things people build stay square.
 export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
-LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 9; LIGHT_SOURCE[B.LADDER] = 10; LIGHT_SOURCE[B.TROVE] = 7; LIGHT_SOURCE[B.CRYSTAL] = 12; LIGHT_SOURCE[B.GLOWCAP] = 10;
+LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 9; LIGHT_SOURCE[B.SHELLLAMP] = 14; LIGHT_SOURCE[B.FERRY] = 9; LIGHT_SOURCE[B.LADDER] = 10; LIGHT_SOURCE[B.TROVE] = 7; LIGHT_SOURCE[B.CRYSTAL] = 12; LIGHT_SOURCE[B.GLOWCAP] = 10;
 
 // Blocks the daily update has to find again (watering, sprinklers, coops)
 const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
@@ -63,7 +64,7 @@ export function makeRng(seed) {
 }
 const fade = (t) => t * t * (3 - 2 * t);
 export function smoothstep(e0, e1, x) { return fade(Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))); }
-function noise2(x, z, seed) {
+export function noise2(x, z, seed) {
   const x0 = Math.floor(x), z0 = Math.floor(z), u = fade(x - x0), v = fade(z - z0);
   const a = hash3(x0, 0, z0, seed), b = hash3(x0 + 1, 0, z0, seed), c = hash3(x0, 0, z0 + 1, seed), d = hash3(x0 + 1, 0, z0 + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
@@ -156,7 +157,7 @@ function buildHome(seed) {
   set(27, 9, 29, B.TORCH); set(9, 9, 34, B.TORCH); set(7, 9, 3, B.TORCH); set(25, 9, 29, B.CAMPFIRE); set(25, 9, 28, B.BENCH);
   // The Old Turnip, and the path up to it
   for (let x = 9; x <= 11; x++) for (let z = 6; z <= 8; z++) set(x, 8, z, B.COBBLE); for (let z = 8; z <= 19; z++) set(12, 8, z, B.COBBLE);
-  set(10, 9, 7, B.SHRINE); set(10, 10, 7, B.SHRINE); set(21, 9, 17, B.BOARD); set(11, 9, 14, B.MAILBOX);
+  set(10, 9, 7, B.SHRINE); set(10, 10, 7, B.SHRINE); set(21, 9, 17, B.BOARD); set(11, 9, 14, B.MAILBOX); set(21, 8, 24, B.COBBLE); set(21, 9, 24, B.FERRY);
 
   // The mine: a stair down into the hill, ending in a small cavern
   set(26, 10, 12, B.TORCH); set(30, 10, 12, B.TORCH);
@@ -285,7 +286,7 @@ export class World {
   generatePlace(cx, cz, key) {
     const c = { cx, cz, data: new Uint8Array(CHUNK_CELLS), tops: new Uint8Array(256), land: new Uint8Array(256), trees: [], flora: [], light: null }, x0 = cx * 16, z0 = cz * 16;
     const set = (x, y, z, id) => { if (x >= x0 && x < x0 + 16 && z >= z0 && z < z0 + 16) c.data[cellIndex(x - x0, y, z - z0)] = id; };
-    if (hasLand(x0, z0)) { const p = placeOf(x0, z0); if (p === 'house') furnish(set, this.houseLv); if (p === 'burrow') digFloor(set, this.seed, this.day, floorOf(z0)); }
+    if (hasLand(x0, z0)) { const p = placeOf(x0, z0); if (p === 'house') furnish(set, this.houseLv); if (p === 'cove') buildCove(c, x0, z0, (x, y, z, id) => set(x + COVE_X, y, z, id)); if (p === 'burrow') digFloor(set, this.seed, this.day, floorOf(z0)); }
     return this.finish(c, key);
   }
   // Puts changes on top, and works out what sunlight and the daily update need to know

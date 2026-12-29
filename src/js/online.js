@@ -7,7 +7,7 @@ export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({
 const WHY = {
   guest: 'You\'re visiting. Ask the owner to let you build here.', far: 'That\'s too far away.', gone: 'Somebody beat you to it!', fixture: 'Keep the village standing!',
   bottom: 'That\'s the very bottom of Turnip Bottom!', chestfull: 'Empty the chest before you pick it up.', full: 'There\'s no room for more.', season: 'Wrong season for that one. Put glass over the bed, or try another seed.', offline: 'Lost the connection. Trying again...',
-  giant: 'That one\'s enormous! Tap it to heave it out.', nobody: 'They\'re not around to take it.', burrow: 'That won\'t work down here. The Burrow changes every night.', taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
+  cove: 'This is the Cove\'s land. Do your digging and building at home.', giant: 'That one\'s enormous! Tap it to heave it out.', nobody: 'They\'re not around to take it.', burrow: 'That won\'t work down here. The Burrow changes every night.', taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
 };
 export const whyText = (why) => WHY[why] || 'That didn\'t work.';
 
