@@ -142,7 +142,7 @@ export const SUPPLIES = {
   sprinklers: ['💦', 'Copper Sprinkler'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Barn Coop'], chests: ['🧰', 'Wooden Chest'],
   campfires: ['🔥', 'Campfire'], fences: ['🚧', 'Rail Fence'], chairs: ['🪑', 'Cozy Chair'], tables: ['🟤', 'Round Table'], benches: ['🪵', 'Garden Bench'], lamps: ['💡', 'Lamp Post'], shelves: ['📚', 'Bookshelf'],
   pots: ['🪴', 'Flower Pot'], rugs: ['🟥', 'Woven Rug'], beds: ['🛏️', 'Quilted Bed'], hays: ['🟨', 'Hay Bale'], gnomes: ['🗿', 'Stone Turnip'],
-  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🧱', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath']
+  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🧱', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy']
 };
 // What the stall sells for building: [what, how many, price for the lot]
 export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
@@ -150,7 +150,7 @@ export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], 
 export const SPARE = {
   planks: 1, cobble: 1, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
   campfires: 20, fences: 1, chairs: 12, tables: 16, benches: 26, lamps: 100, shelves: 34, pots: 18, rugs: 120, beds: 240, hays: 40, gnomes: 170,
-  stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110
+  stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110, trophies: 100
 };
 export const CRAFTS = {
   torches:   { n: 4, level: 1, needs: { planks: 2, jelly: 1 }, xp: 8 },

@@ -337,7 +337,8 @@ var B = {
   LADDER: 62,
   TROVE: 63,
   CRYSTAL: 64,
-  GLOWCAP: 65
+  GLOWCAP: 65,
+  TROPHY: 66
 };
 var CHUNK = 16;
 var Y_MIN = -32;
@@ -974,7 +975,8 @@ var SUPPLIES = {
   pictures: ["\u{1F5BC}\uFE0F", "Painting"],
   plants: ["\u{1F33F}", "Leafy Plant"],
   clocks: ["\u{1F570}\uFE0F", "Tall Clock"],
-  tubs: ["\u{1F6C1}", "Bubble Bath"]
+  tubs: ["\u{1F6C1}", "Bubble Bath"],
+  trophies: ["\u{1F3C6}", "Festival Trophy"]
 };
 var BUNDLES = {
   garden: { name: "From the Garden", icon: "\u{1F33E}", needs: { turnip: 5, sunmelon: 3, pumpkin: 3, frostroot: 3, honey: 2 }, gift: "Dew Blessing", text: "Some beds water themselves every morning." },
@@ -1017,7 +1019,8 @@ var BUILDS = {
   pictures: B.PICTURE,
   plants: B.PLANT,
   clocks: B.CLOCK,
-  tubs: B.TUB
+  tubs: B.TUB,
+  trophies: B.TROPHY
 };
 var chestable = (k) => typeof k === "string" && k.length < 24 && (!!item(k) || k === "seeds" || k.startsWith("s_") && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2)) || Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== "chests");
 var inBag = (k) => !!item(k);
@@ -1051,7 +1054,7 @@ var DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 var LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] };
-var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer", "bonk"]);
+var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer", "bonk", "score", "gift", "heave"]);
 var whole = (n) => Number.isInteger(n);
 var no = (why) => ({ ok: false, why });
 var Valley = class {
@@ -1063,6 +1066,8 @@ var Valley = class {
     this.chests = /* @__PURE__ */ new Map();
     this.spins = /* @__PURE__ */ new Map();
     this.foes = /* @__PURE__ */ new Map();
+    this.heaves = /* @__PURE__ */ new Map();
+    this.scores = { day: 0, list: [] };
     this.shrine = {};
     this.fresh(seed);
   }
@@ -1077,6 +1082,8 @@ var Valley = class {
     this.day = 1;
     this.world.setDay(1);
     this.foes.clear();
+    this.heaves.clear();
+    this.scores = { day: 0, list: [] };
     this.seasonIdx = 0;
     this.minutes = 8 * 60 + 20;
     this.festival = false;
@@ -1103,7 +1110,8 @@ var Valley = class {
       spins: [...this.spins],
       shrine: this.shrine,
       home: this.home,
-      foes: [...this.foes]
+      foes: [...this.foes],
+      scores: this.scores
     };
   }
   fromSave(s, edits) {
@@ -1126,6 +1134,7 @@ var Valley = class {
     Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival });
     this.world.day = s.day;
     for (const [k, v] of s.foes || []) this.foes.set(k, v);
+    if (s.scores && Array.isArray(s.scores.list)) this.scores = s.scores;
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map((a) => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) {
@@ -1199,6 +1208,7 @@ var Valley = class {
       this.foes.clear();
     }
     for (const [k, v] of d.f || []) this.foes.set(k, v);
+    if (d.g) this.scores = d.g;
     if (d.m) {
       this.home = d.m;
       this.world.setHouse(d.m.lv);
@@ -1300,6 +1310,19 @@ var Valley = class {
       }
       this.setCrop(k, next);
     }
+    for (const [k, c2] of this.crops) {
+      if (c2.giant || c2.of || CROPS[c2.id].again || c2.stage < CROPS[c2.id].days) continue;
+      const [x, y, z] = k.split(",").map(Number);
+      if (hash3(x, this.day, z, w.seed + 5) > 0.3) continue;
+      const all = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) all.push([`${x + a},${y},${z + b}`, a || b]);
+      if (!all.every(([q]) => {
+        const o = this.crops.get(q);
+        return o && o.id === c2.id && !o.giant && !o.of && o.stage >= CROPS[o.id].days;
+      })) continue;
+      for (const [q, side] of all) this.setCrop(q, side ? { ...this.crops.get(q), of: k } : { ...c2, giant: true });
+      report.giants = (report.giants || 0) + 1;
+    }
     for (const [x, y, z] of w.all(B.WET_TILLED)) this.setB(x, y, z, B.TILLED);
     if (this.rainy()) {
       report.rain = true;
@@ -1349,6 +1372,10 @@ var ACTIONS = {
     if (block === B.AIR || block === B.WATER) return no("gone");
     if (!w.canEdit(x, y, z)) return no("bottom");
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no("fixture");
+    {
+      const c2 = v.crops.get(`${x},${y + 1},${z}`);
+      if (c2 && (c2.giant || c2.of)) return no("giant");
+    }
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null;
     let note = null;
     if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed("deep") ? 1 : 0);
@@ -1443,6 +1470,7 @@ var ACTIONS = {
   harvest(v, { x, y, z }, key) {
     const c2 = v.crops.get(key);
     if (!c2) return no("gone");
+    if (c2.giant || c2.of) return no("giant");
     const def = CROPS[c2.id];
     if (c2.stage < def.days) return no("unripe");
     const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1;
@@ -1487,6 +1515,31 @@ var ACTIONS = {
     v.note("s", { ...s });
     return { ok: true, popped: !s.alive, got: s.alive ? null : { pack: { jelly: 1, copper: 1 } } };
   },
+  // Heaving a giant crop out of the ground. Slow going alone; quick when somebody else pulls at the same time. Everyone who helped gets a share
+  heave(v, { x, y, z }, key, who) {
+    const c2 = v.crops.get(key);
+    if (!c2 || !c2.giant) return no("gone");
+    if (who.guess) return { ok: true, left: -1 };
+    const h = v.heaves.get(key) || { n: 0, by: {} }, now = Date.now(), me = who.uid || 0, others = Object.entries(h.by).filter(([u, t]) => +u !== me && now - t < 7e3).map(([u]) => +u);
+    h.n += 1 + others.length * 2;
+    h.by[me] = now;
+    v.heaves.set(key, h);
+    if (h.n < 9) return { ok: true, left: 9 - h.n, together: others.length > 0 };
+    v.heaves.delete(key);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.setCrop(`${x + a},${y},${z + b}`, null);
+    return { ok: true, popped: true, crop: c2.id, n: 14, got: { pack: { [c2.id]: 14 } }, share: Object.keys(h.by).map(Number).filter((u) => u !== me) };
+  },
+  // The best festival scores in the valley today
+  score(v, { n }, key, who) {
+    if (!v.festival || !whole(n) || n < 0 || n > 999) return no("huh");
+    const name = who.name || "You", old = v.scores.day === v.day ? v.scores.list : [], mine = old.find((q) => q.n === name), list = [...old.filter((q) => q.n !== name), { n: name, s: Math.max(n, mine ? mine.s : 0) }].sort((a, b) => b.s - a.s).slice(0, 9);
+    v.scores = { day: v.day, list };
+    (v.delta || (v.delta = {})).g = v.scores;
+  },
+  gift(v, { i, n, to }) {
+    if (!chestable(i) && i !== "chests" || !whole(n) || n < 1 || n > CHEST_MAX || !whole(to)) return no("huh");
+  },
+  // the server passes it on
   // Bonking something in the Burrow. Which ones there are comes from the day, so only how much puff they have left is kept
   bonk(v, { id, lv }, key, who) {
     const m = /^(\d{1,2}):(\d)$/.exec(String(id)), n = m ? +m[1] : 0;
@@ -1565,7 +1618,7 @@ var ACTIONS = {
     v.noteWhen();
   }
 };
-for (const k of ["dig", "place", "till", "water", "plant", "harvest", "keg", "hive", "put", "take"]) ACTIONS[k].spot = true;
+for (const k of ["dig", "place", "till", "water", "plant", "harvest", "heave", "keg", "hive", "put", "take"]) ACTIONS[k].spot = true;
 
 // src/js/critters.js
 var DOGS = [["Biscuit", [0.86, 0.66, 0.42], [0.97, 0.9, 0.78]], ["Cocoa", [0.46, 0.31, 0.22], [0.8, 0.62, 0.44]], ["Snowy", [0.96, 0.95, 0.92], [1, 1, 1]], ["Pepper", [0.32, 0.32, 0.36], [0.92, 0.92, 0.92]], ["Ginger", [0.86, 0.5, 0.26], [0.98, 0.92, 0.82]], ["Smoke", [0.6, 0.62, 0.68], [0.94, 0.94, 0.95]]];
@@ -1745,7 +1798,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "7fe679dc5a", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "9947550c60", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1758,6 +1811,11 @@ var ValleyRoom = class {
         }
       }
       this.send(server, { t: "land", l: part, end: true });
+      const box = this.get("post" + p.uid);
+      if (box) {
+        this.sql.exec("DELETE FROM kv WHERE k=?", "post" + p.uid);
+        for (const g of box) this.send(server, g);
+      }
       this.all({ t: "in", p: this.card(p) }, server);
       this.tellBeds();
       return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": "tb" } });
@@ -1817,18 +1875,23 @@ var ValleyRoom = class {
     const keep = () => ws.serializeAttachment(p);
     if (m.t === "p") {
       if (!Array.isArray(m.p)) return;
-      p.at = [num(m.p[0], -512, 4e3), num(m.p[1], -40, 80), num(m.p[2], -512, 1400), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0];
+      p.at = [num(m.p[0], -512, 4e3), num(m.p[1], -40, 80), num(m.p[2], -512, 1400), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0, num(m.p[5], 0, 9) | 0];
       keep();
       this.all({ t: "p", u: p.uid, p: p.at }, ws);
     } else if (m.t === "a") {
       const spot = p.at ? { x: p.at[0], y: p.at[1], z: p.at[2] } : {};
-      const tooFast = this.tooFast(p.uid), r = tooFast ? { ok: false, why: "fast" } : this.valley.apply(m.a, { trusted: p.role > 0, ...spot }), d = this.valley.takeDelta();
+      const tooFast = this.tooFast(p.uid), r = tooFast ? { ok: false, why: "fast" } : this.valley.apply(m.a, { trusted: p.role > 0, uid: p.uid, name: p.name, ...spot }), d = this.valley.takeDelta();
       if (d) {
         this.stateDirty = true;
         this.later();
         if (d.v) d.v.minutes = this.minutes();
         this.all({ t: "d", d, u: p.uid }, ws);
       }
+      if (r.ok && m.a.t === "gift" && !this.gift(p, m.a.to, m.a.i, m.a.n)) {
+        r.ok = false;
+        r.why = "nobody";
+      }
+      for (const u of r.share || []) this.gift(p, u, r.crop, r.n, "giant");
       this.send(ws, { t: "r", n: m.n, r, d: d || void 0, fix: r.ok ? void 0 : this.valley.truthNear(m.a || {}) });
     } else if (m.t === "stuff") {
       if (!m.d || typeof m.d !== "object") return;
@@ -1845,6 +1908,8 @@ var ValleyRoom = class {
         if (old && old.life) m.d.life = old.life;
       }
       this.sql.exec("INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d", p.uid, JSON.stringify(m.d));
+    } else if (m.t === "help") {
+      for (const q of this.here()) if (q.p.uid === m.to) this.send(q.ws, { t: "help", u: p.uid, n: p.name });
     } else if (m.t === "say") {
       const now = Date.now(), text = mild(tidy(m.m, 140));
       if (!text || now - (p.said || 0) < 800) return;
@@ -1863,6 +1928,21 @@ var ValleyRoom = class {
       if (crew.length && crew.every((q) => q.p.asleep)) this.morning();
       else this.tellBeds();
     }
+  }
+  // Hands something over. If they aren't here it waits for them
+  gift(from, to, i, n, why) {
+    if (to === from.uid || !(chestable(i) || i === "chests")) return false;
+    const g = { t: "gift", f: from.name, u: from.uid, i, n, why }, there = this.here().filter((q) => q.p.uid === to);
+    if (there.length) {
+      this.send(there[0].ws, g);
+      return true;
+    }
+    if (![...this.sql.exec("SELECT uid FROM people WHERE uid=?", to)].length) return false;
+    const box = this.get("post" + to) || [];
+    if (box.length >= 60) return false;
+    box.push(g);
+    this.set("post" + to, box);
+    return true;
   }
   // Everyone who counts toward ending the day: people who can build here, or everyone if none of them are on
   crew() {
@@ -2014,7 +2094,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "7fe679dc5a", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "9947550c60", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");

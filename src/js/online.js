@@ -7,7 +7,7 @@ export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({
 const WHY = {
   guest: 'You\'re visiting. Ask the owner to let you build here.', far: 'That\'s too far away.', gone: 'Somebody beat you to it!', fixture: 'Keep the village standing!',
   bottom: 'That\'s the very bottom of Turnip Bottom!', chestfull: 'Empty the chest before you pick it up.', full: 'There\'s no room for more.', season: 'Wrong season for that one. Put glass over the bed, or try another seed.', offline: 'Lost the connection. Trying again...',
-  burrow: 'That won\'t work down here. The Burrow changes every night.', taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
+  giant: 'That one\'s enormous! Tap it to heave it out.', nobody: 'They\'re not around to take it.', burrow: 'That won\'t work down here. The Burrow changes every night.', taken: 'Something is already there.', petted: 'Already happy for today!', fast: 'Whoa, slow down!'
 };
 export const whyText = (why) => WHY[why] || 'That didn\'t work.';
 
@@ -131,7 +131,7 @@ export function createOnline(game) {
   }
 
   function connect(id, name) {
-    const me = { id, name, uid: 0, role: 0, ready: false, asleep: false, people: new Map(), beds: { n: 0, of: 1 }, act, bed, tick, saveStuff, stop, say, panel, leave, get online() { return !!ws && ws.readyState === 1 && me.ready; } };
+    const me = { id, name, uid: 0, role: 0, ready: false, asleep: false, people: new Map(), beds: { n: 0, of: 1 }, act, bed, tick, saveStuff, stop, say, panel, leave, help(to) { send({ t: 'help', to }); }, get online() { return !!ws && ws.readyState === 1 && me.ready; } };
     let ws = null, stopped = false, tries = 0, serial = 0, waiting = new Map(), hello = null, land = [], lastSent = '', sentAt = 0, lastStuff = '', stuffAt = 0, joinedOnce = false, heard = 0;
     const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
@@ -163,6 +163,8 @@ export function createOnline(game) {
       else if (m.t === 'r') { const w = waiting.get(m.n); waiting.delete(m.n); if (m.d) game.changed(m.d); if (m.fix) game.changed(m.fix); if (!w) return; if (m.r.ok) { game.keep(m.r); if (w.done) w.done(m.r); } else { if (w.undo) w.undo(); if (!w.quiet || m.r.why !== 'gone') game.toast(whyText(m.r.why), 'warn'); } game.refresh(); }
       else if (m.t === 'in') { const old = me.people.get(m.p.u); if (m.p.u === me.uid) return; if (!old) game.toast(`👋 ${m.p.n} is here!`, 'good'); if (!old && me.role === 2 && m.p.r === 0) game.toast(`Tap Friends to let ${m.p.n} build.`, 'info'); person(m.p); count(); }
       else if (m.t === 'off') { const q = me.people.get(m.u); if (q) { game.toast(`${q.name} headed home.`, 'info'); me.people.delete(m.u); count(); } }
+      else if (m.t === 'gift') game.gift(m);
+      else if (m.t === 'help') game.helped(m);
       else if (m.t === 'say') { heardSay(m.l, true); }
       else if (m.t === 'bed') { me.beds = m; drawBed(); }
       else if (m.t === 'day') { me.asleep = false; for (const q of me.people.values()) q.asleep = false; drawBed(); game.changed(m.d); game.morning(m.report); }
@@ -181,9 +183,10 @@ export function createOnline(game) {
     // Try it here right away so it feels instant; the server has the final say
     function act(a, w = {}) {
       if (!me.online) { game.toast(whyText('offline'), 'warn'); return { ok: false, why: 'offline' }; }
-      const r = game.guess(a, me.role > 0); if (!r.ok) { if (!w.quiet || r.why !== 'gone') game.toast(whyText(r.why), 'warn'); return r; }
+      const r = game.guess(a, me.role > 0, name0()); if (!r.ok) { if (!w.quiet || r.why !== 'gone') game.toast(whyText(r.why), 'warn'); return r; }
       const n = ++serial; waiting.set(n, w); if (w.now) w.now(r); send({ t: 'a', n, a }); return r;
     }
+    const name0 = () => user;
     function bed(yes) { if (!me.online) return; if (yes && me.role === 0) { game.toast('Only people who can build here can end the day.', 'info'); return; } me.asleep = yes; send({ t: 'bed', on: yes }); drawBed(); }
     function drawBed() {
       $('bed-banner').classList.toggle('hidden', !me.asleep);
@@ -193,7 +196,7 @@ export function createOnline(game) {
     function tick(p, dt) {
       for (const q of me.people.values()) if (q.at && q.to) {
         const far = Math.hypot(q.to[0] - q.at[0], q.to[1] - q.at[1], q.to[2] - q.at[2]), k = far > 12 ? 1 : Math.min(1, dt * 9); q.step = Math.min(far * k, 8 * dt);
-        for (let i = 0; i < 3; i++) q.at[i] += (q.to[i] - q.at[i]) * k; let turn = (q.to[3] - q.at[3]) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2; q.at[3] += turn * Math.min(1, dt * 12); q.at[4] = q.to[4]; q.walk = (q.walk || 0) + (q.step > dt * 0.4 ? dt * 14 : 0); q.moving = q.step > dt * 0.4;
+        for (let i = 0; i < 3; i++) q.at[i] += (q.to[i] - q.at[i]) * k; let turn = (q.to[3] - q.at[3]) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2; q.at[3] += turn * Math.min(1, dt * 12); q.at[4] = q.to[4]; q.at[5] = q.to[5] || 0; q.walk = (q.walk || 0) + (q.step > dt * 0.4 ? dt * 14 : 0); q.moving = q.step > dt * 0.4;
       }
       const t = Date.now(); if (!me.online) return;
       const now = p.map(v => Math.round(v * 100) / 100), key = now.join(); if (key !== lastSent && t - sentAt > 150) { lastSent = key; sentAt = t; send({ t: 'p', p: now }); }
@@ -216,11 +219,12 @@ export function createOnline(game) {
       const here = new Set([me.uid, ...me.people.keys()]), owner = v.role === 2, small = 'px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ';
       game.modal(`<div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-white">👥 ${esc(v.name)}</h2><button id="p-x" class="text-white/60 hover:text-white text-lg px-1 cursor-pointer" aria-label="Close">✕</button></div>
         ${owner ? `<div class="bg-amber-500/15 border border-amber-400/35 rounded-xl p-3 mb-3 text-xs"><div class="text-white/80 mb-1">Invite code. Friends type this after tapping "Join with a code".</div><div class="flex items-center gap-2 flex-wrap"><b class="font-mono text-xl text-amber-200 select-text">${esc(v.code)}</b><button id="p-copy" class="${small}bg-amber-400 text-slate-950">Copy invite</button><button id="p-new" class="${small}bg-white/12 text-white">New code</button></div></div>` : ''}
-        <div class="space-y-1.5 mb-3">${v.people.map(p => `<div class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs flex-wrap"><span><span class="inline-block w-2 h-2 rounded-full mr-1 ${here.has(p.id) ? 'bg-emerald-400' : 'bg-white/25'}"></span><b class="text-white">${esc(p.name)}</b> <span class="text-white/60">${p.role === 2 ? 'owner' : p.role ? 'can build' : 'visiting'}</span></span>${owner && p.role < 2 ? `<span class="flex gap-1"><button data-u="${p.id}" data-r="${p.role ? 0 : 1}" class="p-role ${small}${p.role ? 'bg-white/12 text-white' : 'bg-emerald-500 text-slate-950'}">${p.role ? 'Stop building' : 'Let them build'}</button><button data-u="${p.id}" data-r="" class="p-role ${small}bg-white/12 text-rose-300">Remove</button></span>` : ''}</div>`).join('')}</div>
+        <div class="space-y-1.5 mb-3">${v.people.map(p => `<div class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs flex-wrap"><span><span class="inline-block w-2 h-2 rounded-full mr-1 ${here.has(p.id) ? 'bg-emerald-400' : 'bg-white/25'}"></span><b class="text-white">${esc(p.name)}</b> <span class="text-white/60">${p.role === 2 ? 'owner' : p.role ? 'can build' : 'visiting'}</span></span>${p.id !== me.uid ? `<button data-g="${p.id}" data-n="${esc(p.name)}" class="p-gift ${small}bg-white/12 text-white" aria-label="Give ${esc(p.name)} something">🎁 Give</button>` : ''}${owner && p.role < 2 ? `<span class="flex gap-1"><button data-u="${p.id}" data-r="${p.role ? 0 : 1}" class="p-role ${small}${p.role ? 'bg-white/12 text-white' : 'bg-emerald-500 text-slate-950'}">${p.role ? 'Stop building' : 'Let them build'}</button><button data-u="${p.id}" data-r="" class="p-role ${small}bg-white/12 text-rose-300">Remove</button></span>` : ''}</div>`).join('')}</div>
         <button id="p-look" class="${small}bg-white/12 text-white w-full py-2.5 mb-3">👕 Change your look</button>
         ${me.log && me.log.some(l => l.u !== me.uid) ? `<details class="text-xs text-white/75 mb-3"><summary class="cursor-pointer py-1">Recent chat</summary><div class="space-y-1 mt-1">${me.log.slice(-12).map((l, i) => `<div class="flex justify-between gap-2"><span><b>${esc(l.n)}:</b> ${esc(l.m)}</span>${l.u !== me.uid ? `<button data-w="${esc(l.n)}" data-m="${esc(l.m)}" class="p-report text-rose-300 underline cursor-pointer shrink-0">Report</button>` : ''}</div>`).join('')}</div></details>` : ''}
         <div class="flex justify-between pt-2 border-t border-white/10"><button id="p-leave" class="${LINK}">My valleys</button><button id="p-out" class="${LINK}">Sign out</button>${owner ? `<button id="p-del" class="${LINK} text-rose-300">Delete valley</button>` : `<button id="p-quit" class="${LINK} text-rose-300">Leave for good</button>`}</div>`);
       const go = (el, fn) => el && el.addEventListener('click', async () => { try { await fn(); } catch (e) { game.toast(e.message, 'warn'); } }), q = (s) => document.querySelectorAll('#modal-card ' + s);
+      q('.p-gift').forEach(b => b.addEventListener('click', () => game.giveTo(+b.dataset.g, b.dataset.n)));
       go($('p-x'), () => game.closeModal()); go($('p-new'), async () => { await api(`/valleys/${id}/code`, 'POST'); panel(); });
       go($('p-copy'), async () => { const text = `Come play Turnip Bottom with me! ${location.origin} Tap "Join with a code" and enter ${v.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); game.toast('Invite copied!', 'good'); } } catch (_) {} });
       q('.p-role').forEach(b => go(b, async () => { if (b.dataset.r === '' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Really?'; return; } await api(`/valleys/${id}/role`, 'POST', { user: +b.dataset.u, role: b.dataset.r === '' ? null : +b.dataset.r }); panel(); }));

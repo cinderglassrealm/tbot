@@ -91,6 +91,13 @@ async def main():
         gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[data-do="journal|story"]'); await pg.click('[data-do="festival"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
         await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[data-do="festival"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') >= gold + 300); await pg.keyboard.press('Escape')
         await pg.keyboard.press('n'); await pg.wait_for_timeout(400); check('sprinkler waters overnight', await G('return w.getBlock(12,8,24)===B.WET_TILLED'))
+        # waving, sitting, and the festival game
+        await G('Object.assign(P,{x:13.5,y:9.001,z:30.5,vy:0});w.setBlock(13,9,28,B.CHAIR);while(g.collidesPlayer(P.x,P.y,P.z))P.y++'); await pg.click('#btn-emote'); await pg.click('[data-e="1"]'); r = await G('return g.emoteNow()'); await G('g.interactTarget({type:"block",x:13,y:9,z:28,nx:0,ny:1,nz:0,block:B.CHAIR})'); await pg.wait_for_timeout(300); q = await G('return [g.emoteNow(),P.x,P.z]'); await pg.keyboard.down('w'); await pg.wait_for_timeout(400); await pg.keyboard.up('w'); t = await G('return [g.emoteNow(),P.seat]'); check('wave, sit and get up', r == 1 and q == [6, 13.5, 28.5] and t == [0, None], [r, q, t])
+        await G('if(!s.festivalActive)g.act({t:"festival"});s.seasonIdx=0;s.gold=100;g.fair.start()'); await pg.wait_for_timeout(300); await G('g.fair.hurry(66)')
+        for _ in range(60):
+            if await G('const o=g.fair.things().find(o=>!o.gone);if(!g.fair.on||g.fair.score>=17)return true;Object.assign(P,{x:o.x,y:o.y+.01,z:o.z,vy:0});return false'): break
+            await pg.wait_for_timeout(170)
+        n = await G('return g.fair.score'); await G('g.fair.hurry(.01)'); await pg.wait_for_timeout(400); r = await G('return [s.gold,s.inv.trophies,g.valley.scores.list]'); check('win the egg hunt', n >= 16 and r[0] == 600 and r[1] == 1 and r[2] == [{'n': 'You', 's': n}], [n, r])
         # animals, a pet, and the Burrow
         await G('s.gold=3000'); await pg.click('#btn-shop'); await pg.click('[data-do="animal|cow|340"]'); await pg.click('[data-do="petshop"]'); await pg.click('[data-do="petkind|cat"]'); await pg.fill('#pet-name', 'Mittens <b>'); await pg.click('[data-do="petcol|3"]'); await pg.click('[data-do="adopt"]'); await pg.wait_for_timeout(500)
         r = await G('return [s.life.pet.kind,s.life.pet.name,s.life.pet.col,s.gold,g.pets.size,s.animals.some(a=>a.kind==="cow"&&Number.isFinite(a.x))]'); check('a cow and a cat', r[:4] == ['cat', 'Mittens <b>', 3, 2410] and r[4] == 1 and r[5], r)

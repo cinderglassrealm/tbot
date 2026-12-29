@@ -232,7 +232,13 @@ export function createPeople(U, V) {
   // Which pieces to draw this moment: [piece, how far it's tipped forward, the joint it turns on, how much it's lifted, how far it's shifted back]
   // walk: how far through their stride; go: 0 standing to 1 walking; run: 0 strolling to 1 running; air: 0 to 1, off the ground
   // swing: using a tool; up: hands up holding a glider
-  function pose(m, { walk = 0, go = 1, run = 0, air = 0, bob = 0, swing = false, up = false, t = 0 } = {}) {
+  function pose(m, { walk = 0, go = 1, run = 0, air = 0, bob = 0, swing = false, up = false, t = 0, act = 0 } = {}) {
+    if (act === 5 || act === 6) {                              // sitting: on the ground, or on a chair
+      const chair = act === 6, lift = (chair ? 0.55 : 0.10) - m.ly + bob, thigh = m.ly - KNEE, hip = chair ? 1.45 : 1.50, shin = chair ? 0.12 : 1.32 + Math.sin(t * 1.4) * 0.05, out = [], rest = Math.sin(t * 1.9) * 0.03;
+      out.push(['still', 0.04, m.ly, lift, 0], [(t + m.ax * 37) % 4.4 < 0.13 && !m.happy ? 'shut' : 'open', 0.04, m.ly, lift, 0]); for (const [a, b, k] of [['legL', 'shinL', 0], ['legR', 'shinR', 0.06]]) out.push([a, hip - k, m.ly, lift, 0], [b, shin - k, KNEE, lift + thigh * (1 - Math.cos(hip - k)), -thigh * Math.sin(hip - k)]);
+      out.push(['armL', 0.62 + rest, m.ay, lift, 0], ['armR', 0.62 - rest, m.ay, lift, 0]); return out;
+    }
+    if (act === 2) { walk = t * 9; go = Math.max(go, 0.55); bob += Math.abs(Math.sin(t * 9)) * 0.07; } if (act === 4) bob += Math.abs(Math.sin(t * 8)) * 0.16;
     if (up) air = 1; const step = go * (1 - air), thigh = m.ly - KNEE, lean = -0.13 * run * step, rest = Math.sin(t * 1.9) * 0.03, out = []; let low = 9;
     // Each leg swings from the hip; the knee folds while that leg comes forward
     const legs = [['legL', 'shinL', 0], ['legR', 'shinR', Math.PI]].map(([a, b, off]) => {
@@ -243,6 +249,7 @@ export function createPeople(U, V) {
     out.push(['still', lean, m.ly, lift, 0], [(t + m.ax * 37) % 4.4 < 0.13 && !m.happy ? 'shut' : 'open', lean, m.ly, lift, 0]);
     for (const [a, b, hip, shin] of legs) out.push([a, hip, m.ly, lift, 0], [b, shin, KNEE, lift + thigh * (1 - Math.cos(hip)), -thigh * Math.sin(hip)]);
     const arm = Math.sin(walk) * step * (0.50 + 0.40 * run), up2 = m.ay - m.ly, at = [lift - up2 * (1 - Math.cos(lean)), up2 * Math.sin(lean)];
+    const show = { 1: [rest, 2.75 + Math.sin(t * 11) * 0.38], 2: [1.5 + Math.sin(t * 9) * 1.3, 1.5 - Math.sin(t * 9) * 1.3], 3: [1.35 + Math.sin(t * 16) * 0.22, 1.35 + Math.sin(t * 16) * 0.22], 4: [2.8 + Math.sin(t * 12) * 0.2, 2.8 - Math.sin(t * 12) * 0.2], 7: [1.25 + Math.sin(t * 13) * 0.18, 1.25 + Math.sin(t * 13) * 0.18] }[act]; if (show) { out.push(['armL', show[0], m.ay, ...at], ['armR', show[1], m.ay, ...at]); return out; }
     out.push(['armL', up ? 2.85 : -arm + rest + air * 0.5, m.ay, ...at], ['armR', up ? 2.85 : swing ? 1.15 + Math.sin(t * 17) * 0.55 : arm - rest + air * 0.5, m.ay, ...at]); return out;
   }
   return { build, pose };

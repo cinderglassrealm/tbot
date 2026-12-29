@@ -62,4 +62,13 @@ for (const seed of [1, 9, 4242, 123456789, 1999999999]) {                    // 
   for (const kind of ['cow', 'goat', 'duck']) { assert(v.apply({ t: 'animal', kind }, me).ok); } v.newDay(); r = v.apply({ t: 'pet', id: v.animals.find(a => a.kind === 'cow').id }, me); assert.deepEqual(r.got, { pack: { milk: 1 } }); assert.equal(v.apply({ t: 'animal', kind: 'constructor' }, me).ok, false);
   const old = v.toSave(); old.gen = 2; again.fromSave(old, [[1, 0, [15 + 2 * 16 + (3 + 32) * 256, B.CHEST]]]); assert.equal(again.world.getBlock(31, 3, 2), B.HATCH, 'the way down is there in older valleys');
 }
+// giant crops, festival scores and presents
+{
+  const { Valley } = await import('../src/js/valley.js'), v = new Valley(5), w = v.world, me = { trusted: true, uid: 1, name: 'Ann' }; for (let x = 10; x <= 12; x++) for (let z = 29; z <= 31; z++) { w.setBlock(x, 8, z, B.WET_TILLED); w.setBlock(x, 9, z, B.AIR); v.crops.set(`${x},9,${z}`, { id: 'turnip', stage: 9, wateredToday: false }); }
+  let r; for (let i = 0; i < 60 && ![...v.crops.values()].some(c => c.giant); i++) v.newDay(); assert.equal(v.crops.get('11,9,30').giant, true); assert.equal(v.crops.get('10,9,29').of, '11,9,30'); const at = { x: 11, y: 9, z: 30 };
+  assert.equal(v.apply({ t: 'harvest', x: 10, y: 9, z: 29 }, me).why, 'giant'); assert.equal(v.apply({ t: 'dig', x: 10, y: 8, z: 29 }, me).why, 'giant'); assert(v.apply({ t: 'heave', ...at }, { ...me, guess: true }).ok); assert(v.crops.has('11,9,30'), 'a guess never pulls it up');
+  assert.equal(v.apply({ t: 'heave', ...at }, me).left, 8); r = v.apply({ t: 'heave', ...at }, { trusted: false, uid: 2, name: 'Bob' }); assert(r.together && r.left === 5); v.apply({ t: 'heave', ...at }, me); r = v.apply({ t: 'heave', ...at }, { uid: 2 }); assert(r.popped); assert.deepEqual(r.share, [1]); assert.deepEqual(r.got, { pack: { turnip: 14 } }); assert(!v.crops.has('10,9,29'));
+  v.festival = false; assert.equal(v.apply({ t: 'score', n: 5 }, me).ok, false); v.festival = true; for (const [name, n] of [['Ann', 5], ['Bob', 9], ['Ann', 3]]) assert(v.apply({ t: 'score', n }, { trusted: false, name }).ok); assert.deepEqual(v.scores.list, [{ n: 'Bob', s: 9 }, { n: 'Ann', s: 5 }]); assert.equal(v.apply({ t: 'score', n: 1e9 }, me).ok, false);
+  for (const a of [{ i: 'turnip', n: 2, to: 3 }]) assert(v.apply({ t: 'gift', ...a }, me).ok); for (const a of [{ i: 'nope', n: 2, to: 3 }, { i: 'turnip', n: -1, to: 3 }, { i: 'turnip', n: 1.5, to: 3 }, { i: 'turnip', n: 1 }]) assert.equal(v.apply({ t: 'gift', ...a }, me).ok, false);
+}
 console.log('world tests pass');

@@ -16,6 +16,7 @@ import { createOnline, whyText, esc } from './online.js';
 import { placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, WALLS, FLOORS } from './places.js';
 import { drawHouse, drawFurnitureMore } from './house.js';
 import { createMap } from './map.js';
+import { createFair, GAMES } from './fair.js';
 import { createCritters, readPet, writePet, PET_KINDS } from './critters.js';
 import { floorPlan, floorStart, toWorld, themeOf, FOES, FLOOR_Y, SIZE } from './burrow.js';
 import { floorOf } from './places.js';
@@ -227,7 +228,7 @@ function ownThings() {
     gold: state.gold, energy: state.energy, waterLevel: state.waterLevel, maxWater: state.maxWater, tools: state.tools, inv: state.inv, stats: state.stats,
     festivalEnteredToday: state.festivalEnteredToday, festivalTreatToday: state.festivalTreatToday, lastPrizeSeason: state.lastPrizeSeason,
     look: state.look, seenDay: state.seenDay, life: state.life,
-    player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }
+    player: { x: player.seat ? player.seat.from[0] : player.x, y: player.seat ? player.seat.from[1] : player.y, z: player.seat ? player.seat.from[2] : player.z, yaw: player.yaw, pitch: player.pitch }
   };
 }
 function loadThings(st) {
@@ -814,7 +815,7 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
   if (b === B.WOOD) { pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl); return; }
   drawFurnitureMore(DRAW, B, b, op, sh, mx, y, mz, (x0, y0, z0, x1, y1, z1, c, glow) => box(x0, y0, z0, x1, y1, z1, T.WHITE, c, glow), (dx, dz) => !NON_SOLID.has(getBlock(x + dx, y, z + dz)));
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP]);
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY]);
 const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem };
 
 function pushFlower(op, fp, s) {
@@ -828,6 +829,7 @@ function pushFlower(op, fp, s) {
 }
 
 function pushCrop(op, c, cx, cy, cz) {
+  if (c.of) return; if (c.giant) { const from = op.length; pushCrop(op, { ...c, giant: false }, cx, cy, cz); for (let i = from; i < op.length; i += 13) { op[i] = cx + 0.5 + (op[i] - cx - 0.5) * 3.7; op[i + 1] = cy + (op[i + 1] - cy) * 3.3; op[i + 2] = cz + 0.5 + (op[i + 2] - cz - 0.5) * 3.7; } return; }
   const def = CROPS[c.id], ratio = Math.min(1, c.stage / def.days), x = cx + 0.5, z = cz + 0.5, L = def.leaf, C = def.body, A = def.accent, ripe = ratio >= 1;
   const leafy = (n, r, h, w) => { for (let i = 0; i < n; i++) { const a = i * 6.283 / n; pushSphere(op, x + Math.cos(a) * r, cy + h, z + Math.sin(a) * r, w, w * 0.45, w * 0.75, L[0], L[1], L[2], 4, 6, 0, 2); } };
   if (c.stage === 0) { pushSphere(op, cx+0.36, cy+0.05, cz+0.38, 0.08, 0.05, 0.08, 0.88, 0.76, 0.46, 4, 6); pushSphere(op, cx+0.62, cy+0.05, cz+0.60, 0.08, 0.05, 0.08, 0.88, 0.76, 0.46, 4, 6); return; }
@@ -1113,6 +1115,7 @@ function pickTarget(sx, sy, far = false) {
   checkSphereEntity(state.npcs, 'npc', 0.9, 0.72);
   checkSphereEntity(state.animals, 'animal', 0.45, 0.62);
   if (state.place === 'valley') checkSphereEntity(state.slimes, 'slime', 0.42, 0.68);
+  checkSphereEntity(friendsHere().map(q => ({ q, x: q.at[0], y: q.at[1], z: q.at[2] })), 'friend', 0.9, 0.62); { const was = bestDist; bestDist = 60; checkSphereEntity(fair.targets(), 'target', 1.2, 0.75); if (!bestEntity || bestEntity.type !== 'target') bestDist = was; else { bestEntity.tooFar = false; return bestEntity; } }
   checkSphereEntity(foesNow, 'foe', 0.45, 0.75); if (state.life.pet && pets.has(0)) checkSphereEntity([pets.get(0)], 'pet', 0.3, 0.42);
   checkSphereEntity(wildNow.filter(w => w.type === 'forage'), 'forage', 0.2, 0.42); checkSphereEntity(wildNow.filter(w => w.type === 'bug' && w.at).map(w => ({ w, x: w.at.x, y: w.at.y, z: w.at.z })), 'bug', 0.05, 0.55);
 
@@ -1170,7 +1173,7 @@ function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o
 function putInHouse() { const [, d] = houseSize(valley.home.lv); Object.assign(player, { x: HOUSE_X + 4, y: HOUSE_Y + 0.001, z: HOUSE_Z + d - 1.3, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, faceTo: 0, pitch: -0.42, onGround: true, camY: null, seen: null, cam: null }); }
 // A quick dip to dark while you go from one place to another
 const curtain = document.getElementById('curtain');
-function goTo(move) { stopFishing(); trip = journey = null; resetJoystick(); curtain.style.transition = 'none'; curtain.style.opacity = '1'; move(); freePlayer(); terrain.update(player.x, player.z, 300); wildNow = []; wildWait = 0; requestAnimationFrame(() => requestAnimationFrame(() => { curtain.style.transition = 'opacity .35s'; curtain.style.opacity = '0'; })); updateHUD(); saveGame(); }
+function goTo(move) { stopFishing(); trip = journey = null; player.seat = null; player.emote = 0; if (fair.on) fair.stop(true); resetJoystick(); curtain.style.transition = 'none'; curtain.style.opacity = '1'; move(); freePlayer(); terrain.update(player.x, player.z, 300); wildNow = []; wildWait = 0; requestAnimationFrame(() => requestAnimationFrame(() => { curtain.style.transition = 'opacity .35s'; curtain.style.opacity = '0'; })); updateHUD(); saveGame(); }
 function enterFarmhouse() {
   goTo(putInHouse); playSfx('place'); const L = state.life; if (!L.sawHouse) { L.sawHouse = 1; showToast('🏠 Your farmhouse! Tap 🛋️ Decorate to make it yours.', 'good'); }
 }
@@ -1240,7 +1243,7 @@ function drawCritter(alphaArr, kind, v, x, y, z, yaw, how, size = 1, light = [1,
 }
 
 function goHome() {
-  stopFishing(); trip = journey = null;
+  stopFishing(); trip = journey = null; player.seat = null; player.emote = 0;
   Object.assign(player, { x: 12.2, y: 9.001, z: 16.5, vx: 0, vy: 0, vz: 0, yaw: 1.55, pitch: -0.2, camY: null, seen: null, cam: null });
   freePlayer(); terrain.update(player.x, player.z, 250); playSfx('sleep'); showToast('🏠 Home sweet home!', 'good'); updateHUD(); saveGame();
 }
@@ -1306,7 +1309,8 @@ function startFishing(bx, bz) {
   Object.assign(fishing, { active: true, biting: false, reeling: false, bobber: { x: bx+0.5, y: 8.8, z: bz+0.5 }, fish: pickFish(waterKind(bx, bz)) });
   playSfx('splash'); spawnBurst(bx+0.5, 8.85, bz+0.5, [0.7,0.94,1.0], 8);
   btnReel.textContent = '🎣 Waiting for a bite...'; btnReel.classList.remove('bite-pulse', 'bg-sky-500/80', 'hidden'); reelBox.classList.add('hidden'); fishOverlay.classList.remove('hidden'); updateHUD();
-  const quick = (valley.blessed('river') ? 0.5 : 1) * (state.tools.rodLevel === 3 ? 0.75 : 1);
+  const quick = (valley.blessed('river') ? 0.5 : 1) * (state.tools.rodLevel === 3 ? 0.75 : 1) * (fair.kind === 1 ? 0.4 : 1);
+  const pal = friendsHere().some(q => Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 12); fishing.big = pal && fair.kind !== 1 && fishing.fish !== 'boot' && Math.random() < 0.25; fishing.helped = 0; fishing.bigLeft = 22;
   fishing.timer = setTimeout(() => {
     if (!fishing.active) return; fishing.biting = true; playSfx('water'); spawnBurst(fishing.bobber.x, 8.92, fishing.bobber.z, [0.95,0.99,1], 14); if (navigator.vibrate) try { navigator.vibrate(60); } catch (_) {}
     btnReel.textContent = '💦 A bite! Tap!'; btnReel.classList.add('bite-pulse', 'bg-sky-500/80');
@@ -1317,7 +1321,8 @@ function stopFishing() { clearTimeout(fishing.timer); clearTimeout(fishing.biteT
 function hook() {
   if (!fishing.active || fishing.reeling) return; if (!fishing.biting) { stopFishing(); showToast('Too soon! Wait for the splash.', 'info'); return; }
   clearTimeout(fishing.biteTimer); const f = FISH[fishing.fish];
-  Object.assign(fishing, { reeling: true, hold: true, y: 0.3, v: 0, at: 0.35, goal: 0.5, next: 0, done: 0.38, size: Math.min(0.55, 0.22 + life.level('fish') * 0.013 + (state.tools.rodLevel - 1) * 0.05 + (life.perk('angler') ? 0.09 : 0)), pull: f.pull });
+  Object.assign(fishing, { reeling: true, hold: true, y: 0.3, v: 0, at: 0.35, goal: 0.5, next: 0, done: 0.38, size: Math.min(0.55, 0.22 + life.level('fish') * 0.013 + (state.tools.rodLevel - 1) * 0.05 + (life.perk('angler') ? 0.09 : 0)), pull: f.pull * (fishing.big ? 0.8 : 1) });
+  if (fishing.big) showToast('It\'s a whopper! Hang on until a friend taps you to help.', 'gold');
   btnReel.classList.add('hidden'); reelBox.classList.remove('hidden'); document.getElementById('reel-zone').style.height = `${fishing.size * 100}%`;
 }
 function updateReel(dt) {
@@ -1326,11 +1331,12 @@ function updateReel(dt) {
   f.next -= dt; if (f.next <= 0) { f.next = 0.5 + Math.random() * (1.5 - f.pull * 0.9); f.goal = Math.max(0.05, Math.min(0.95, f.at + (Math.random() - 0.5) * (0.6 + f.pull * 1.2))); }
   f.at += Math.max(-1, Math.min(1, (f.goal - f.at) * 5)) * (0.22 + f.pull * 0.95) * dt;
   const inside = f.at > f.y - 0.01 && f.at < f.y + f.size + 0.01; f.done += inside ? dt * 0.28 : -dt * (0.15 + f.pull * 0.18);
+  if (f.big && !f.helped) { f.done = Math.min(0.72, Math.max(0.12, f.done)); f.bigLeft -= dt; if (f.bigLeft <= 0) f.done = 0; }
   document.getElementById('reel-zone').style.bottom = `${f.y * 100}%`; document.getElementById('reel-zone').style.opacity = inside ? 1 : 0.55; document.getElementById('reel-fish').style.bottom = `calc(${f.at * 100}% - 12px)`; document.getElementById('reel-done').style.height = `${Math.max(0, Math.min(1, f.done)) * 100}%`;
   if (f.done <= 0) { const name = FISH[f.fish].name; stopFishing(); playSfx('miss'); showToast(f.fish === 'boot' ? 'Whatever it was, it got away.' : `So close! The ${name} got away.`, 'info'); life.learn('fish', 3); }
   else if (f.done >= 1) {
-    const bob = f.bobber, k = f.fish, fish = FISH[k], h = state.timeMinutes / 60; stopFishing(); state.stats.fished++; playSfx('gem'); spawnBurst(bob.x, 9.1, bob.z, [1,0.88,0.36], 16);
-    showToast(life.give(k, 1, 'fish') + '!', fish.sell > 110 ? 'gold' : 'good'); life.event('fish', k); if (h >= 20 || h < 5) life.event('nightfish', k); life.learn('fish', 9 + fish.sell / 9); updateHUD(); saveGame();
+    const bob = f.bobber, k = f.fish, fish = FISH[k], h = state.timeMinutes / 60, big = f.big && f.helped; stopFishing(); state.stats.fished++; playSfx('gem'); spawnBurst(bob.x, 9.1, bob.z, [1,0.88,0.36], 16);
+    const pts = fair.caught(fish.sell); showToast(life.give(k, big ? 3 : 1, 'fish') + '!' + (pts ? ` ${pts} points` : ''), fish.sell > 110 ? 'gold' : 'good'); if (big) { act({ t: 'gift', to: big, i: k, n: 3, why: 'fish' }, { quiet: true }); banner('🎣', 'What a whopper!', `Three ${fish.name} each`); life.event('whopper', k, 1); } life.event('fish', k); if (h >= 20 || h < 5) life.event('nightfish', k); life.learn('fish', 9 + fish.sell / 9); updateHUD(); saveGame();
   }
 }
 btnReel.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); hook(); });
@@ -1409,6 +1415,7 @@ function interactSlime(sl) {
 
 function harvestCropAt(x, y, z) {
   const c = crops.get(`${x},${y},${z}`); if (!c) return false;
+  if (c.giant || c.of) { heave(...(c.of ? c.of.split(',').map(Number) : [x, y, z])); return true; }
   const def = CROPS[c.id];
   if (c.stage < def.days) { showToast(CROPS[c.id].season !== state.seasonIdx && !valley.underGlass(x, y, z) ? `${def.name} is waiting for ${SEASONS[def.season].name}. Glass overhead would help.` : `${def.name}: ${def.days - c.stage} more watered day${def.days - c.stage > 1 ? 's' : ''}`, 'info'); return true; }
   act({ t: 'harvest', x, y, z }, {
@@ -1417,6 +1424,35 @@ function harvestCropAt(x, y, z) {
   });
   return true;
 }
+
+// Giant crops: pull, and pull again. A friend pulling at the same time makes it easy
+function heave(x, y, z) {
+  const c = crops.get(`${x},${y},${z}`); if (!c || bonkWait > 0) return; bonkWait = 0.35; const def = CROPS[c.id];
+  act({ t: 'heave', x, y, z }, { quiet: true, energy: 1, now() { playSfx('till'); spawnBurst(x + 0.5, y + 0.4, z + 0.5, def.leaf, 12); }, done(r) {
+    if (!r.popped) { showToast(r.together ? `Heave! Together! ${r.left} to go.` : `Heave! ${r.left} to go${link ? '. A friend would make this much easier.' : '.'}`, 'info'); return; }
+    playSfx('festival'); spawnBurst(x + 0.5, y + 1.2, z + 0.5, def.body, 40); banner(def.icon, `A giant ${def.name}!`, `+${r.n} ${def.name} in your bag${r.share && r.share.length ? ', and the same for your helpers' : ''}`); life.event('giant', c.id, 1); life.event('harvest', c.id, 9); life.learn('farm', 60);
+  } });
+}
+
+// ---- waving, dancing and sitting. 0 nothing, 1 wave, 2 dance, 3 clap, 4 cheer, 5 sit on the ground, 6 sit on something, 7 stuck with a big fish
+const EMOTES = [[1, '👋', 'Wave'], [2, '💃', 'Dance'], [3, '👏', 'Clap'], [4, '🙌', 'Cheer'], [5, '🧘', 'Sit']];
+const emoteNow = () => player.seat ? 6 : fishing.big && fishing.reeling && !fishing.helped ? 7 : player.emote || 0;
+function doEmote(n) {
+  trip = journey = null; if (player.seat) standUp(); player.emote = n; player.emoteLeft = n === 1 ? 2.6 : n === 3 || n === 4 ? 3 : 1e9; document.getElementById('emote-row').classList.add('hidden');
+  if (n < 5) for (const q of state.npcs) if (q.alive && Math.hypot(q.x - player.x, q.z - player.z) < 6 && state.place === 'valley') { q.hey = n === 1 ? 1 : n; q.heyLeft = 2.8; life.event('wave', q.id, 1); }
+}
+function sitOn(x, y, z) {
+  if (friendsHere().some(q => Math.hypot(q.at[0] - x - 0.5, q.at[2] - z - 0.5) < 0.5)) { showToast('Somebody\'s sitting there.', 'info'); return; } trip = journey = null; player.emote = 0;
+  const r = valley.spins.get(`${x},${y},${z}`) || 0, yaw = Math.PI + r * Math.PI / 2; player.seat = { x, y, z, from: player.seat ? player.seat.from : [player.x, player.y, player.z], b: getBlock(x, y, z) }; Object.assign(player, { x: x + 0.5, y: y + 0.001, z: z + 0.5, vy: 0, seen: y, face: yaw, faceTo: yaw, onGround: true }); playSfx('place');
+}
+function standUp() { const s = player.seat; if (!s) return; player.seat = null; Object.assign(player, { x: s.from[0], y: s.from[1], z: s.from[2], vy: 0 }); freePlayer(); }
+
+// Something arrived from a friend
+function gotGift(m) {
+  if (life.supplyKind(m.i)) life.supply(m.i, m.n); else if (item(m.i)) { const k = plain(m.i); state.inv.pack[m.i] = (state.inv.pack[m.i] || 0) + m.n; if (!state.life.found[k]) state.life.found[k] = m.n; } else return;
+  const what = `${m.n} ${life.look(m.i).join(' ')}`; playSfx('gem'); if (m.why === 'giant') banner(item(m.i).icon, 'Your share!', `+${what} from the giant you helped with`); else if (m.why === 'fish') banner('🎣', 'You landed it together!', `${m.f} gave you ${what}`); else banner('🎁', `From ${m.f}`, what); life.check(); updateHUD(); if (link) link.saveStuff(true);
+}
+function helpedBy(m) { if (!fishing.reeling || !fishing.big) return; if (!fishing.helped) { fishing.helped = m.u; showToast(`${m.n} has got hold of you. PULL!`, 'gold'); playSfx('level'); } fishing.done = Math.min(1, fishing.done + 0.12); }
 
 function interactTarget(hit, secondaryBreak = false) {
   if (fishing.active || !hit) return; trip = null; faceAt(hit);
@@ -1428,6 +1464,8 @@ function interactTarget(hit, secondaryBreak = false) {
   if (hit.type === 'animal') { interactAnimal(hit.entity); return; }
   if (hit.type === 'slime') { interactSlime(hit.entity); return; }
   if (hit.type === 'foe') { bonkFoe(hit.entity); return; }
+  if (hit.type === 'target') { fair.tap(hit.entity.o); return; }
+  if (hit.type === 'friend') { const q = hit.entity.q; if (q.at[5] === 7) { link.help(q.uid); spawnBurst(q.at[0], q.at[1] + 1, q.at[2], [0.6, 0.85, 1], 10); showToast(`Pull, ${q.name}, pull!`, 'good'); return; } life.screens.friend(q.uid); return; }
   if (hit.type === 'pet') { const q = pets.get(0); q.happy = 1.4; spawnBurst(q.x, q.y + 0.6, q.z, [1, 0.45, 0.58], 9); life.patPet(); return; }
 
   let { x, y, z, nx, ny, nz, block } = hit;
@@ -1454,6 +1492,7 @@ function interactTarget(hit, secondaryBreak = false) {
     if (block === B.MAILBOX) { life.screens.journal('mail'); return; }
     if (block === B.CAMPFIRE || block === B.STOVE) { life.screens.kitchen(); return; }
     if (block === B.BED) { sleepNextDay(); return; }
+    if (SEATS.has(block)) { sitOn(x, y, z); return; }
     if (block === B.DOOR) { if (state.indoor) exitFarmhouse(); else enterFarmhouse(); return; }
     if (block === B.FURNACE) { life.screens.shop('tools'); return; }
     if (block === B.KEG) { interactKeg(x, y, z); return; }
@@ -1524,7 +1563,8 @@ function interactTarget(hit, secondaryBreak = false) {
     });
   }
 }
-const FURNITURE = new Set([B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB]);
+const FURNITURE = new Set([B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.TROPHY]);
+const SEATS = new Set([B.CHAIR, B.BENCH, B.SOFA]);
 const PUT_DOWN = {
   planks: { col: [0.82, 0.62, 0.38] }, dirt: { col: [0.60, 0.43, 0.29] }, sand: { col: [0.88, 0.80, 0.60] }, cobble: { col: [0.76, 0.72, 0.66] }, glass: { col: [0.76, 0.93, 0.98] }, sprinklers: { col: [0.92, 0.64, 0.30] },
   beehives: { col: [1.0, 0.84, 0.32], say: 'The bees are moving in. Honey every morning!' }, scarecrows: { col: [0.92, 0.78, 0.42], say: 'Crops within 3 steps now come in twos!' }, kegs: { col: [0.72, 0.48, 0.24], say: 'Tap the keg to brew something.' },
@@ -1631,7 +1671,10 @@ const PRIZE = 300;
 function openFestivalModal() {
   const s = SEASONS[state.seasonIdx], won = festivalPrizeTaken(), best = Object.keys(state.inv.pack).filter(k => state.inv.pack[k] > 0 && item(k) && plain(k) !== 'boot').sort((a, b) => item(b).sell - item(a).sell)[0];
   const row = (icon, t, x, btn, on, act) => `<div class="bg-white/6 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs"><div><b class="text-sm text-white">${icon} ${t}</b><div class="text-white/75">${x}</div></div><button onclick="${act}" ${on ? '' : 'disabled'} class="px-3 py-2 rounded-xl font-bold shrink-0 ${on ? 'bg-amber-400 text-slate-950 cursor-pointer' : 'bg-white/10 text-white/45'}">${btn}</button></div>`;
+  const game = GAMES[state.seasonIdx], fairWon = state.life.fair && state.life.fair.day === state.day ? state.life.fair.tier : 0, board = valley.scores.day === state.day ? valley.scores.list : [];
   openModal(`<div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold text-amber-200">${s.festivalIcon} ${s.festivalName}</h2><button onclick="window._closeModal()" class="text-white/70 text-xl w-10 h-10 cursor-pointer" aria-label="Close">✕</button></div><p class="text-xs text-white/85 leading-relaxed mb-3">${s.festivalDesc}</p><div class="space-y-2">
+    ${row(game.icon, game.name, `${game.text}<br><span class="text-amber-200">🥉 ${game.medals[0]} · 🥈 ${game.medals[1]} · 🥇 ${game.medals[2]} ${game.of}</span>${fairWon ? ` · best today ${['', '🥉', '🥈', '🥇'][fairWon]}` : ''}`, 'Play', true, 'window._fairStart()')}
+    ${board.length ? `<div class="bg-white/6 rounded-2xl p-3 text-xs"><b class="text-amber-200">Today's best</b>${board.slice(0, 5).map((q, i) => `<div class="flex justify-between pt-1"><span>${i + 1}. ${esc(q.n)}</span><b>${q.s}</b></div>`).join('')}</div>` : ''}
     ${row('🏆', 'The Contest', won ? 'You won this season! Next one is next season.' : best ? `Enter your ${life.look(best).join(' ')} for ${PRIZE + item(best).sell} gold, and everyone will talk about it.` : 'Bring something you grew, caught or cooked.', won ? 'Won ✓' : 'Enter', !won && !!best, 'window._festivalContest()')}
     ${row('🍵', 'Free treat', 'Something warm. Fills your Focus.', state.festivalTreatToday ? 'Yum ✓' : 'Taste', !state.festivalTreatToday, 'window._festivalTreat()')}</div>`);
 }
@@ -1640,6 +1683,7 @@ window._festivalContest = () => {
   life.spend({ [best]: 1 }); state.festivalEnteredToday = true; state.lastPrizeSeason = seasonNumber(state.day); state.gold += PRIZE + item(best).sell; state.stats.festivalsWon++; for (const f of FOLK) life.friend(f.id, 25);
   playSfx('festival'); spawnBurst(24.5, 10.6, 20.5, [1.0, 0.88, 0.30], 24); banner('🏆', 'You won!', `+${PRIZE + item(best).sell} gold, and everyone's impressed`); updateHUD(); saveGame(); openFestivalModal();
 };
+window._fairStart = () => { closeModal(); fair.start(); };
 window._festivalTreat = () => { if (state.festivalTreatToday) return; state.festivalTreatToday = true; state.energy = life.maxFocus(); playSfx('harvest'); showToast('🍵 Delicious! Focus filled right up.', 'good'); updateHUD(); saveGame(); openFestivalModal(); };
 
 // Big news, shown for a moment in the middle of the screen
@@ -1653,9 +1697,11 @@ const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
   scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
+  person: (uid) => link && link.people.get(uid), emote: doEmote, walkTo: (q) => walkFar({ x: q.at[0], z: q.at[2], label: q.name, who: { find: () => q.at ? { x: q.at[0], z: q.at[2] } : null } }),
   floor: goFloor, ate() { if (hearts < MAX_HP && state.place === 'burrow') { hearts = Math.min(MAX_HP, hearts + 2); drawHearts(); } },
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
 });
+const fair = createFair({ get state() { return state; }, world, player, act, toast: showToast, sfx: playSfx, banner, burst: spawnBurst, hud: updateHUD, save: saveGame, footing: footingAt, ground: (x, y, z) => groundAt(world, x, y, z), get life() { return life; } });
 window._resetSave = () => {
   if (link) return; stopFishing(); try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
   valley.fresh(newSeed()); freshPlayer(); life.start(); landChanged(); closeModal(); showToast('Started a fresh valley!', 'info');
@@ -1746,6 +1792,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Enter' && link) { e.preventDefault(); online.openChat(); }
   else if (e.code === 'KeyV') toggleCamera();
   else if (e.code === 'KeyM') map.open();
+  else if (e.code === 'KeyG') document.getElementById('btn-emote').click();
   else if (e.code === 'KeyJ') life.screens.journal();
   else if (e.code === 'KeyB') life.screens.pack();
   else if (e.code === 'Space' && fishing.active && !fishing.reeling) hook();
@@ -1755,7 +1802,7 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---- tap to move
 // Would a tap here do something with what you're holding? If not, it means "walk there"
-const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY]);
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.CHAIR, B.BENCH, B.SOFA]);
 function useful(hit) {
   if (hit.type !== 'block' && hit.type !== 'crop') return true;
   const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
@@ -1933,6 +1980,8 @@ document.getElementById('festival-banner').addEventListener('click', openFestiva
 document.getElementById('indoor-exit-btn').addEventListener('click', exitFarmhouse);
 document.getElementById('decorate-btn').addEventListener('click', () => life.screens.house());
 for (const id of ['btn-map']) document.getElementById(id).addEventListener('click', () => { closeMobileMenu(); map.open(); });
+const emoteRow = document.getElementById('emote-row'); emoteRow.innerHTML = EMOTES.map(([n, ic, nm]) => `<button data-e="${n}" class="w-12 h-12 rounded-xl active:bg-white/30 text-xl cursor-pointer" aria-label="${nm}">${ic}</button>`).join('');
+emoteRow.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) doEmote(+b.dataset.e); }); document.getElementById('btn-emote').addEventListener('click', () => emoteRow.classList.toggle('hidden'));
 document.getElementById('home-pill').addEventListener('click', goHome);
 document.getElementById('btn-pack').addEventListener('click', () => { closeMobileMenu(); life.screens.pack(); });
 document.getElementById('btn-shop').addEventListener('click', () => { closeMobileMenu(); life.screens.shop('seeds'); });
@@ -2010,6 +2059,7 @@ function updateSimulation(dt) {
     if (keys['KeyD']||keys['ArrowRight']) inputRight += 1; if (keys['KeyA']||keys['ArrowLeft']) inputRight -= 1;
     if ((trip || journey) && (inputFwd || inputRight)) trip = journey = null;                       // taking the stick (or the keys) always wins
     const toward = trip && followTrip(dt); if (toward) { inputFwd = toward.x * fwdX + toward.z * fwdZ; inputRight = toward.x * rightX + toward.z * rightZ; }
+    if (player.seat) { if (inputFwd || inputRight || keys['Space'] || getBlock(player.seat.x, player.seat.y, player.seat.z) !== player.seat.b) { standUp(); keys['Space'] = false; } } if (player.emote && (inputFwd || inputRight || keys['Space'] || (player.emoteLeft -= dt) <= 0)) player.emote = 0; if (player.seat || player.emote === 5) state.energy = Math.min(life.maxFocus(), state.energy + dt * 0.5);
     const ilen = Math.hypot(inputFwd, inputRight), speed = (state.indoor ? 4.0 : 5.4) * (currentSlot().id === 'net' && !state.indoor && !journey ? 0.58 : 1) * (life.perk('swift') ? 1.2 : 1) * (player.gliding ? 1.6 : 1); moving = ilen > 0.01;
     let mx = 0, mz = 0;
     if (ilen > 0.01) {
@@ -2020,7 +2070,7 @@ function updateSimulation(dt) {
     }
     turnBody(dt); if (player.push) { mx += player.push[0]; mz += player.push[1]; const q = Math.exp(-dt * 8); player.push = Math.hypot(...player.push) < 0.4 ? null : player.push.map(a => a * q); }
 
-    {
+    if (!player.seat) {
       const wet = getBlock(Math.floor(player.x), Math.floor(player.y + 0.45), Math.floor(player.z)) === B.WATER;
       if (wet) { mx *= 0.62; mz *= 0.62; }
       const canStep = player.onGround || wet;
@@ -2062,7 +2112,7 @@ function updateSimulation(dt) {
 
   // Villagers and animals wander to the same spots at the same moments on everyone's screen
   const t = (Date.now() + clock.shift) / 1000;
-  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = footingAt(p.x, p.z, 9) ?? 9; } });
+  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
   updateWild(dt, t, moving); updateReel(dt);
   const pk = state.life.perk; if (pk) { pk.left -= dt; if (pk.left <= 0) { state.life.perk = null; updateHUD(); } }
   music.set({ on: musicOn && !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
@@ -2073,13 +2123,13 @@ function updateSimulation(dt) {
     if (k.swims && paddle(ani.x + ani.vx * dt, ani.z + ani.vz * dt)) { ani.x += ani.vx * dt; ani.z += ani.vz * dt; ani.y += (8.92 - ani.y) * Math.min(1, dt * 8); } else walkTo(ani, dt, (x, z) => Math.abs(x - hx) < rx + 0.8 && Math.abs(z - hz) < rz + 0.8);
     const v = Math.hypot(ani.vx, ani.vz); ani.go += ((v > 0.05 ? 1 : 0) - ani.go) * Math.min(1, dt * 8); ani.walk += dt * v * 9;
   }
-  updateFoes(dt, t); updatePets(dt, t);
+  updateFoes(dt, t); updatePets(dt, t); fair.update(dt, t);
   state.slimes.forEach((sl, i) => {
     const h = SLIMES[i % 2]; sl.color = h.color; sl.phase = (t * 3.4 + i * 2.1) % 6283.2;
     sl.x = h.x + Math.sin(sl.phase * 0.45) * 1.1; sl.z = h.z + Math.cos(sl.phase * 0.35) * 0.8; sl.y = 3.0 + Math.abs(Math.sin(sl.phase)) * 0.45;
   });
   lookAround -= dt; if (lookAround <= 0) { lookAround = 0.7; map.explore(player.x, player.z); }
-  if (link) link.tick([player.x, player.seen ?? player.y, player.z, player.face ?? player.yaw, (player.swingTimer > 0 ? 2 : 0) | (player.gliding ? 4 : 0)], dt);
+  if (link) link.tick([player.x, player.seen ?? player.y, player.z, player.face ?? player.yaw, (player.swingTimer > 0 ? 2 : 0) | (player.gliding ? 4 : 0), emoteNow()], dt);
   for (let i = burstParticles.length - 1; i >= 0; i--) { const p = burstParticles[i]; p.life -= dt; if (p.life <= 0) { burstParticles.splice(i, 1); continue; } p.vy -= 9.8*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt; }
   const fallSpeed = viewSeasonIdx() === 3 ? 1.45 : 0.65;
   for (const p of ambientParticles) {
@@ -2115,7 +2165,7 @@ const friendsHere = () => link ? [...link.people.values()].filter(q => q.at && p
 function drawFriends(dyn, dynAlpha, tSec) {
   for (const q of friendsHere()) {
     const [x, y, z, yaw, flags] = q.at; if (Math.hypot(x - player.x, z - player.z) > 90) continue;
-    const from = dyn.length; q.go = (q.go || 0) + ((q.moving ? 1 : 0) - (q.go || 0)) * 0.18; drawPerson(dynAlpha, x, y, z, yaw, personFor(q.look), { walk: q.walk || 0, go: q.go, run: q.go, swing: !!(flags & 2), up: !!(flags & 4), bob: Math.sin(tSec*2.8 + q.uid)*0.008, t: tSec + q.uid * 3 }, lightShade(x, y + 1, z)); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); shadeFrom(dyn, from, x, y + 1, z);
+    const from = dyn.length; q.go = (q.go || 0) + ((q.moving ? 1 : 0) - (q.go || 0)) * 0.18; drawPerson(dynAlpha, x, y, z, yaw + (q.at[5] === 2 ? Math.sin(tSec * 3 + q.uid) * 0.6 : 0), personFor(q.look), { walk: q.walk || 0, go: q.go, run: q.go, swing: !!(flags & 2), up: !!(flags & 4), bob: Math.sin(tSec*2.8 + q.uid)*0.008, t: tSec + q.uid * 3, act: q.at[5] || 0 }, lightShade(x, y + 1, z)); if (flags & 4) pushGlider(dyn, x, y, z, yaw, tSec); shadeFrom(dyn, from, x, y + 1, z);
   }
 }
 function friendLabels() {
@@ -2124,7 +2174,7 @@ function friendLabels() {
     const d = Math.hypot(q.at[0] - player.x, q.at[2] - player.z); if (d > 70) continue;
     const pt = projectToScreen(lastVP, q.at[0], q.at[1] + 1.98, q.at[2], canvas.clientWidth, canvas.clientHeight); if (!pt || pt.x < -40 || pt.x > canvas.clientWidth + 40 || pt.y < 0 || pt.y > canvas.clientHeight) continue;
     const said = q.said && Date.now() - q.saidAt < 7000 ? `<div class="bg-white text-slate-900 rounded-xl px-2 py-1 mb-1 text-[11px] font-medium max-w-[180px] whitespace-normal text-center" style="text-shadow:none">${esc(q.said)}</div>` : '';
-    html += `<div class="floating-label flex flex-col items-center" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${said}<div class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-900/75 text-white border border-sky-200/40">${esc(q.name)}${q.asleep ? ' 💤' : ''}</div></div>`;
+    html += `<div class="floating-label flex flex-col items-center" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${said}<div class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-900/75 text-white border border-sky-200/40">${esc(q.name)}${q.asleep ? ' 💤' : ''}</div>${q.at[5] === 7 ? '<div class="text-[11px] font-bold px-2.5 py-1 mt-1 rounded-full bg-amber-400 text-slate-950">🎣 Big one! Tap me to help pull</div>' : ''}</div>`;
   }
   return html;
 }
@@ -2322,19 +2372,20 @@ function renderFrame(now) {
 
     const inView = (e) => (e.x - eye[0]) * lookDir[0] + (e.z - eye[2]) * lookDir[2] > -2;      // not behind the camera
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
-    if (nearHome) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue }, lightShade(npc.x, npc.y + 1, npc.z)); }
+    if (nearHome) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue, act: npc.heyLeft > 0 ? npc.hey : 0 }, lightShade(npc.x, npc.y + 1, npc.z)); }
     drawFinds();
     for (const w of wildNow) if (w.at && Math.hypot(w.x - player.x, w.z - player.z) < 34 && inView(w.at)) { const from = dyn.length; drawWild(SHAPES, dyn, w, tSec); shadeFrom(dyn, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); }
     drawFriends(dyn, dynAlpha, tSec);
     drawTrip(dyn, tSec);
     if (state.thirdPerson && camGap > 1.1) {
       const from = dyn.length;
-      drawPerson(dynAlpha, player.x, player.seen, player.z, player.face ?? player.yaw, personFor(state.look), myPose(tSec), lightShade(player.x, player.y + 1, player.z));
+      drawPerson(dynAlpha, player.x, player.seen, player.z, (player.face ?? player.yaw) + (player.emote === 2 ? Math.sin(tSec * 3) * 0.6 : 0), personFor(state.look), myPose(tSec), lightShade(player.x, player.y + 1, player.z));
       if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.face ?? player.yaw, tSec);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
     if (nearHome) for (const ani of state.animals) if (close(ani, 50) && inView(ani)) drawCritter(dynAlpha, ANIMALS[ani.kind] ? ani.kind : 'sheep', ani.look || 0, ani.x, ani.swim ? ani.y : groundAt(world, ani.x, ani.y, ani.z), ani.z, ani.yaw, { walk: ani.walk, go: ani.go, t: tSec + (ani.look || 0) * 3 + ani.id.charCodeAt(1) * 1.7, swim: ani.swim }, 1, lightShade(ani.x, ani.y + 1, ani.z), ani.swim ? 0 : ({ cow: .75, sheep: .56, goat: .5 })[ani.kind] || .3);
     for (const [k, q] of pets) if (!paused && close(q, 40) && inView(q)) drawCritter(dynAlpha, q.look.kind, q.look.col, q.x, q.y, q.z, q.yaw, { walk: q.walk, go: q.go, t: tSec + k, sit: q.wet ? 0 : q.sit, happy: q.happy > 0 }, 1.12, lightShade(q.x, q.y + 1, q.z), .34);
+    if (outside) fair.draw(DRAW, dyn, dynAlpha, tSec, (kind, x, y, z, yaw, walk) => drawCritter(dynAlpha, kind, 0, x, y, z, yaw, { walk, go: 1, t: tSec }, 1.15, [1, 0], .4));
     for (const f of foesNow) if (f.alive && close(f, 26) && inView(f)) { const [a, b] = lightShade(f.x, f.y + 0.5, f.z), lit = f.flash > 0 ? 1.7 : 1; drawCritter(dynAlpha, f.kind, f.kind === 'slime' ? floorOf(f.z) % 4 : 0, f.x, f.y, f.z, f.yaw, { walk: f.walk, go: f.go, t: tSec + f.i }, 1.15, [Math.max(0.85, a) * lit, b + 0.12], .42); }
     if (nearHome) for (const sl of state.slimes) { if (!sl.alive || !close(sl, 26)) continue; pushShadowDisc(dynAlpha, sl.x, 3.0, sl.z, 0.48); const sq = 1+Math.sin(sl.phase*2)*0.08; pushSphere(dyn, sl.x, sl.y+0.32, sl.z, 0.40*sq, 0.32/sq, 0.40*sq, sl.color[0], sl.color[1], sl.color[2], 6, 9, 0.45); }
     if (outside && close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
@@ -2449,12 +2500,12 @@ function renderFrame(now) {
 // =========================================================================
 // Shows a different piece of land (another valley, or a fresh one)
 function landChanged() {
-  terrain.clear(); if (state.place === 'burrow' && collidesPlayer(player.x, player.y, player.z)) Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, camY: null, seen: null }); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
+  terrain.clear(); player.seat = null; if (state.place === 'burrow' && collidesPlayer(player.x, player.y, player.z)) Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, camY: null, seen: null }); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
 }
 
 // ---- the character creator
 // How you're moving right now. pace is set in updateSimulation: 0 standing still, 1 full speed
-const myPose = (t) => { const p = player, k = 1 - Math.exp(-Math.min(0.1, Math.max(0, t - (p.posed ?? t))) * 14), near = (v, to) => (v || 0) + (to - (v || 0)) * k; p.posed = t; p.go = near(p.go, p.pace ? 1 : 0); p.run = near(p.run, p.pace || 0); p.air = near(p.air, p.onGround || Math.abs(p.vy) < 1.5 ? 0 : 1); return { walk: p.walkPhase, go: p.go, run: p.run, air: p.air, swing: p.swingTimer > 0, up: p.gliding, bob: Math.sin(t * 2.8) * 0.008, t }; };
+const myPose = (t) => { const p = player, k = 1 - Math.exp(-Math.min(0.1, Math.max(0, t - (p.posed ?? t))) * 14), near = (v, to) => (v || 0) + (to - (v || 0)) * k; p.posed = t; p.go = near(p.go, p.pace ? 1 : 0); p.run = near(p.run, p.pace || 0); p.air = near(p.air, p.onGround || Math.abs(p.vy) < 1.5 ? 0 : 1); return { walk: p.walkPhase, go: p.go, run: p.run, air: p.air, swing: p.swingTimer > 0, up: p.gliding, act: emoteNow(), bob: Math.sin(t * 2.8) * 0.008, t }; };
 function setLook(l) { if (!l) return; state.look = l; if (link) link.saveStuff(true); saveNow(); online.saveLook(l); }
 const wardrobe = () => creator.open({ look: state.look, done: setLook });
 const creator = createCreator({ sfx: playSfx, opened() { closeModal(); stopFishing(); resetJoystick(); state.modalOpen = true; }, closed() { state.modalOpen = false; } });
@@ -2507,12 +2558,13 @@ const online = createOnline({
   creator, leftShared() { link = null; creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
 
   // Does an action here before the server has answered
-  guess(a, trusted) { const r = valley.apply(a, { trusted }); if (r.ok) settle(valley.takeDelta()); return r; },
+  gift: gotGift, helped: helpedBy, giveTo: (uid, name) => life.screens.hand(uid, name),
+  guess(a, trusted, name) { const r = valley.apply(a, { trusted, guess: true, name }); if (r.ok) settle(valley.takeDelta()); return r; },
   // Loads what really happened
   changed(d) {
     if (!d) return; const blessedBefore = new Set(Object.keys(BUNDLES).filter(id => valley.blessed(id))); const fair = state.festivalActive, day = state.day; valley.load(d); if (d.v) setClock(d.v.minutes);
     settle(d); if (!fair && state.festivalActive && day === state.day) festivalBegins();
-    if (d.b && collidesPlayer(player.x, player.y, player.z)) freePlayer();
+    if (d.b && !player.seat && collidesPlayer(player.x, player.y, player.z)) freePlayer();
     if (d.o) { life.check(); if (d.o.some(([id]) => valley.blessed(id))) for (const [id] of d.o) if (valley.blessed(id) && !blessedBefore.has(id)) { blessedBefore.add(id); playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); } life.redraw(); }
     if (d.x || d.m) redrawChest(); if (d.m) life.redraw(); if (d.v || d.a) updateHUD();
   },
@@ -2531,4 +2583,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

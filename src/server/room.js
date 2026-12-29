@@ -1,7 +1,7 @@
 // One valley, live. Cloudflare keeps one copy of this per valley, and everyone playing there is connected to it.
 // It holds the real world: phones ask to do things, this checks and does them, then tells everybody.
 import { cleanLook, isMade } from '../js/looks.js';
-import { Valley, MINUTES_PER_SECOND } from '../js/valley.js';
+import { Valley, MINUTES_PER_SECOND, chestable } from '../js/valley.js';
 import { readPet, writePet } from '../js/critters.js';
 import { isRude } from './names.js';
 
@@ -87,6 +87,7 @@ export class ValleyRoom {
       let part = [], size = 0;                                          // the changed land, in pieces
       for (const e of v.world.edits.values()) { const one = [e.cx, e.cz, [...e.cells].flat()]; part.push(one); size += one[2].length; if (size > 24000) { this.send(server, { t: 'land', l: part }); part = []; size = 0; } }
       this.send(server, { t: 'land', l: part, end: true });
+      const box = this.get('post' + p.uid); if (box) { this.sql.exec('DELETE FROM kv WHERE k=?', 'post' + p.uid); for (const g of box) this.send(server, g); }
       this.all({ t: 'in', p: this.card(p) }, server); this.tellBeds();
       return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': 'tb' } });
     }
@@ -111,18 +112,22 @@ export class ValleyRoom {
 
     if (m.t === 'p') {                                                  // moved
       if (!Array.isArray(m.p)) return;
-      p.at = [num(m.p[0], -512, 4000), num(m.p[1], -40, 80), num(m.p[2], -512, 1400), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0]; keep();
+      p.at = [num(m.p[0], -512, 4000), num(m.p[1], -40, 80), num(m.p[2], -512, 1400), num(m.p[3], -1e4, 1e4), num(m.p[4], 0, 15) | 0, num(m.p[5], 0, 9) | 0]; keep();
       this.all({ t: 'p', u: p.uid, p: p.at }, ws);
     } else if (m.t === 'a') {                                           // did something
       const spot = p.at ? { x: p.at[0], y: p.at[1], z: p.at[2] } : {};
-      const tooFast = this.tooFast(p.uid), r = tooFast ? { ok: false, why: 'fast' } : this.valley.apply(m.a, { trusted: p.role > 0, ...spot }), d = this.valley.takeDelta();
+      const tooFast = this.tooFast(p.uid), r = tooFast ? { ok: false, why: 'fast' } : this.valley.apply(m.a, { trusted: p.role > 0, uid: p.uid, name: p.name, ...spot }), d = this.valley.takeDelta();
       if (d) { this.stateDirty = true; this.later(); if (d.v) d.v.minutes = this.minutes(); this.all({ t: 'd', d, u: p.uid }, ws); }
+      if (r.ok && m.a.t === 'gift' && !this.gift(p, m.a.to, m.a.i, m.a.n)) { r.ok = false; r.why = 'nobody'; }
+      for (const u of r.share || []) this.gift(p, u, r.crop, r.n, 'giant');
       this.send(ws, { t: 'r', n: m.n, r, d: d || undefined, fix: r.ok ? undefined : this.valley.truthNear(m.a || {}) });
     } else if (m.t === 'stuff') {                                       // their own bag, gold and so on
       if (!m.d || typeof m.d !== 'object') return;
       const look = cleanLook(m.d.look); const pet = this.petOf(m.d); if (look !== p.look || pet !== (p.pet || '')) { p.look = look; p.pet = pet; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
       if (!m.d.life) { const was = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0], old = was && JSON.parse(was.d); if (old && old.life) m.d.life = old.life; }     // a tab left open from an older version doesn't know about skills and quests
       this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', p.uid, JSON.stringify(m.d));
+    } else if (m.t === 'help') {                                       // lending a hand with a big fish
+      for (const q of this.here()) if (q.p.uid === m.to) this.send(q.ws, { t: 'help', u: p.uid, n: p.name });
     } else if (m.t === 'say') {
       const now = Date.now(), text = mild(tidy(m.m, 140)); if (!text || now - (p.said || 0) < 800) return;
       p.said = now; keep(); const line = { n: p.name, u: p.uid, m: text, at: now };
@@ -131,6 +136,12 @@ export class ValleyRoom {
       p.asleep = !!m.on; keep(); this.all({ t: 'in', p: this.card(p) }, ws);
       const crew = this.crew(); if (crew.length && crew.every(q => q.p.asleep)) this.morning(); else this.tellBeds();
     }
+  }
+
+  // Hands something over. If they aren't here it waits for them
+  gift(from, to, i, n, why) {
+    if (to === from.uid || !(chestable(i) || i === 'chests')) return false; const g = { t: 'gift', f: from.name, u: from.uid, i, n, why }, there = this.here().filter(q => q.p.uid === to); if (there.length) { this.send(there[0].ws, g); return true; }
+    if (![...this.sql.exec('SELECT uid FROM people WHERE uid=?', to)].length) return false; const box = this.get('post' + to) || []; if (box.length >= 60) return false; box.push(g); this.set('post' + to, box); return true;
   }
 
   // Everyone who counts toward ending the day: people who can build here, or everyone if none of them are on

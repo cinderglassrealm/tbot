@@ -159,6 +159,10 @@
     <button id="reel-stop" class="absolute top-[18%] right-[14%] sm:right-[30%] text-white/80 text-xs underline p-1 cursor-pointer">Let it go</button>
   </div>
 
+  <!-- Wave, dance, sit -->
+  <button id="btn-emote" class="fixed bottom-[100px] sm:bottom-6 right-[76px] sm:right-4 z-20 hud-glass w-12 h-12 rounded-full text-xl cursor-pointer active:scale-95 transition" title="Wave, dance, sit (G)" aria-label="Wave, dance or sit">😊</button>
+  <!-- The festival game's score -->
+  <div id="fair-pill" class="hidden fixed top-[104px] right-3 z-20 hud-glass rounded-2xl pl-3.5 pr-1.5 py-1 text-sm font-bold flex items-center gap-2"><span id="fair-text"></span><button id="fair-stop" class="w-8 h-8 rounded-xl bg-white/12 text-xs cursor-pointer" aria-label="Stop playing">✕</button></div>
   <!-- The map -->
   <div id="map" class="hidden fixed inset-0 z-40 bg-[#e9dcc0]" role="dialog" aria-label="Map">
     <canvas id="map-canvas" class="absolute inset-0 w-full h-full" style="touch-action:none"></canvas>
@@ -202,6 +206,7 @@
     <button id="btn-touch-mine" class="hud-glass px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95 transition cursor-pointer" style="touch-action:none">
       <span>🪓</span><span id="touch-mine-label">Mine: OFF</span>
     </button>
+    <div id="emote-row" class="hidden hud-glass rounded-2xl p-1 flex gap-0.5" role="group" aria-label="Wave, dance and sit"></div>
     <button id="btn-touch-jump" class="hud-glass w-14 h-14 rounded-full text-xs font-bold flex items-center justify-center active:bg-white/30 active:scale-95 transition shadow-xl cursor-pointer" style="touch-action:none">
       JUMP
     </button>

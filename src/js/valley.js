@@ -15,7 +15,7 @@ export const BUILDS = {
   planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
   beehives: B.BEEHIVE, scarecrows: B.SCARECROW, kegs: B.KEG, coops: B.COOP, chests: B.CHEST,
   campfires: B.CAMPFIRE, fences: B.FENCE, chairs: B.CHAIR, tables: B.TABLE, benches: B.BENCH, lamps: B.LAMP, shelves: B.SHELF, pots: B.POT, rugs: B.RUG, beds: B.BED, hays: B.HAY, gnomes: B.GNOME,
-  stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB
+  stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB, trophies: B.TROPHY
 };
 // What a chest will take: anything in the bag, starred or not, seeds, and building supplies
 export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!item(k)) || k === 'seeds' || (k.startsWith('s_') && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2))) || (Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== 'chests'));
@@ -35,17 +35,17 @@ const DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 const LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] };
-const GUESTS_MAY = new Set(['slime', 'offer', 'bonk']);
+const GUESTS_MAY = new Set(['slime', 'offer', 'bonk', 'score', 'gift', 'heave']);
 const whole = (n) => Number.isInteger(n);
 const no = (why) => ({ ok: false, why });
 
 export class Valley {
-  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.foes = new Map(); this.shrine = {}; this.fresh(seed); }
+  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.foes = new Map(); this.heaves = new Map(); this.scores = { day: 0, list: [] }; this.shrine = {}; this.fresh(seed); }
 
   fresh(seed) {
     this.home = { lv: 1, wall: 0, floor: 0 }; this.world.houseLv = 1; this.world.reset(seed); this.world.loadEdits([]);
     for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {}; for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
-    this.day = 1; this.world.setDay(1); this.foes.clear(); this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
+    this.day = 1; this.world.setDay(1); this.foes.clear(); this.heaves.clear(); this.scores = { day: 0, list: [] }; this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
     this.animals = [{ id: 'a1', kind: 'chicken', name: 'Clover', hearts: 1, pettedToday: false, readyDrop: false }, { id: 'a2', kind: 'sheep', name: 'Mallow', hearts: 1, pettedToday: false, readyDrop: false }];
     this.slimes = [{ id: 's1', hp: 2, alive: true }, { id: 's2', hp: 2, alive: true }];
     this.kegs.set('11,9,18', { item: null, ready: false });
@@ -57,7 +57,7 @@ export class Valley {
   toSave() {
     return {
       gen: GEN_VERSION, seed: this.world.seed, day: this.day, season: this.seasonIdx, minutes: this.minutes, festival: this.festival, animals: this.animals,
-      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home, foes: [...this.foes]
+      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home, foes: [...this.foes], scores: this.scores
     };
   }
   fromSave(s, edits) {
@@ -67,7 +67,7 @@ export class Valley {
       return [cx, cz, keep];
     });
     this.fresh(s.seed); if (s.home) this.home = { ...this.home, ...s.home }; this.world.houseLv = this.home.lv; this.world.loadEdits(edits); this.shrine = s.shrine || {};
-    Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival }); this.world.day = s.day; for (const [k, v] of s.foes || []) this.foes.set(k, v);
+    Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival }); this.world.day = s.day; for (const [k, v] of s.foes || []) this.foes.set(k, v); if (s.scores && Array.isArray(s.scores.list)) this.scores = s.scores;
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
     if (Array.isArray(s.animals)) this.animals = s.animals.map(a => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) { map.clear(); for (const [k, v] of list || []) map.set(k, v); }
@@ -94,7 +94,7 @@ export class Valley {
   // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
   load(d) {
     if (d.v && d.v.day !== this.day) { this.world.setDay(d.v.day); this.foes.clear(); }
-    for (const [k, v] of d.f || []) this.foes.set(k, v);
+    for (const [k, v] of d.f || []) this.foes.set(k, v); if (d.g) this.scores = d.g;
     if (d.m) { this.home = d.m; this.world.setHouse(d.m.lv); }                    // first, so there's room for what comes next
     for (const [x, y, z, id] of d.b || []) this.world.setBlock(x, y, z, id);
     for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) for (const [k, v] of d[kind] || []) { if (v) map.set(k, v); else map.delete(k); }
@@ -162,6 +162,12 @@ export class Valley {
       }
       this.setCrop(k, next);
     }
+    // Nine of the same ripe crop in a square sometimes grow into one enormous one
+    for (const [k, c] of this.crops) {
+      if (c.giant || c.of || CROPS[c.id].again || c.stage < CROPS[c.id].days) continue; const [x, y, z] = k.split(',').map(Number); if (hash3(x, this.day, z, w.seed + 5) > 0.3) continue;
+      const all = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) all.push([`${x + a},${y},${z + b}`, a || b]); if (!all.every(([q]) => { const o = this.crops.get(q); return o && o.id === c.id && !o.giant && !o.of && o.stage >= CROPS[o.id].days; })) continue;
+      for (const [q, side] of all) this.setCrop(q, side ? { ...this.crops.get(q), of: k } : { ...c, giant: true }); report.giants = (report.giants || 0) + 1;
+    }
     for (const [x, y, z] of w.all(B.WET_TILLED)) this.setB(x, y, z, B.TILLED);
     if (this.rainy()) { report.rain = true; for (const [x, y, z] of w.all(B.TILLED)) this.wet(x, y, z); }
     else if (this.blessed('garden')) for (const [x, y, z] of w.all(B.TILLED)) if (this.crops.has(`${x},${y + 1},${z}`) && hash3(x, this.day, z, w.seed) < 0.4) { this.wet(x, y, z); report.dew++; }
@@ -203,6 +209,7 @@ const ACTIONS = {
     if (block === B.AIR || block === B.WATER) return no('gone');
     if (!w.canEdit(x, y, z)) return no('bottom');
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no('fixture');
+    { const c = v.crops.get(`${x},${y + 1},${z}`); if (c && (c.giant || c.of)) return no('giant'); }
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null; let note = null;
     if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed('deep') ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
@@ -254,7 +261,7 @@ const ACTIONS = {
     return { ok: true, covers: v.underGlass(x, y + 1, z) };
   },
   harvest(v, { x, y, z }, key) {
-    const c = v.crops.get(key); if (!c) return no('gone'); const def = CROPS[c.id]; if (c.stage < def.days) return no('unripe');
+    const c = v.crops.get(key); if (!c) return no('gone'); if (c.giant || c.of) return no('giant'); const def = CROPS[c.id]; if (c.stage < def.days) return no('unripe');
     const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1; v.setCrop(key, def.again ? { ...c, stage: def.days - def.again } : null);
     return { ok: true, got: { pack: { [c.id]: n } }, crop: c.id, n };
   },
@@ -282,6 +289,20 @@ const ACTIONS = {
     s.hp -= lv >= 2 ? 2 : 1; if (s.hp <= 0) s.alive = false; v.note('s', { ...s });
     return { ok: true, popped: !s.alive, got: s.alive ? null : { pack: { jelly: 1, copper: 1 } } };
   },
+  // Heaving a giant crop out of the ground. Slow going alone; quick when somebody else pulls at the same time. Everyone who helped gets a share
+  heave(v, { x, y, z }, key, who) {
+    const c = v.crops.get(key); if (!c || !c.giant) return no('gone'); if (who.guess) return { ok: true, left: -1 };
+    const h = v.heaves.get(key) || { n: 0, by: {} }, now = Date.now(), me = who.uid || 0, others = Object.entries(h.by).filter(([u, t]) => +u !== me && now - t < 7000).map(([u]) => +u); h.n += 1 + others.length * 2; h.by[me] = now; v.heaves.set(key, h);
+    if (h.n < 9) return { ok: true, left: 9 - h.n, together: others.length > 0 }; v.heaves.delete(key);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.setCrop(`${x + a},${y},${z + b}`, null); return { ok: true, popped: true, crop: c.id, n: 14, got: { pack: { [c.id]: 14 } }, share: Object.keys(h.by).map(Number).filter(u => u !== me) };
+  },
+  // The best festival scores in the valley today
+  score(v, { n }, key, who) {
+    if (!v.festival || !whole(n) || n < 0 || n > 999) return no('huh'); const name = who.name || 'You', old = v.scores.day === v.day ? v.scores.list : [], mine = old.find(q => q.n === name), list = [...old.filter(q => q.n !== name), { n: name, s: Math.max(n, mine ? mine.s : 0) }].sort((a, b) => b.s - a.s).slice(0, 9);
+    v.scores = { day: v.day, list }; (v.delta || (v.delta = {})).g = v.scores;
+  },
+  gift(v, { i, n, to }) { if (!chestable(i) && i !== 'chests' || !whole(n) || n < 1 || n > CHEST_MAX || !whole(to)) return no('huh'); },      // the server passes it on
+
   // Bonking something in the Burrow. Which ones there are comes from the day, so only how much puff they have left is kept
   bonk(v, { id, lv }, key, who) {
     const m = /^(\d{1,2}):(\d)$/.exec(String(id)), n = m ? +m[1] : 0; if (n < 1 || n > 20) return no('huh'); const foe = floorPlan(v.world.seed, v.day, n).foes[+m[2]]; if (!foe) return no('huh');
@@ -329,6 +350,6 @@ const ACTIONS = {
     if (v.festival) return no('taken'); v.festival = true; v.setB(24, 9, 20, B.FESTIVAL_BOOTH); v.noteWhen();
   }
 };
-for (const k of ['dig', 'place', 'till', 'water', 'plant', 'harvest', 'keg', 'hive', 'put', 'take']) ACTIONS[k].spot = true;
+for (const k of ['dig', 'place', 'till', 'water', 'plant', 'harvest', 'heave', 'keg', 'hive', 'put', 'take']) ACTIONS[k].spot = true;
 
 export { NON_SOLID };
