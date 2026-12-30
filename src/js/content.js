@@ -17,6 +17,18 @@ export const CROPS = {
   snowcabbage:{ name: 'Snow Cabbage',  icon: '🥗', season: 3, days: 3, sell: 112, seed: 38, shape: 'ball',  body: [0.80, 0.94, 0.84], accent: [0.56, 0.80, 0.70], leaf: [0.60, 0.84, 0.72] },
   iceberry:  { name: 'Iceberry',       icon: '🫐', season: 3, days: 3, again: 2, sell: 54, seed: 56, shape: 'bush', body: [0.42, 0.56, 0.94], accent: [0.86, 0.94, 1.0], leaf: [0.58, 0.78, 0.80] }
 };
+// ---- fruit trees. They grow on open grass, need no water, live for good, and fruit in two seasons. seed: what a sapling costs. days: nights until
+// the first fruit; after that one more each morning in season, up to MOST_FRUIT
+export const MOST_FRUIT = 3;
+Object.assign(CROPS, {
+  cherry:    { name: 'Button Cherry',  icon: '🍒', tree: true, seasons: [0, 1], days: 5, sell: 62, seed: 280, shape: 'tree', body: [0.86, 0.14, 0.22], accent: [0.98, 0.74, 0.82], leaf: [0.40, 0.70, 0.36] },
+  peach:     { name: 'Sun Peach',      icon: '🍑', tree: true, seasons: [1, 2], days: 5, sell: 74, seed: 340, shape: 'tree', body: [1.0, 0.66, 0.42], accent: [1.0, 0.86, 0.70], leaf: [0.46, 0.68, 0.30] },
+  apple:     { name: 'Blush Apple',    icon: '🍎', tree: true, seasons: [2, 3], days: 5, sell: 70, seed: 320, shape: 'tree', body: [0.88, 0.22, 0.18], accent: [0.98, 0.94, 0.90], leaf: [0.34, 0.62, 0.32] },
+  frostplum: { name: 'Frost Plum',     icon: '🟣', tree: true, seasons: [3, 0], days: 5, sell: 68, seed: 310, shape: 'tree', body: [0.46, 0.36, 0.78], accent: [0.86, 0.90, 1.0], leaf: [0.44, 0.66, 0.60] }
+});
+export const isTree = (id) => !!(CROPS[id] && CROPS[id].tree);
+// What kind of water this is, for fishing and for traps
+export function waterAt(x, z) { if (x >= 3000) return 'cave'; if (x >= 2000) return 'cove'; if (x >= 3 && x <= 10 && z >= 24 && z <= 31) return 'pond'; return Math.hypot(x - 18, z - 18) < 48 ? 'river' : 'wild'; }
 export const SEASON_CROPS = ['turnip', 'sunmelon', 'pumpkin', 'frostroot'];
 export const seedKey = (crop) => 's_' + crop;
 
@@ -132,6 +144,9 @@ export const DISHES = {
   pie:        { name: 'Pumpkin Pie',       icon: '🥧', sell: 290, level: 5, needs: { pumpkin: 1, egg: 1 }, focus: 100, perk: 'floaty' },
   seastew:    { name: 'Two-Shore Stew',    icon: '🥘', sell: 330, level: 4, needs: { FISH: 2, samphire: 1 }, focus: 100, perk: 'angler' },
   thymetrout: { name: 'Thyme Trout',       icon: '🐟', sell: 240, level: 5, needs: { trout: 1, thyme: 1 }, focus: 100, perk: 'angler' },
+  crumble:   { name: 'Orchard Crumble',   icon: '🥮', sell: 235, level: 3, needs: { apple: 2 }, focus: 95, perk: 'swift' },
+  cobbler:   { name: 'Peach Cobbler',     icon: '🍮', sell: 410, level: 5, needs: { peach: 2, milk: 1 }, focus: 100, perk: 'lucky' },
+  cherrytart:{ name: 'Cherry Tart',       icon: '🥧', sell: 270, level: 4, needs: { cherry: 2, egg: 1 }, focus: 100, perk: 'floaty' },
   cornbread:  { name: 'Honey Cornbread',   icon: '🍰', sell: 285, level: 6, needs: { corn: 1, honey: 1 }, focus: 100, perk: 'swift' },
   glowstew:   { name: 'Glowcap Stew',      icon: '🍵', sell: 310, level: 7, needs: { glowcap: 2, CROP: 1 }, focus: 100, perk: 'floaty' },
   icecake:    { name: 'Iceberry Cake',     icon: '🎂', sell: 390, level: 8, needs: { iceberry: 2, egg: 1, honey: 1 }, focus: 100, perk: 'lucky' },
@@ -152,16 +167,16 @@ export const brewable = (k) => { const i = item(k); return !!i && ((i.cat === 'c
 // ---- things you make at the workbench. needs: bag items or building supplies. level: Crafting level
 export const SUPPLIES = {
   planks: ['🪵', 'Cedar Planks'], cobble: ['🪨', 'Stone Pavers'], bricks: ['🧱', 'Red Bricks'], plasters: ['⬜', 'White Plaster'], tiles: ['🟦', 'Roof Tiles'], dirt: ['🟫', 'Dirt'], sand: ['🏖️', 'Sand'], glass: ['🪟', 'Window Glass'], torches: ['🏮', 'Garden Lantern'],
-  sprinklers: ['💦', 'Copper Sprinkler'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Barn Coop'], chests: ['🧰', 'Wooden Chest'],
+  sprinklers: ['💦', 'Copper Sprinkler'], sprinklers2: ['🚿', 'Iron Sprinkler'], sprinklers3: ['⛲', 'Golden Sprinkler'], traps: ['🪤', 'Fish Trap'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Nest House'], chests: ['🧰', 'Wooden Chest'],
   campfires: ['🔥', 'Campfire'], fences: ['🚧', 'Rail Fence'], chairs: ['🪑', 'Cozy Chair'], tables: ['🟤', 'Round Table'], benches: ['🪵', 'Garden Bench'], lamps: ['💡', 'Lamp Post'], shelves: ['📚', 'Bookshelf'],
   pots: ['🪴', 'Flower Pot'], rugs: ['🟥', 'Woven Rug'], beds: ['🛏️', 'Quilted Bed'], hays: ['🟨', 'Hay Bale'], gnomes: ['🗿', 'Stone Turnip'],
   stoves: ['🍳', 'Iron Stove'], fireplaces: ['🕯️', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy'], shelllamps: ['🐚', 'Shell Lamp'], anchors: ['⚓', 'Old Anchor']
 };
 // What the stall sells for building: [what, how many, price for the lot]
-export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['bricks', 12, 48], ['plasters', 12, 48], ['tiles', 12, 48], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
+export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['bricks', 12, 48], ['plasters', 12, 48], ['tiles', 12, 48], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['sprinklers2', 1, 620], ['traps', 1, 150], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
 // What one spare block or piece of furniture sells for. Always less than buying it, and less than buying what it's made of (world.test.mjs checks)
 export const SPARE = {
-  planks: 1, cobble: 1, bricks: 2, plasters: 2, tiles: 2, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
+  planks: 1, cobble: 1, bricks: 2, plasters: 2, tiles: 2, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, sprinklers2: 220, sprinklers3: 420, traps: 40, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
   campfires: 20, fences: 1, chairs: 12, tables: 16, benches: 26, lamps: 100, shelves: 34, pots: 18, rugs: 120, beds: 240, hays: 40, gnomes: 170,
   stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110, trophies: 100, shelllamps: 90, anchors: 70
 };
@@ -185,6 +200,9 @@ export const CRAFTS = {
   rugs:      { n: 1, level: 4, needs: { wool: 1 }, xp: 26 },
   lamps:     { n: 1, level: 4, needs: { iron: 2, torches: 1 }, xp: 28 },
   sprinklers:{ n: 1, level: 4, needs: { copper: 4, iron: 1 }, xp: 34 },
+  sprinklers2:{ n: 1, level: 6, needs: { sprinklers: 1, iron: 5 }, xp: 44 },
+  sprinklers3:{ n: 1, level: 9, needs: { sprinklers2: 1, gold: 5 }, xp: 64 },
+  traps:     { n: 1, level: 3, needs: { planks: 8, jelly: 1 }, xp: 22 },
   fireplaces:{ n: 1, level: 4, needs: { cobble: 24, planks: 4 }, xp: 28 },
   sofas:     { n: 1, level: 5, needs: { planks: 10, wool: 1 }, xp: 34 },
   stoves:    { n: 1, level: 5, needs: { iron: 2, cobble: 10 }, xp: 34 },

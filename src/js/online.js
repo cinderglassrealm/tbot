@@ -5,6 +5,8 @@ import { NEW_LOOK } from './looks.js';
 export const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const WHY = {
+  sheds: 'Four coops and barns is plenty. Take one down first.', townspot: 'The town has plans for that spot. Try somewhere else.', level: 'Too steep there. Find a gentler bit.', clear: 'Something\'s in the way there.', wet: 'That\'s water!', basket: 'Nothing new yet. Come back in the morning.',
+  dry: 'Traps sit on water: the river or the pond.', traps: 'Eight traps is all the river can take.', grass: 'Saplings go in open grass.', crowded: 'Trees need elbow room. Leave a space all round.',
   town: 'That belongs to the town. Everyone would notice.', stars: 'Your valley needs more stars for that one.', intheway: 'Something\'s built where this goes. Clear it away first.',
   guest: 'You\'re visiting. Ask the owner to let you build here.', far: 'That\'s too far away.', gone: 'Somebody beat you to it!', fixture: 'Keep the village standing!',
   bottom: 'That\'s the very bottom of Turnip Bottom!', chestfull: 'Empty the chest before you pick it up.', full: 'There\'s no room for more.', season: 'Wrong season for that one. Put glass over the bed, or try another seed.', offline: 'Lost the connection. Trying again...',

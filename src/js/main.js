@@ -1,7 +1,7 @@
 // Turnip Bottom: the game itself (screens, tools, villagers, controls, drawing).
 import { B, NATURAL, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
-import { Valley, BUILDS, SPINS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
-import { ANIMALS, CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES } from './content.js';
+import { Valley, BUILDS, SPRAYS, SPINS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
+import { ANIMALS, CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES, isTree, waterAt } from './content.js';
 import { FOLK, whereIs } from './folk.js';
 import { NEW_LOOK, personFor, isMade, readLook, writeLook, randomLook } from './looks.js';
 import { createPeople } from './person.js';
@@ -12,6 +12,7 @@ import { createLife, freshLife } from './life.js';
 import { createMusic } from './music.js';
 import { createTerrain } from './terrain.js';
 import { groundAt, cornerLift, underGround } from './mesher.js';
+import { SHEDS, shedBlocks, shedSize, shedAhead, yardOf } from './sheds.js';
 import { siteAt, PROJECTS } from './town.js';
 import { createOnline, whyText, esc } from './online.js';
 import { placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, WALLS, FLOORS } from './places.js';
@@ -57,10 +58,11 @@ const BLOCK_NAMES = {
   [B.DOOR]: 'Farmhouse Door (Tap to Enter Interior!)',
   [B.HOUSE_PART]: 'Storybook Cottage',
   [B.SPRINKLER]: 'Copper Sprinkler (Auto-Waters 3×3!)',
+  [B.SPRINKLER2]: 'Iron Sprinkler (Waters 5×5)', [B.SPRINKLER3]: 'Golden Sprinkler (Waters 7×7)', [B.TRAP]: 'Fish Trap (Tap to Empty)', [B.NESTBOX]: 'Basket (Tap to Collect)',
   [B.KEG]: 'Artisan Keg (Brew 2.2× Goods!)',
   [B.BEEHIVE]: 'Wooden Beehive (Produces Honey Daily!)',
   [B.SCARECROW]: 'Cozy Scarecrow (2× Crop Yield nearby!)',
-  [B.COOP]: 'Pasture Barn Coop (+1 Bonus Egg & Wool!)',
+  [B.COOP]: 'Nest House (One More of Everything the Animals Make!)',
   [B.FESTIVAL_BOOTH]: '🎉 Seasonal Festival Booth (Tap to Celebrate!)',
   [B.CHEST]: 'Wooden Chest (Tap to Open)', [B.CHAIR]: 'Cozy Chair', [B.TABLE]: 'Round Table', [B.BENCH]: 'Garden Bench', [B.LAMP]: 'Lamp Post', [B.SHELF]: 'Bookshelf', [B.POT]: 'Flower Pot',
   [B.FENCE]: 'Rail Fence', [B.CAMPFIRE]: 'Campfire (Tap to Cook)', [B.RUG]: 'Woven Rug', [B.BED]: 'Quilted Bed (Tap to Sleep)', [B.HAY]: 'Hay Bale', [B.GNOME]: 'Stone Turnip',
@@ -780,10 +782,11 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
     for (const px of [0.20, 0.70]) pushBox(op, x+px, y, z+0.13, x+px+0.10, y+0.72, z+0.87, T.WHITE, 0.40, 0.36, 0.36, tl);
     for (const fz of [0.10, 0.84]) pushBox(op, x+0.44, y+0.36, z+fz, x+0.56, y+0.54, z+fz+0.06, T.WHITE, 0.96, 0.78, 0.30, 0.2); return;
   }
-  if (b === B.SPRINKLER) {
-    out.sprinklers.push({ x, y, z });
-    pushCylinder(op, x+0.5, y, z+0.5, 0.22, 0.14, 0.28, 0.82, 0.46, 0.24, 8, tl);
-    pushCylinder(op, x+0.5, y+0.28, z+0.5, 0.07, 0.07, 0.26, 0.92, 0.76, 0.34, 8, tl); return;
+  if (SPRAYS[b]) {
+    const r = SPRAYS[b], c = [[0.82, 0.46, 0.24], [0.66, 0.70, 0.76], [0.98, 0.78, 0.28]][r - 1], k = 0.9 + r * 0.1;
+    out.sprinklers.push({ x, y, z, r });
+    pushCylinder(op, x+0.5, y, z+0.5, 0.22*k, 0.14*k, 0.28, ...c, 10, tl); if (r > 1) pushCylinder(op, x+0.5, y+0.10, z+0.5, 0.25*k, 0.25*k, 0.05, c[0]*0.8, c[1]*0.8, c[2]*0.8, 12, tl);
+    pushCylinder(op, x+0.5, y+0.28, z+0.5, 0.07*k, 0.07*k, 0.26, 0.92, 0.76, 0.34, 8, tl); if (r === 3) pushSphere(op, x+0.5, y+0.60, z+0.5, 0.09, 0.09, 0.09, 1, 0.86, 0.36, 6, 9, 0.3); return;
   }
   if (b === B.BEEHIVE) {
     // Cute 3D Tiered Golden Wooden Beehive!
@@ -824,8 +827,8 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
   if (b === B.WOOD) { pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl); return; }
   drawFurnitureMore(DRAW, B, b, op, sh, mx, y, mz, (x0, y0, z0, x1, y1, z1, c, glow) => box(x0, y0, z0, x1, y1, z1, T.WHITE, c, glow), (dx, dz) => !NON_SOLID.has(getBlock(x + dx, y, z + dz)));
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY, B.SHELLLAMP, B.RADISH, B.ANCHOR, B.PLANS, B.GUESTBOOK, B.BIGCLOCK]);
-const DRAW = { minutes: () => state.timeMinutes, T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem, mended: () => state.life.done.includes('t6') };
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY, B.SHELLLAMP, B.RADISH, B.ANCHOR, B.PLANS, B.GUESTBOOK, B.BIGCLOCK, B.SPRINKLER2, B.SPRINKLER3, B.TRAP, B.NESTBOX]);
+const DRAW = { basket: (x, z) => { const s = valley.sheds.find(q => shedBlocks(q).some(c => c[3] === B.NESTBOX && c[0] === x && c[2] === z)); return s ? state.animals.filter(a => a.home === s.id && a.readyDrop).length : 0; }, minutes: () => state.timeMinutes, T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem, mended: () => state.life.done.includes('t6') };
 
 function pushFlower(op, fp, s) {
   const sc = fp.scale, tl = 0, tuftC = [s.grassTop[0]*1.05, s.grassTop[1]*1.08, s.grassTop[2]*0.96];
@@ -840,6 +843,14 @@ function pushFlower(op, fp, s) {
 function pushCrop(op, c, cx, cy, cz) {
   if (c.of) return; if (c.giant) { const from = op.length; pushCrop(op, { ...c, giant: false }, cx, cy, cz); for (let i = from; i < op.length; i += 13) { op[i] = cx + 0.5 + (op[i] - cx - 0.5) * 3.7; op[i + 1] = cy + (op[i + 1] - cy) * 3.3; op[i + 2] = cz + 0.5 + (op[i + 2] - cz - 0.5) * 3.7; } return; }
   const def = CROPS[c.id], ratio = Math.min(1, c.stage / def.days), x = cx + 0.5, z = cz + 0.5, L = def.leaf, C = def.body, A = def.accent, ripe = ratio >= 1;
+  if (def.tree) {
+    const g = Math.min(1, (c.stage + 1) / def.days), grown = c.stage >= def.days - 1, h = 0.35 + g * 1.05, sn = SEASONS[viewSeasonIdx()], cold = viewSeasonIdx() === 3, fall = viewSeasonIdx() === 2 && !def.seasons.includes(2), blossom = grown && c.stage < def.days && def.seasons.includes(viewSeasonIdx()), leaf = fall ? [0.86, 0.58, 0.28] : L;
+    pushCylinder(op, x, cy - 0.05, z, 0.05 + g * 0.08, 0.03 + g * 0.05, h + 0.2, 0.50, 0.36, 0.26, 8); if (g > 0.5) { pushCylinder(op, x + 0.10, cy + h * 0.62, z, 0.05, 0.02, h * 0.5, 0.50, 0.36, 0.26, 6); }
+    const R = 0.16 + g * 0.46, puffs = [[0, h + R * 0.75, 0, 1], [R * 0.72, h + R * 0.35, R * 0.18, 0.74], [-R * 0.70, h + R * 0.42, -R * 0.22, 0.76], [R * 0.06, h + R * 0.34, -R * 0.74, 0.70], [-R * 0.10, h + R * 0.30, R * 0.74, 0.72]];
+    puffs.forEach(([a, b, d, k], i) => { const m = 0.92 + i * 0.04; pushSphere(op, x + a, cy + b, z + d, R * k, R * k * 0.86, R * k, leaf[0] * m, leaf[1] * m, leaf[2] * m, 7, 10, 0, 1); if (cold) pushSphere(op, x + a, cy + b + R * k * 0.30, z + d, R * k * 0.84, R * k * 0.64, R * k * 0.84, 0.95, 0.97, 1, 6, 10, 0, 1); });
+    if (blossom) for (let i = 0; i < 12; i++) { const a = i * 2.4, u = 0.2 + (i % 4) * 0.22; pushSphere(op, x + Math.cos(a) * R * 1.42, cy + h + R * u, z + Math.sin(a) * R * 1.42, 0.06, 0.05, 0.06, A[0], A[1], A[2], 4, 6, 0.1, 1); }
+    const n = Math.max(0, c.stage - def.days + 1); for (let i = 0; i < n * 4; i++) { const a = i * 2.4 + 1.2, v = 0.05 + (i % 3) * 0.32, q = R * (1.5 - (i % 3) * 0.12); pushSphere(op, x + Math.cos(a) * q, cy + h + R * v, z + Math.sin(a) * q, 0.115, 0.12, 0.115, C[0], C[1], C[2], 6, 9, 0.12, 1); } return;
+  }
   const leafy = (n, r, h, w) => { for (let i = 0; i < n; i++) { const a = i * 6.283 / n; pushSphere(op, x + Math.cos(a) * r, cy + h, z + Math.sin(a) * r, w, w * 0.45, w * 0.75, L[0], L[1], L[2], 4, 6, 0, 2); } };
   if (c.stage === 0) { pushSphere(op, cx+0.36, cy+0.05, cz+0.38, 0.08, 0.05, 0.08, 0.88, 0.76, 0.46, 4, 6); pushSphere(op, cx+0.62, cy+0.05, cz+0.60, 0.08, 0.05, 0.08, 0.88, 0.76, 0.46, 4, 6); return; }
   if (def.shape === 'stalk' || def.shape === 'vine') {
@@ -1030,9 +1041,11 @@ let sharp = 2;
 
 // Call after crops, the season or the festival change. Blocks redraw themselves.
 let seasonShown = -1, festivalShown = null, cropChunks = new Set();
+const treeSpots = new Map();         // the cells a fruit tree fills, so any part of it can be tapped
 function rebuildWorldMesh() {
   if (seasonShown !== viewSeasonIdx()) { seasonShown = viewSeasonIdx(); festivalShown = null; uploadAtlas(); buildTreeShapes(); terrain.allDecorChanged(); }
   if (festivalShown !== state.festivalActive) { festivalShown = state.festivalActive; buildHomeMesh(); }
+  treeSpots.clear(); for (const [k, c] of crops) if (isTree(c.id)) { const [x, y, z] = k.split(',').map(Number); for (let u = 0; u < (c.stage < 3 ? 1 : 3); u++) treeSpots.set(`${x},${y + u},${z}`, y); }
   const now = new Set(); for (const k of crops.keys()) { const [x, , z] = k.split(','); now.add((x >> 4) + ',' + (z >> 4)); }
   for (const k of new Set([...now, ...cropChunks])) { const [cx, cz] = k.split(',').map(Number); terrain.decorChanged(cx * 16, cz * 16); }
   cropChunks = now;
@@ -1106,7 +1119,7 @@ function intoRoom(ray) {
 }
 
 const REACH = 6.8;
-function toolWantsWater() { const id = currentSlot().id; return id === 'water' || id === 'rod'; }
+function toolWantsWater() { const id = currentSlot().id; return id === 'water' || id === 'rod' || id === 'traps'; }
 
 // Walks along a line, cell by cell, to the first block (or crop) in the way
 function castRay(o, d, maxT, stopAtWater) {
@@ -1119,6 +1132,7 @@ function castRay(o, d, maxT, stopAtWater) {
     if (b !== B.AIR && (b !== B.WATER || stopAtWater)) return { x, y, z, nx, ny, nz, t, block: b };
     const under = getBlock(x, y - 1, z);
     if ((under === B.TILLED || under === B.WET_TILLED) && crops.has(`${x},${y},${z}`)) return { x, y, z, nx, ny, nz, t, block: b, crop: true };
+    if (treeSpots.size) { const base = treeSpots.get(`${x},${y},${z}`); if (base !== undefined) return { x, y: base, z, nx, ny, nz, t, block: 0, crop: true }; }
     if (tx < ty && tx < tz) { x += sx; t = tx; tx += ix; nx = -sx; ny = 0; nz = 0; }
     else if (ty < tz) { y += sy; t = ty; ty += iy; nx = 0; ny = -sy; nz = 0; }
     else { z += sz; t = tz; tz += iz; nx = 0; ny = 0; nz = -sz; }
@@ -1208,7 +1222,7 @@ function keep(r) {
   if (got.inv && got.inv.seeds) life.sortSeeds();
 }
 // Blocks redraw themselves, but crops, seasons and festivals need asking
-function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o) terrain.decorChanged(10, 7); if (d.w || d.j) life.hall.news(); for (const [k] of d.r || []) { const [x, , z] = k.split(',').map(Number); terrain.decorChanged(x, z); } }
+function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o) terrain.decorChanged(10, 7); if (d.w || d.j) life.hall.news(); if (d.y || d.a) for (const s of valley.sheds) terrain.decorChanged(s.x + 2, s.z + 2); if (d.y || d.a) for (const s of valley.sheds) for (const c of shedBlocks(s)) if (c[3] === B.NESTBOX) terrain.decorChanged(c[0], c[2]); for (const [k] of d.r || []) { const [x, , z] = k.split(',').map(Number); terrain.decorChanged(x, z); } }
 
 function putInHouse() { const [, d] = houseSize(valley.home.lv); Object.assign(player, { x: HOUSE_X + 4, y: HOUSE_Y + 0.001, z: HOUSE_Z + d - 1.3, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, faceTo: 0, pitch: -0.42, onGround: true, camY: null, seen: null, cam: null }); }
 // A quick dip to dark while you go from one place to another
@@ -1314,7 +1328,7 @@ const getPackCount = () => Object.values(state.inv.pack).reduce((a, b) => a + b,
 
 const HOE = '<svg viewBox="0 0 24 24" class="w-6 h-6 sm:w-7 sm:h-7" aria-hidden="true"><path d="M4.2 20.8 16.6 6.2" stroke="#c98f56" stroke-width="2.6" stroke-linecap="round"/><path d="M13.2 3.2c3.4-.9 6.6.5 7.9 3.4.5 1.2.5 2.6 0 4.2l-1.7-.5c.2-2.2-1-3.6-3.6-3.8z" fill="#cfd6de" stroke="#8d97a5" stroke-width=".8" stroke-linejoin="round"/></svg>';
 function getHotbarSlots() {
-  const tier = (lv) => ['', 'Iron', 'Copper', 'Gold'][lv], crop = CROPS[state.life.seed], seeds = state.inv[seedKey(state.life.seed)] || 0, now = crop.season === state.seasonIdx;
+  const tier = (lv) => ['', 'Iron', 'Copper', 'Gold'][lv], crop = CROPS[state.life.seed], seeds = state.inv[seedKey(state.life.seed)] || 0, now = crop.season === state.seasonIdx || crop.tree;
   const base = [
     { id: 'walk',  icon: '👣', name: 'Just walking', badge: '', hint: 'Tap anywhere to walk there' },
     { id: 'hoe',   icon: HOE, name: 'Iron Hoe', badge: '', hint: 'Tap grass to make a garden bed' },
@@ -1322,12 +1336,12 @@ function getHotbarSlots() {
     { id: 'pick',  icon: '⛏️', name: `${tier(state.tools.pickLevel)} Pickaxe`, badge: '', hint: 'Hold on anything to dig. Chops trees too' },
     { id: 'rod',   icon: '🎣', name: ['', 'Bamboo Rod', 'Cedar Rod', 'Silver Rod'][state.tools.rodLevel], badge: '', hint: 'Tap water to cast' },
     { id: 'net',   icon: '🥅', name: ['', 'String Net', 'Silk Net', 'Moonsilk Net'][state.tools.netLevel], badge: '', hint: 'You tiptoe with the net out. Tap a bug to catch it' },
-    { id: 'seeds', icon: seeds ? crop.icon : '🌱', name: seeds ? `${crop.name} Seeds` : 'Seeds', badge: String(seeds), hint: seeds ? (now ? 'Tap a bed. Tap again to switch' : `Grows in ${SEASONS[crop.season].name}, or under glass. Tap again to switch`) : 'Tap again to pick or buy seeds' }
+    { id: 'seeds', icon: seeds ? crop.icon : '🌱', name: seeds ? `${crop.name} ${crop.tree ? 'Sapling' : 'Seeds'}` : 'Seeds', badge: String(seeds), hint: seeds ? (crop.tree ? 'Tap open grass, with room around it' : now ? 'Tap a bed. Tap again to switch' : `Grows in ${SEASONS[crop.season].name}, or under glass. Tap again to switch`) : 'Tap again to pick or buy seeds' }
   ];
   for (const k of Object.keys(BUILDS)) if (state.inv[k] > 0) base.push({ id: k, icon: SUPPLIES[k][0], name: SUPPLIES[k][1], badge: String(state.inv[k]), hint: HINTS[k] || 'Tap to place it' });
   return base;
 }
-const HINTS = { planks: 'Build walls and floors. Stack like stairs for a roof', cobble: 'Paths and stone walls', dirt: 'Fills holes. Grass grows back on it', glass: 'Windows, or over a bed to grow anything any time', torches: 'Lights up caves and paths', sprinklers: 'Waters the 8 beds around it', beehives: 'Honey every morning', scarecrows: 'Doubles crops within 3 steps', kegs: 'Turns food into brews overnight', coops: 'One more egg and wool a day', chests: 'Holds anything. Friends who can build can use it', campfires: 'Cook anywhere', fences: 'Joins up by itself' };
+const HINTS = { planks: 'Build walls and floors. Stack like stairs for a roof', cobble: 'Paths and stone walls', dirt: 'Fills holes. Grass grows back on it', glass: 'Windows, or over a bed to grow anything any time', torches: 'Lights up caves and paths', sprinklers: 'Waters the 8 beds around it', sprinklers2: 'Waters 5 by 5, the 24 beds around it', sprinklers3: 'Waters 7 by 7, the 48 beds around it', traps: 'Tap the river or the pond. Fish by morning', beehives: 'Honey every morning', scarecrows: 'Doubles crops within 3 steps', kegs: 'Turns food into brews overnight', coops: 'One more egg and wool a day', chests: 'Holds anything. Friends who can build can use it', campfires: 'Cook anywhere', fences: 'Joins up by itself' };
 
 // The chosen item is remembered by name, so it stays put when others come and go
 function currentSlot() {
@@ -1347,7 +1361,7 @@ function showToast(msg, tone = 'info') {
 
 // Fishing: cast, wait for the bite, tap, then hold to lift the green bar and let go to drop it
 const fishOverlay = document.getElementById('fish-overlay'), btnReel = document.getElementById('btn-reel'), reelBox = document.getElementById('reel');
-function waterKind(x, z) { const w = placeOf(x, z); if (w === 'burrow') return 'cave'; if (w === 'cove') return 'cove'; if (x >= 3 && x <= 10 && z >= 24 && z <= 31) return 'pond'; return Math.hypot(x - 18, z - 18) < 48 ? 'river' : 'wild'; }
+const waterKind = waterAt;
 function pickFish(where) {
   const h = state.timeMinutes / 60, lv = life.level('fish'), pool = Object.entries(FISH).filter(([, f]) => f.where.includes(where) && (!f.when || f.when.includes(state.seasonIdx)) && (!f.rain || raining()) && (!f.level || lv >= f.level) && (!f.hours || (f.hours[0] < f.hours[1] ? h >= f.hours[0] && h < f.hours[1] : h >= f.hours[0] || h < f.hours[1])));
   let at = Math.random() * pool.reduce((a, [, f]) => a + f.odds, 0); for (const [k, f] of pool) { at -= f.odds; if (at <= 0) return k; } return 'boot';
@@ -1439,6 +1453,10 @@ function interactBeehive(x, y, z) {
   act({ t: 'hive', x, y, z }, { now() { playSfx('harvest'); spawnBurst(x+0.5, y+0.8, z+0.5, [1.0, 0.84, 0.24], 14); }, done() { showToast('Collected 🍯 Wildflower Honey! (90g, or cook Honey Glazed Feast!)', 'gold'); } });
 }
 
+function emptyTrap(x, y, z) {
+  const t = valley.traps.get(`${x},${y},${z}`); if (!t || !t.item) { showToast('Nothing yet. It fills up overnight.', 'info'); return; }
+  act({ t: 'trap', x, y, z }, { now() { playSfx('splash'); spawnBurst(x+0.5, y+0.2, z+0.5, [0.7,0.94,1.0], 12); }, done(r) { showToast(`${r.said || `+${r.n} ${item(r.item).name}`} from the trap`, 'good'); life.event('trapfish', r.item, r.n); life.learn('fish', 5); } });
+}
 function interactAnimal(ani) {
   playSfx('pet');
   if (ani.pettedToday && !ani.readyDrop) { showToast(`${ani.name} is cozy and content today!`, 'info'); return; }
@@ -1465,10 +1483,12 @@ function harvestCropAt(x, y, z) {
   const c = crops.get(`${x},${y},${z}`); if (!c) return false;
   if (c.giant || c.of) { heave(...(c.of ? c.of.split(',').map(Number) : [x, y, z])); return true; }
   const def = CROPS[c.id];
-  if (c.stage < def.days) { showToast(CROPS[c.id].season !== state.seasonIdx && !valley.underGlass(x, y, z) ? `${def.name} is waiting for ${SEASONS[def.season].name}. Glass overhead would help.` : `${def.name}: ${def.days - c.stage} more watered day${def.days - c.stage > 1 ? 's' : ''}`, 'info'); return true; }
+  if (c.stage < def.days) {
+    if (def.tree) { showToast(c.stage < def.days - 1 ? `${def.name} tree: ${def.days - 1 - c.stage} more night${def.days - c.stage > 2 ? 's' : ''} to grow. It needs no water.` : def.seasons.includes(state.seasonIdx) ? 'Fruit by morning.' : `It fruits in ${def.seasons.map(q => SEASONS[q].name).join(' and ')}.`, 'info'); return true; }
+    showToast(CROPS[c.id].season !== state.seasonIdx && !valley.underGlass(x, y, z) ? `${def.name} is waiting for ${SEASONS[def.season].name}. Glass overhead would help.` : `${def.name}: ${def.days - c.stage} more watered day${def.days - c.stage > 1 ? 's' : ''}`, 'info'); return true; }
   act({ t: 'harvest', x, y, z }, {
     now() { playSfx('harvest'); spawnBurst(x+0.5, y+0.4, z+0.5, def.body, 14); },
-    done(r) { state.stats.harvested += r.n; showToast((r.said || `+${r.n} ${def.icon} ${def.name}`) + (r.n > 1 ? ' (scarecrow doubled it!)' : ''), 'good'); life.event('harvest', c.id, r.n); if (def.shape === 'bush' || c.id === 'duskgrape') life.event('harvestberry', c.id, r.n); life.learn('farm', (9 + def.sell / 9) * (r.n > 1 ? 1.4 : 1)); }
+    done(r) { state.stats.harvested += r.n; showToast((r.said || `+${r.n} ${def.icon} ${def.name}`) + (r.n > 1 && !r.tree ? ' (scarecrow doubled it!)' : ''), 'good'); life.event('harvest', c.id, r.n); if (def.shape === 'bush' || c.id === 'duskgrape') life.event('harvestberry', c.id, r.n); life.learn('farm', (9 + def.sell / 9) * (r.n > 1 ? 1.4 : 1)); }
   });
   return true;
 }
@@ -1521,9 +1541,10 @@ function interactTarget(hit, secondaryBreak = false) {
 
   // The plant sits in front of its soil, so a watering tap on a growing crop goes to the bed below it
   const tappedCrop = hit.type === 'crop' ? crops.get(`${x},${y},${z}`) : null;
-  const wateringCrop = !!tappedCrop && !secondaryBreak && slot.id === 'water' && tappedCrop.stage < CROPS[tappedCrop.id].days;
+  const wateringCrop = !!tappedCrop && !secondaryBreak && slot.id === 'water' && !isTree(tappedCrop.id) && tappedCrop.stage < CROPS[tappedCrop.id].days;
   if (wateringCrop) { y -= 1; block = getBlock(x, y, z); }
 
+  if (tappedCrop && isTree(tappedCrop.id) && (slot.id === 'pick' || secondaryBreak)) { digBlock(x, y - 1, z, getBlock(x, y - 1, z)); return; }
   if (hit.type === 'crop' && !wateringCrop && harvestCropAt(x, y, z)) return;
   if (crops.has(`${x},${y+1},${z}`)) {
     const cAbove = crops.get(`${x},${y+1},${z}`);
@@ -1545,7 +1566,7 @@ function interactTarget(hit, secondaryBreak = false) {
     if (SEATS.has(block)) { sitOn(x, y, z); return; }
     if (block === B.DOOR) { if (state.indoor) exitFarmhouse(); else enterFarmhouse(); return; }
     if (block === B.FURNACE) { life.screens.shop('tools'); return; }
-    if (block === B.KEG) { interactKeg(x, y, z); return; }
+    if (block === B.KEG) { interactKeg(x, y, z); return; } if (block === B.TRAP) { emptyTrap(x, y, z); return; } if (block === B.NESTBOX) { const s = valley.sheds.find(q => shedBlocks(q).some(c => c[3] === B.NESTBOX && c[0] === x && c[2] === z)); if (s) life.screens.shed(s.id); return; }
     if (block === B.BEEHIVE) { interactBeehive(x, y, z); return; }
     if (block === B.FESTIVAL_BOOTH) { openFestivalModal(); return; }
     if (block === B.CHEST) { openChestModal(x, y, z); return; }
@@ -1580,6 +1601,10 @@ function interactTarget(hit, secondaryBreak = false) {
     return;
   }
 
+  if (slot.id === 'seeds' && isTree(state.life.seed) && state.inv[seedKey(state.life.seed)] > 0) {
+    if (block !== B.GRASS && block !== B.DIRT) { showToast('Saplings go in open grass.', 'info'); return; } const seed = state.life.seed, key = seedKey(seed), crop = CROPS[seed];
+    act({ t: 'plant', x, y, z, i: seed }, { pay: (k) => { state.inv[key] -= k; }, now() { playSfx('till'); spawnBurst(x+0.5, y+1.2, z+0.5, [0.45,0.85,0.35], 12); }, done() { life.event('plant', seed); life.learn('farm', 12); showToast(`Planted a ${crop.name} tree ${crop.icon} Fruit in ${crop.days} nights, in season.`, 'good'); } }); return;
+  }
   if (slot.id === 'seeds') {
     if (block === B.TILLED || block === B.WET_TILLED) {
       const cy = y+1, seed = state.life.seed, key = seedKey(seed), crop = CROPS[seed];
@@ -1597,7 +1622,7 @@ function interactTarget(hit, secondaryBreak = false) {
   if (pm) {
     pm.key = slot.id; const id = BUILDS[pm.key], home = FURNITURE.has(id);
     if (state.inv[pm.key] <= 0) { showToast(`Out of ${slot.name}!`, 'warn'); return; }
-    const px = x+nx, py = y+ny, pz = z+nz;
+    let px = x+nx, py = y+ny, pz = z+nz; if (id === B.TRAP) { if (block !== B.WATER) { showToast(whyText('dry'), 'info'); return; } px = x; py = y + 1; pz = z; }
     if (!world.canEdit(px, py, pz) || (getBlock(px, py, pz) !== B.AIR && getBlock(px, py, pz) !== B.WATER) || crops.has(`${px},${py},${pz}`)) return;
     const inWay = (p) => !NON_SOLID_BLOCKS.has(id) && Math.abs((px+0.5)-p.x) < 0.8 && Math.abs((pz+0.5)-p.z) < 0.8 && py + 1 > p.y + 0.05 && py < p.y + 1.7;
     if (inWay(player)) { showToast('Step back slightly to place that!', 'info'); return; }
@@ -1606,7 +1631,7 @@ function interactTarget(hit, secondaryBreak = false) {
       pay: (k) => { state.inv[pm.key] -= k; }, now() { playSfx('place'); spawnBurst(px+0.5, py+0.5, pz+0.5, pm.col, 8); },
       done(r) {
         state.stats.placedBlocks++; if (home) life.event('decor', pm.key);
-        if (id === B.SPRINKLER) showToast(`💦 Placed Copper Sprinkler! Auto-watered ${r.n} bed${r.n===1?'':'s'}!`, 'good');
+        if (SPRAYS[id]) showToast(`💦 Watered ${r.n} bed${r.n===1?'':'s'}, and will every morning.`, 'good');
         else if (r.covers) { state.stats.greenhouseCrops++; showToast('Conservatory Glass placed above crop! Winter-proofed.', 'good'); }
         else if (pm.say) showToast(pm.say, 'good');
       }
@@ -1616,7 +1641,7 @@ function interactTarget(hit, secondaryBreak = false) {
 const FURNITURE = new Set([B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.TROPHY, B.SHELLLAMP, B.ANCHOR]);
 const SEATS = new Set([B.CHAIR, B.BENCH, B.SOFA]);
 const PUT_DOWN = {
-  planks: { col: [0.82, 0.62, 0.38] }, dirt: { col: [0.60, 0.43, 0.29] }, sand: { col: [0.88, 0.80, 0.60] }, cobble: { col: [0.76, 0.72, 0.66] }, glass: { col: [0.76, 0.93, 0.98] }, sprinklers: { col: [0.92, 0.64, 0.30] },
+  planks: { col: [0.82, 0.62, 0.38] }, dirt: { col: [0.60, 0.43, 0.29] }, sand: { col: [0.88, 0.80, 0.60] }, cobble: { col: [0.76, 0.72, 0.66] }, glass: { col: [0.76, 0.93, 0.98] }, sprinklers: { col: [0.92, 0.64, 0.30] }, sprinklers2: { col: [0.70, 0.74, 0.80] }, sprinklers3: { col: [0.98, 0.80, 0.30] }, traps: { col: [0.7, 0.94, 1.0], say: 'Set! Come back in the morning.' },
   beehives: { col: [1.0, 0.84, 0.32], say: 'The bees are moving in. Honey every morning!' }, scarecrows: { col: [0.92, 0.78, 0.42], say: 'Crops within 3 steps now come in twos!' }, kegs: { col: [0.72, 0.48, 0.24], say: 'Tap the keg to brew something.' },
   coops: { col: [0.92, 0.44, 0.36], say: 'The animals approve. One more egg and wool a day!' }, torches: { col: [1.0, 0.86, 0.36] }, chests: { col: [0.86, 0.62, 0.40], say: 'Tap the chest to put things in.' }
 };
@@ -1637,6 +1662,7 @@ function digBlock(x, y, z, block) {
       if (ore) { state.stats.minedOres++; showToast(`+${r.got.pack[ore[0]]} ${ore[1]}`, 'gold'); life.event('ore', ore[0]); life.learn('mine', 9); }
       else if (r.note === 'tree') { showToast('Timber! +4 Cedar Planks', 'good'); life.learn('forage', 5); }
       else if (r.block === B.STONE || r.block === B.DEEPSTONE) { life.learn('mine', 1.5); treasure(x, y, z); }
+      else if (r.note === 'sapling') showToast('Dug up the tree. The sapling is in your bag, to plant somewhere else.', 'good');
       else if (r.note === 'honey') showToast('Packed up the Beehive and saved its 🍯 Wildflower Honey!', 'good');
       else if (r.note === 'brew') { state.stats.brewed++; showToast('Packed up the Keg and saved its 🍾 Artisan Reserve!', 'good'); }
       else if (r.note === 'unbrew') { const [k] = Object.keys(r.got.pack); showToast(`Packed up the keg. Your ${item(k).name} is back in your bag.`, 'info'); }
@@ -1662,7 +1688,7 @@ function newDayForMe() {
   state.festivalEnteredToday = false; state.festivalTreatToday = false; state.energy = Math.max(state.energy, life.maxFocus()); state.seenDay = state.day; life.morning(); wildNow = []; wildWait = 0;
 }
 function morning(report) { const under = state.place === 'burrow'; if (under) toMine(); morningNews(report); if (under) showToast('The Burrow shifts overnight, so you\'re back in the mine.', 'info'); }
-function morningNews({ grown, watered, kegs: brews, honey, frosted, rain, dew }) {
+function morningNews({ traps, fruit, grown, watered, kegs: brews, honey, frosted, rain, dew }) {
   stopFishing(); newDayForMe();
   rebuildWorldMesh(); playSfx(state.festivalActive ? 'festival' : 'sleep');
   const s = SEASONS[state.seasonIdx];
@@ -1672,6 +1698,7 @@ function morningNews({ grown, watered, kegs: brews, honey, frosted, rain, dew })
     if (rain) msg += ' 🌧️ It\'s raining, so the garden\'s watered!';
     if (grown > 0) msg += ` ${grown} crop${grown>1?'s':''} grew.`; if (dew) msg += ` 💧 The Old Turnip watered ${dew}.`;
     if (watered > 0) msg += ` 💦 ${watered} auto-watered!`;
+    if (fruit) msg += ` 🍎 Fresh fruit on ${fruit} tree${fruit > 1 ? 's' : ''}.`; if (traps) msg += ` 🪤 ${traps} trap${traps > 1 ? 's' : ''} full.`;
     if (brews > 0) msg += ` 🍾 Keg ready!`;
     if (honey > 0) msg += ` 🍯 Honey ready!`;
     if (frosted > 0) msg += ` (${frosted} waiting for their season)`;
@@ -1747,7 +1774,7 @@ const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
   scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
-  me: () => link ? link.my : 'You', badge(n) { const b = document.getElementById('town-badge'); b.textContent = n; b.classList.toggle('hidden', !n); },
+  placeShed: (k) => startPlacing(k), me: () => link ? link.my : 'You', badge(n) { const b = document.getElementById('town-badge'); b.textContent = n; b.classList.toggle('hidden', !n); },
   person: (uid) => link && link.people.get(uid), emote: doEmote, walkTo: (q) => walkFar({ x: q.at[0], z: q.at[2], label: q.name, who: { find: () => q.at ? { x: q.at[0], z: q.at[2] } : null } }),
   floor: goFloor, ate() { if (hearts < MAX_HP && state.place === 'burrow') { hearts = Math.min(MAX_HP, hearts + 2); drawHearts(); } },
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
@@ -1855,13 +1882,27 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---- tap to move
 // Would a tap here do something with what you're holding? If not, it means "walk there"
-const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.RADISH, B.PLANS, B.GUESTBOOK, B.CHAIR, B.BENCH, B.SOFA]);
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.RADISH, B.PLANS, B.GUESTBOOK, B.TRAP, B.NESTBOX, B.CHAIR, B.BENCH, B.SOFA]);
 function useful(hit) {
   if (hit.type !== 'block' && hit.type !== 'crop') return true;
   const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
   if (OPENS.has(block) || (c && c.stage >= CROPS[c.id].days)) return true; if (touchMineMode || id === 'pick') return true;
   if (id === 'hoe') return (block === B.GRASS || block === B.DIRT) && getBlock(x, y + 1, z) === B.AIR; if (id === 'water') return bed || hit.type === 'crop' || block === B.WATER;
-  if (id === 'seeds') return bed; if (id === 'rod') return block === B.WATER; return id !== 'walk' && id !== 'net';
+  if (id === 'traps') return block === B.WATER; if (id === 'seeds') return isTree(state.life.seed) ? (block === B.GRASS || block === B.DIRT) && getBlock(x, y + 1, z) === B.AIR : bed; if (id === 'rod') return block === B.WATER; return id !== 'walk' && id !== 'net';
+}
+// Choosing where a coop or barn goes: its outline walks ahead of you, green where it fits
+let placing = null; const placeBox = document.getElementById('placing');
+function startPlacing(k) { closeModal(); stopFishing(); placing = { k, ok: false }; placeBox.classList.remove('hidden'); document.getElementById('placing-text').textContent = `Walk to where you want the ${SHEDS[k].name.toLowerCase()}. The door faces you.`; }
+function stopPlacing() { placing = null; placeBox.classList.add('hidden'); }
+document.getElementById('placing-no').addEventListener('click', stopPlacing);
+document.getElementById('placing-yes').addEventListener('click', () => {
+  if (!placing) return; const { k, at, why } = placing; if (why) { showToast(whyText(why), 'warn'); return; } const use = life.plan(Object.fromEntries(Object.entries(SHEDS[k].needs).filter(([q]) => q !== '$'))), gold = SHEDS[k].needs.$; if (!use || state.gold < gold) { showToast('You need a few more things for that.', 'warn'); stopPlacing(); return; }
+  act({ t: 'shed', k, x: at.x, y: at.y, z: at.z, r: at.r }, { pay: (s) => { state.gold -= s * gold; if (s > 0) life.spend(use); else for (const [q, n] of Object.entries(use)) life.supply(q, n); }, now() { playSfx('festival'); spawnBurst(at.x + 2.5, at.y + 1.5, at.z + 2.5, [0.9, 0.8, 0.6], 40); }, done() { banner(SHEDS[k].icon, `A new ${SHEDS[k].name.toLowerCase()}!`, 'Eight animals can live here. Tap the basket by the door each morning.'); life.event('shed', k, 1); life.learn('craft', 60); } }); stopPlacing();
+});
+function drawPlacing(dyn) {
+  if (state.place !== 'valley') { stopPlacing(); return; } const at = shedAhead(placing.k, player.x, player.z, player.faceTo ?? player.yaw), fit = valley.shedFits(placing.k, at.x, at.z, at.r), [w, d] = shedSize(placing.k, at.r), c = fit.ok ? [0.36, 0.95, 0.46] : [1, 0.36, 0.30];
+  const y = fit.y || Math.floor(player.y + 0.05); placing.at = { ...at, y }; placing.why = fit.ok ? null : fit.why; const said = fit.ok ? `The door of your ${SHEDS[placing.k].name.toLowerCase()} faces you. Happy with it here?` : `${whyText(fit.why)}`; if (said !== placing.said) document.getElementById('placing-text').textContent = placing.said = said; const b = document.getElementById('placing-yes'); b.style.opacity = fit.ok ? 1 : 0.5; for (const h of [0.04, 1.4]) for (const [x0, z0, x1, z1] of [[0, 0, w, 0.12], [0, d - 0.12, w, d], [0, 0, 0.12, d], [w - 0.12, 0, w, d]]) pushBox(dyn, at.x + x0, y + h, at.z + z0, at.x + x1, y + h + 0.08, at.z + z1, T.WHITE, ...c, 0.7); for (const [a, e] of [[0, 0], [w - 0.12, 0], [0, d - 0.12], [w - 0.12, d - 0.12]]) pushBox(dyn, at.x + a, y, at.z + e, at.x + a + 0.12, y + 1.45, at.z + e + 0.12, T.WHITE, ...c, 0.7);
+  const [hx, hz] = yardOf({ k: placing.k, x: at.x, z: at.z, r: at.r }); pushSphere(dyn, hx, y + 0.2, hz, 0.16, 0.16, 0.16, ...c, 6, 9, 0.7);
 }
 let trip = null;                         // where you're walking to: way (steps), goal, then (what to do on arrival)
 const feet = () => { let y = Math.floor(player.y + 0.05); const x = Math.floor(player.x), z = Math.floor(player.z); for (let n = 0; n < 12 && !solidBlock(x, y - 1, z); n++) y--; return [x, y, z]; };
@@ -2074,9 +2115,9 @@ function roam(who, n, hx, hz, rx, rz) {
   n = n % 1000000; if (hash3(n, who, 1, 5) < 0.4) n--;                      // sometimes just stay put
   const a = hash3(n, who, 2, 5) * Math.PI * 2, r = 0.35 + 0.65 * hash3(n, who, 3, 5); return [hx + Math.cos(a) * rx * r, hz + Math.sin(a) * rz * r];
 }
-function wander(who, id, t, turn, hx, hz, rx, rz, speed) {
+function wander(who, id, t, turn, hx, hz, rx, rz, speed, hy = 9) {
   const [gx, gz] = roam(id, Math.floor(t / turn + id * 0.37), hx, hz, rx, rz), dx = gx - who.x, dz = gz - who.z, d = Math.hypot(dx, dz);
-  if (d > 9) { const y = footingAt(gx, gz, 9); if (y !== null) { who.x = gx; who.z = gz; who.y = y; } }
+  if (d > 9 || (hy !== 9 && Math.abs(who.y - hy) > 3)) { const y = footingAt(gx, gz, hy); if (y !== null) { who.x = gx; who.z = gz; who.y = y; } }
   if (d < 0.08) { who.vx = 0; who.vz = 0; return; }
   const v = Math.min(speed, d * 4); who.vx = dx / d * v; who.vz = dz / d * v; who.yaw = Math.atan2(-who.vx, -who.vz);
 }
@@ -2166,8 +2207,8 @@ function updateSimulation(dt) {
   music.set({ on: !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
   for (const ani of state.animals) {
     const n = Number(ani.id.slice(1)) % 1000 || 7;
-    const k = ANIMALS[ani.kind] || ANIMALS.sheep, [hx, hz, rx, rz] = k.roams; if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), hx, hz, rx, rz); Object.assign(ani, { x: at[0], y: 9, z: at[1], vx: 0, vz: 0, yaw: n, look: n % k.looks, walk: 0, go: 0 }); }
-    wander(ani, 100 + n, t, 3.4, hx, hz, rx, rz, k.speed); const paddle = (x, z) => getBlock(Math.floor(x), 8, Math.floor(z)) === B.WATER && getBlock(Math.floor(x), 9, Math.floor(z)) === B.AIR; ani.swim = !!k.swims && paddle(ani.x, ani.z);
+    const k = ANIMALS[ani.kind] || ANIMALS.sheep, shed = ani.home && valley.sheds.find(q => q.id === ani.home), [hx, hz, rx, rz] = shed ? [...yardOf(shed), 1.9, 1.9] : k.roams, hy = shed ? shed.y : 9; if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), hx, hz, rx, rz); Object.assign(ani, { x: at[0], y: hy, z: at[1], vx: 0, vz: 0, yaw: n, look: n % k.looks, walk: 0, go: 0 }); }
+    wander(ani, 100 + n, t, 3.4, hx, hz, rx, rz, k.speed, hy); const paddle = (x, z) => getBlock(Math.floor(x), 8, Math.floor(z)) === B.WATER && getBlock(Math.floor(x), 9, Math.floor(z)) === B.AIR; ani.swim = !!k.swims && paddle(ani.x, ani.z);
     if (k.swims && paddle(ani.x + ani.vx * dt, ani.z + ani.vz * dt)) { ani.x += ani.vx * dt; ani.z += ani.vz * dt; ani.y += (8.92 - ani.y) * Math.min(1, dt * 8); } else walkTo(ani, dt, (x, z) => Math.abs(x - hx) < rx + 0.8 && Math.abs(z - hz) < rz + 0.8);
     const v = Math.hypot(ani.vx, ani.vz); ani.go += ((v > 0.05 ? 1 : 0) - ani.go) * Math.min(1, dt * 8); ani.walk += dt * v * 9;
   }
@@ -2442,13 +2483,14 @@ function renderFrame(now) {
       if (player.gliding) pushGlider(dyn, player.x, player.seen, player.z, player.face ?? player.yaw, tSec);
       shadeFrom(dyn, from, player.x, player.y + 1, player.z);
     }
-    if (nearHome) for (const ani of state.animals) if (close(ani, 50) && inView(ani)) drawCritter(dynAlpha, ANIMALS[ani.kind] ? ani.kind : 'sheep', ani.look || 0, ani.x, ani.swim ? ani.y : groundAt(world, ani.x, ani.y, ani.z), ani.z, ani.yaw, { walk: ani.walk, go: ani.go, t: tSec + (ani.look || 0) * 3 + ani.id.charCodeAt(1) * 1.7, swim: ani.swim }, 1, lightShade(ani.x, ani.y + 1, ani.z), ani.swim ? 0 : ({ cow: .75, sheep: .56, goat: .5 })[ani.kind] || .3);
+    if (outside) for (const ani of state.animals) if (close(ani, 50) && inView(ani)) drawCritter(dynAlpha, ANIMALS[ani.kind] ? ani.kind : 'sheep', ani.look || 0, ani.x, ani.swim ? ani.y : groundAt(world, ani.x, ani.y, ani.z), ani.z, ani.yaw, { walk: ani.walk, go: ani.go, t: tSec + (ani.look || 0) * 3 + ani.id.charCodeAt(1) * 1.7, swim: ani.swim }, 1, lightShade(ani.x, ani.y + 1, ani.z), ani.swim ? 0 : ({ cow: .75, sheep: .56, goat: .5 })[ani.kind] || .3);
     for (const [k, q] of pets) if (!paused && close(q, 40) && inView(q)) drawCritter(dynAlpha, q.look.kind, q.look.col, q.x, q.y, q.z, q.yaw, { walk: q.walk, go: q.go, t: tSec + k, sit: q.wet ? 0 : q.sit, happy: q.happy > 0 }, 1.12, lightShade(q.x, q.y + 1, q.z), .34);
     if (outside) fair.draw(DRAW, dyn, dynAlpha, tSec, (kind, x, y, z, yaw, walk) => drawCritter(dynAlpha, kind, 0, x, y, z, yaw, { walk, go: 1, t: tSec }, 1.15, [1, 0], .4));
     for (const f of foesNow) if (f.alive && close(f, 26) && inView(f)) { const [a, b] = lightShade(f.x, f.y + 0.5, f.z), lit = f.flash > 0 ? 1.7 : 1; drawCritter(dynAlpha, f.kind, f.kind === 'slime' ? floorOf(f.z) % 4 : 0, f.x, f.y, f.z, f.yaw, { walk: f.walk, go: f.go, t: tSec + f.i }, 1.15, [Math.max(0.85, a) * lit, b + 0.12], .42); }
     if (nearHome) for (const sl of state.slimes) { if (!sl.alive || !close(sl, 26)) continue; pushShadowDisc(dynAlpha, sl.x, 3.0, sl.z, 0.48); const sq = 1+Math.sin(sl.phase*2)*0.08; pushSphere(dyn, sl.x, sl.y+0.32, sl.z, 0.40*sq, 0.32/sq, 0.40*sq, sl.color[0], sl.color[1], sl.color[2], 6, 9, 0.45); }
     if (outside && close({ x: 18.6, z: 25.4 }, 60)) pushBoat(dyn, 18.9, 8.62, 25.6, tSec, 0.72); if (atSea) { pushBoat(dyn, COVE_X + 51.6, 8.55, 80.5, tSec, 1.25); if (state.life.done.includes('t4')) { const lx = COVE_X + LIGHT[0] + 0.5, lz = LIGHT[1] + 0.5, y = coveAt(...LIGHT).top + 10.95; const a = tSec * 0.9; pushSphere(dyn, lx, y, lz, 0.42, 0.5, 0.42, 1, 0.92, 0.62, 8, 12, 1.6); for (const q of [0, 3.1416]) pushSphere(dyn, lx + Math.cos(a + q) * 0.5, y, lz + Math.sin(a + q) * 0.5, 0.22, 0.30, 0.22, 1, 0.98, 0.84, 6, 9, 2); } }
     if (outside && close({ x: 16, z: 16 }, 60)) pushRotatingWaterwheel(dyn, 15.8, 9.45, 16.5, tSec);
+    if (placing) drawPlacing(dyn);
     for (const sp of activeSprinklers) { const a = tSec*4.5+sp.x; pushSphere(dyn, sp.x+0.5+Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5+Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); pushSphere(dyn, sp.x+0.5-Math.cos(a)*0.22, sp.y+0.56, sp.z+0.5-Math.sin(a)*0.22, 0.07, 0.06, 0.07, 0.96, 0.80, 0.34, 4, 6); }
     if (fishing.active && fishing.bobber) { const by = fishing.bobber.y + (fishing.biting ? Math.sin(tSec*24)*0.12-0.06 : Math.sin(tSec*3)*0.03); pushSphere(dyn, fishing.bobber.x, by, fishing.bobber.z, 0.13, 0.13, 0.13, 0.96, 0.24, 0.22, 5, 7, 0.3); pushSphere(dyn, fishing.bobber.x, by+0.08, fishing.bobber.z, 0.10, 0.08, 0.10, 1, 1, 1, 4, 6, 0.3); }
 
@@ -2464,7 +2506,7 @@ function renderFrame(now) {
     // Outdoor particles (seasonal petals/snow, chimney smoke, sprinkler spray, buzzing bees, festival confetti!)
     if (skyView > 0.6) for (const p of ambientParticles) if (p.y > world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1) pData.push(p.x, p.y, p.z, s.particleCol[0], s.particleCol[1], s.particleCol[2], viewSeasonIdx() === 3 ? 6.0 : 5.0);
     if (nearHome) for (const sm of smokeParticles) pData.push(sm.x, sm.y, sm.z, 0.95, 0.95, 0.97, 9.0 + (sm.y-15.5)*1.6);
-    for (const sp of activeSprinklers) for (let k = 0; k < 4; k++) { const ang = tSec*4.5+k*1.57, r = ((tSec*1.6+k*0.25)%1.0)*1.25; pData.push(sp.x+0.5+Math.cos(ang)*r, sp.y+0.58+Math.sin(r*2.4)*0.35, sp.z+0.5+Math.sin(ang)*r, 0.65, 0.90, 1.0, 5.0); }
+    for (const sp of activeSprinklers) for (let k = 0; k < 4; k++) { const ang = tSec*4.5+k*1.57, r = ((tSec*1.6+k*0.25)%1.0)*(0.25+sp.r); pData.push(sp.x+0.5+Math.cos(ang)*r, sp.y+0.58+Math.sin(r*2.4)*0.35, sp.z+0.5+Math.sin(ang)*r, 0.65, 0.90, 1.0, 5.0); }
     // Bees go out to the flowers and back
     for (const bh of activeBeehives) for (let k = 0; k < 5; k++) { const u = (tSec * 0.11 + k * 0.2 + sRand(bh.x + bh.z)) % 1, out = Math.sin(u * Math.PI) * (2.2 + k * 0.9), way = k * 1.26 + Math.floor(tSec * 0.11 + k * 0.2) * 2.1, wob = tSec * 4 + k * 2; pData.push(bh.x + 0.5 + Math.cos(way) * out + Math.cos(wob) * 0.22, bh.y + 0.75 + Math.sin(u * Math.PI) * 0.5 + Math.sin(wob * 1.3) * 0.16, bh.z + 0.5 + Math.sin(way) * out + Math.sin(wob) * 0.22, 1.0, 0.82, 0.16, 6.5); }
     if (atm.daylight < 0.72 || state.festivalActive) if (nearHome && skyView > 0.6) for (const ff of fireflies) pData.push(ff.x, ff.y+Math.sin(ff.phase)*0.3, ff.z, 1.0, 0.92, 0.48, 6.5);
@@ -2487,6 +2529,8 @@ function renderFrame(now) {
       if (pt && pt.x>-40 && pt.x<canvas.clientWidth+40 && pt.y>0 && pt.y<canvas.clientHeight)
         lblHtml += `<div class="floating-label text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/55 text-amber-100 border border-white/15" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${ANIMALS[ani.kind].icon} ${ani.name}${ani.readyDrop ? ` ${ITEMS[ANIMALS[ani.kind].gives].icon}!` : ''}</div>`;
     }
+    for (const [k, tr] of valley.traps) { if (!tr.item) continue; const [x, y, z] = k.split(',').map(Number); if (Math.hypot(x - player.x, z - player.z) > 15) continue; const pt = projectToScreen(lastVP, x+0.5, y+0.75, z+0.5, canvas.clientWidth, canvas.clientHeight); if (pt) lblHtml += `<div class="floating-label text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-300 text-slate-950 shadow" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">${item(tr.item).icon}${tr.n > 1 ? ` ×${tr.n}` : ''}</div>`; }
+    for (const s of valley.sheds) { const n = state.animals.filter(a => a.home === s.id && a.readyDrop).length, at = shedBlocks(s).find(c => c[3] === B.NESTBOX); if (!n || Math.hypot(at[0] - player.x, at[2] - player.z) > 15) continue; const pt = projectToScreen(lastVP, at[0]+0.5, at[1]+1.25, at[2]+0.5, canvas.clientWidth, canvas.clientHeight); if (pt) lblHtml += `<div class="floating-label text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow" style="left:${pt.x.toFixed(1)}px;top:${pt.y.toFixed(1)}px">🧺 ${n}</div>`; }
     for (const [kKey, keg] of kegs.entries()) {
       if (!keg.ready) continue; const [kx,ky,kz] = kKey.split(',').map(Number);
       if (Math.hypot(kx-player.x, kz-player.z) > 15) continue;
@@ -2525,7 +2569,7 @@ function renderFrame(now) {
         const def = CROPS[cropHere.id], ripe = cropHere.stage >= def.days;
         const gh = valley.underGlass(x, hoveredHit.type==='crop'?y:y+1, z);
         const sc = valley.hasNear(x, hoveredHit.type==='crop'?y:y+1, z, B.SCARECROW, 3);
-        hoverText.textContent = `${def.icon} ${def.name} (${ripe?'RIPE! Tap to Harvest':`Stage ${cropHere.stage}/${def.days}`})${gh?' • 🪟':''}${sc?' • 🌾2×':''}`;
+        if (def.tree) hoverText.textContent = `${def.icon} ${def.name} tree${ripe ? ` • ${cropHere.stage - def.days + 1} to pick` : ''}`; else hoverText.textContent = `${def.icon} ${def.name} (${ripe?'RIPE! Tap to Harvest':`Stage ${cropHere.stage}/${def.days}`})${gh?' • 🪟':''}${sc?' • 🌾2×':''}`;
       } else if (block === B.KEG) {
         const k = kegs.get(`${x},${y},${z}`);
         hoverText.textContent = k&&k.ready ? '🍾 Artisan Keg — READY! Tap to Collect (175g)' : (k&&k.item ? `🛢️ Brewing ${item(k.item).name}...` : '🛢️ Artisan Keg — Tap to Brew!');
@@ -2617,7 +2661,7 @@ const online = createOnline({
     if (!m.again && m.look) settledIn();
     if (!m.again && !m.look) creator.open({ first: true, look: state.look, done(l) { setLook(l); settledIn(); } });      // someone from before there was a character creator
   },
-  creator, leftShared() { link = null; life.back(); creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
+  creator, leftShared() { link = null; stopPlacing(); life.back(); creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
 
   // Does an action here before the server has answered
   gift: gotGift, helped: helpedBy, giveTo: (uid, name) => life.screens.hand(uid, name), guestBook: () => life.screens.book(),
@@ -2662,4 +2706,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { TOWN: PROJECTS, closeModal, settings, guide, news, ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { TOWN: PROJECTS, rebuild: rebuildWorldMesh, closeModal, settings, guide, news, ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

@@ -66,6 +66,9 @@ async def main():
             await asyncio.gather(*[G(pg, 'g.interactTarget({type:"crop",x:9,y:9,z:22,nx:0,ny:1,nz:0,block:0})') for pg in (ann, bob)]); await ann.wait_for_timeout(600)
             check('one turnip, one owner', await G(ann, 'return g.life.have("turnip")') + await G(bob, 'return g.life.have("turnip")') == t0 + 1 and not await G(ann, 'return g.crops.has("9,9,22")'))
 
+            # a coop one friend builds is there for the other, animals and all
+            await G(ann, 's.gold=900;s.inv.planks=80;s.inv.cobble=40;let q=null;for(let z=38;z<60&&!q;z++)for(let x=-6;x<50&&!q;x++){const f=g.valley.shedFits("coop",x,z,0);if(f.ok)q=[x,z,f.y]}Object.assign(P,{x:q[0]+2.5,y:q[2]+.001,z:q[1]+6});window.__q=q;'); await ann.wait_for_timeout(500); await G(ann, 'const q=window.__q;g.act({t:"shed",k:"coop",x:q[0],y:q[2],z:q[1],r:0},{})'); check('friends see your coop', await until(bob, 'g.valley.sheds.length===1&&s.animals.some(a=>a.home==="h1")&&w.getBlock(g.valley.sheds[0].x+1,g.valley.sheds[0].y,g.valley.sheds[0].z+1)===B.HAY')); await G(ann, 's.gold=200;s.inv.planks=0'); await G(ann, 'Object.assign(P,{x:11.5,y:9.001,z:23.5})')
+
             # the Old Turnip is everyone's
             await G(ann, 's.inv.pack.sunmelon=2;g.life.screens.shrine()'); await ann.click('[data-do="offer|garden|sunmelon"]'); check('gifts to the Old Turnip are shared', await until(bob, 'g.valley.shrine.garden&&g.valley.shrine.garden.sunmelon===2') and await until(ann, '!s.inv.pack.sunmelon')); await ann.click('#modal-card [data-do="close"]')
 

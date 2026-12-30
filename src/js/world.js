@@ -28,7 +28,8 @@ export const B = {
   CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
   SHRINE: 50, BOARD: 51, MAILBOX: 52, STOVE: 53, FIREPLACE: 54, SOFA: 55, PICTURE: 56, PLANT: 57, CLOCK: 58, TUB: 59,
   FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65, TROPHY: 66, SHELLLAMP: 67, RADISH: 68, ANCHOR: 69,
-  BRICK: 70, PLASTER: 71, TILE: 72, PLANS: 73, GUESTBOOK: 74, BIGCLOCK: 75
+  BRICK: 70, PLASTER: 71, TILE: 72, PLANS: 73, GUESTBOOK: 74, BIGCLOCK: 75,
+  SPRINKLER2: 76, SPRINKLER3: 77, TRAP: 78, NESTBOX: 79
 };
 
 export const CHUNK = 16;
@@ -38,7 +39,7 @@ export const WORLD_LIMIT = 512;      // the world runs from -512 to 511 in x and
 export const SEA_LEVEL = 8;          // water blocks sit at this height
 const HOME = 36;                     // the farm and town fill x and z from 0 to 35
 
-export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG, B.PICTURE]);
+export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.SPRINKLER2, B.SPRINKLER3, B.TRAP, B.RUG, B.PICTURE]);
 const table = (ids) => { const t = new Uint8Array(256); ids.forEach(i => { t[i] = 1; }); return t; };
 // Drawn as whole cubes that hide what is behind them
 export const IS_CUBE = table([B.BRICK, B.PLASTER, B.TILE, B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
@@ -49,7 +50,7 @@ export const LIGHT_SOURCE = new Uint8Array(256);
 LIGHT_SOURCE[B.TORCH] = 14; LIGHT_SOURCE[B.FURNACE] = 14; LIGHT_SOURCE[B.FESTIVAL_BOOTH] = 15; LIGHT_SOURCE[B.CAMPFIRE] = 14; LIGHT_SOURCE[B.LAMP] = 15; LIGHT_SOURCE[B.SHRINE] = 9; LIGHT_SOURCE[B.FIREPLACE] = 14; LIGHT_SOURCE[B.STOVE] = 9; LIGHT_SOURCE[B.HATCH] = 9; LIGHT_SOURCE[B.SHELLLAMP] = 14; LIGHT_SOURCE[B.FERRY] = 9; LIGHT_SOURCE[B.LADDER] = 10; LIGHT_SOURCE[B.TROVE] = 7; LIGHT_SOURCE[B.CRYSTAL] = 12; LIGHT_SOURCE[B.GLOWCAP] = 10;
 
 // Blocks the daily update has to find again (watering, sprinklers, coops)
-const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.COOP];
+const TRACKED = [B.TILLED, B.WET_TILLED, B.SPRINKLER, B.SPRINKLER2, B.SPRINKLER3, B.COOP];
 const IS_TRACKED = table(TRACKED);
 
 // ---------------------------------------------------------------- numbers from a seed
