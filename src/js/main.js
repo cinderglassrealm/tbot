@@ -264,9 +264,9 @@ function saveNow() {
   if (link) { link.saveStuff(true); return; }
   if (paused) return;
   try {
-    const v = valley.toSave();
+    const v = valley.toSave(), { gen, seed, day, season, minutes, festival, animals, crops, kegs, hives, chests, spins, shrine, home, ...more } = v;      // `more`: everything newer, so nothing added to a valley can be forgotten here
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      gen: v.gen, seed: v.seed, edits: world.saveEdits(), crops: v.crops, kegs: v.kegs, beehives: v.hives, chests: v.chests, spins: v.spins, shrine: v.shrine, home: v.home,
+      gen: v.gen, seed: v.seed, edits: world.saveEdits(), crops: v.crops, kegs: v.kegs, beehives: v.hives, chests: v.chests, spins: v.spins, shrine: v.shrine, home: v.home, more,
       state: { ...ownThings(), day: v.day, seasonIdx: v.season, timeMinutes: v.minutes, festivalActive: v.festival, animals: v.animals }
     }));
   } catch (_) {}
@@ -278,6 +278,7 @@ function loadGame() {
     if (!p || !p.state || !p.seed) return false;
     const st = p.state, OLD_BREWS = { 'Turnip Pickles': 'turnip', 'Sunmelon Wine': 'sunmelon', 'Spiced Pumpkin Jam': 'pumpkin', 'Frost Tonic': 'frostroot', 'Golden Mayo': 'egg', 'Cozy Woven Scarf': 'wool', 'Golden Honey Mead': 'honey', 'Smoked Trout': 'trout', 'Royal Koi Roe': 'koi' }, brewing = (name) => OLD_BREWS[name] || null;   // older saves kept the brew's name
     valley.fromSave({
+      ...(p.more || {}),
       gen: p.gen, seed: p.seed, day: st.day, season: st.seasonIdx, minutes: st.timeMinutes, festival: st.festivalActive, animals: st.animals, crops: p.crops, hives: p.beehives, chests: p.chests, spins: p.spins, shrine: p.shrine, home: p.home,
       kegs: (p.kegs || []).map(([k, v]) => [k, { item: v.item || (v.itemName ? brewing(v.itemName) : null), ready: !!v.ready }])
     }, p.edits);

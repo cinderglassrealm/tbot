@@ -102,7 +102,7 @@ export class Valley {
   // Puts up as much of a building as has been paid for
   raise(id) { const p = PROJECTS[id], part = partDone(this.town, id); for (const [x, y, z, b, r] of [...p.ground, ...p.cells.slice(0, Math.floor(part * p.cells.length + 1e-6))]) { const k = `${x},${y},${z}`; if (this.crops.has(k) && this.world.getBlock(x, y - 1, z) !== B.TILLED) this.setCrop(k, null); if (b === B.TILLED && this.world.getBlock(x, y, z) === B.WET_TILLED) continue; this.setB(x, y, z, b); if (r && this.spins.get(k) !== r) this.setSpin(k, r); } }
   // Has somebody built where this is meant to go?
-  inTheWay(id) { const p = PROJECTS[id]; for (const c of p.columns) { const [x, z] = c.split(',').map(Number); for (let y = 8; y <= 21; y++) { const b = this.world.getBlock(x, y, z); if (b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z]; } } return null; }
+  inTheWay(id) { const p = PROJECTS[id], own = new Map(p.cells.map(([x, y, z, b]) => [`${x},${y},${z}`, b])); for (const c of p.columns) { const [x, z] = c.split(',').map(Number); for (let y = 8; y <= 21; y++) { const b = this.world.getBlock(x, y, z); if (b !== own.get(`${x},${y},${z}`) && b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z]; } } return null; }
   setTown(id, v) { this.town = { ...this.town, [id]: v }; this.note('w', [id, { ...v }]); }
 
   blessed(id) { return bundleDone(this.shrine, id); }

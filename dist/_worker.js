@@ -1530,12 +1530,12 @@ var Valley = class {
   }
   // Has somebody built where this is meant to go?
   inTheWay(id) {
-    const p = PROJECTS[id];
+    const p = PROJECTS[id], own = new Map(p.cells.map(([x, y, z, b]) => [`${x},${y},${z}`, b]));
     for (const c2 of p.columns) {
       const [x, z] = c2.split(",").map(Number);
       for (let y = 8; y <= 21; y++) {
         const b = this.world.getBlock(x, y, z);
-        if (b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z];
+        if (b !== own.get(`${x},${y},${z}`) && b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z];
       }
     }
     return null;
@@ -2211,7 +2211,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "a09fcbbe28", you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "fb98379ff0", you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -2531,7 +2531,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "a09fcbbe28", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "fb98379ff0", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");
