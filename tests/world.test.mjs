@@ -81,4 +81,10 @@ for (const seed of [1, 9, 4242, 123456789, 1999999999]) {                    // 
   for (const q of [...STORY, ...STORY2, ...FAVORS]) { assert(folkById[q.from], q.id); for (const [ev, id] of q.goals) if (['bring', 'fish', 'bug'].includes(ev) && id) assert(ITEMS[id] || SUPPLIES[id] || GROUPS[id], `${q.id} wants ${id}`); for (const k of Object.keys(q.items || {})) assert(ITEMS[k], k); for (const k of Object.keys(q.supplies || {})) assert(SUPPLIES[k] || k.startsWith('s_'), k); }
   for (const f of FOLK) { for (const k of [...f.loves, ...f.hates]) assert(ITEMS[k] || k === 'planks' || SUPPLIES[k], `${f.id}: ${k}`); for (const [, s] of f.day) assert(spotOf(s), s); }
 }
+// easing off on a slow phone, and not bouncing up and down
+{
+  const { createTuner } = await import('../src/js/settings.js'), run = (t, ms, secs) => { for (let i = 0; i < secs * 1000 / ms; i++) t.feed(ms / 1000); return t.level; };
+  assert.equal(run(createTuner(2), 16.7, 20), 2); assert.equal(run(createTuner(2), 45, 12), 1); assert.equal(run(createTuner(2), 60, 60), 0); assert.equal(run(createTuner(1), 16.7, 60), 2); const t = createTuner(3); for (let i = 0; i < 12; i++) { run(t, 16.7, 50); run(t, 45, 12); } assert(t.level < 3, 'settles'); const h = createTuner(3); for (let i = 0; i < 40; i++) h.feed(3); assert.equal(h.level, 3, 'coming back to the app is not slowness');
+  const { NEWS } = await import('../src/js/news.js'); NEWS.forEach((n, i) => assert(n.items.length && n.id === NEWS.length - i));
+}
 console.log('world tests pass');

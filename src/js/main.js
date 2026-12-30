@@ -16,6 +16,9 @@ import { createOnline, whyText, esc } from './online.js';
 import { placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, WALLS, FLOORS } from './places.js';
 import { drawHouse, drawFurnitureMore } from './house.js';
 import { createMap } from './map.js';
+import { createSettings } from './settings.js';
+import { createNews } from './news.js';
+import { createGuide } from './guide.js';
 import { createFair, GAMES } from './fair.js';
 import { createCritters, readPet, writePet, PET_KINDS } from './critters.js';
 import { floorPlan, floorStart, toWorld, themeOf, FOES, FLOOR_Y, SIZE } from './burrow.js';
@@ -127,18 +130,20 @@ const SEASONS = [
 // =========================================================================
 // 2. SOUND SYNTHESIZER
 // =========================================================================
-let audioCtx = null, muted = false, musicOn = true; try { musicOn = localStorage.getItem('tb_music') !== '0'; } catch (_) {}
+let audioCtx = null, muted = false, sfxGain = null, loud = 0.8;
+function sfxOut() { if (!sfxGain) { sfxGain = audioCtx.createGain(); sfxGain.connect(audioCtx.destination); } sfxGain.gain.value = loud * 1.25; return sfxGain; }
 const music = createMusic(() => audioCtx);
 const TUNES = { found: [659, 784, 988], level: [523, 659, 784, 1047], reel: [330], miss: [330, 262], gem: [988, 1319, 1568] };
 function playSfx(type) {
-  if (muted) return;
+  if (type === 'level' || type === 'gem') settings.buzz(type); else if (type === 'festival') settings.buzz('treasure');
+  if (muted || !loud) return;
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const now = audioCtx.currentTime;
-    if (TUNES[type]) { TUNES[type].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(), at = now + i * 0.085; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.10, at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.32); o.connect(g); g.connect(audioCtx.destination); o.start(at); o.stop(at + 0.35); }); return; }
+    if (TUNES[type]) { TUNES[type].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(), at = now + i * 0.085; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.10, at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.32); o.connect(g); g.connect(sfxOut()); o.start(at); o.stop(at + 0.35); }); return; }
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.connect(gain); gain.connect(sfxOut());
     if (type === 'till') {
       osc.type = 'triangle'; osc.frequency.setValueAtTime(165, now); osc.frequency.exponentialRampToValueAtTime(80, now + 0.08);
       gain.gain.setValueAtTime(0.12, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09); osc.start(now); osc.stop(now + 0.1);
@@ -1019,7 +1024,7 @@ function buildHomeMesh() {
 const terrain = createTerrain(gl, { world, tiles: BLOCK_TILES, createProgram, buildDecor });
 world.onChange = (x, y, z) => { terrain.changed(x, y, z); if (x >= 1000) houseWait = 3; }; world.onRemake = terrain.remade;
 const smallScreen = Math.min(window.innerWidth, window.innerHeight) < 560;
-terrain.setRadius(smallScreen ? 5 : 7);
+let sharp = 2;
 
 // Call after crops, the season or the festival change. Blocks redraw themselves.
 let seasonShown = -1, festivalShown = null, cropChunks = new Set();
@@ -1243,7 +1248,7 @@ function updateFoes(dt, t) {
   }
 }
 function hurt(f) {
-  sore = 1.3; mend = 0; hearts--; playSfx('slime'); const d = Math.hypot(player.x - f.x, player.z - f.z) || 1; player.push = [(player.x - f.x) / d * 7, (player.z - f.z) / d * 7]; spawnBurst(player.x, player.y + 1, player.z, [1, 0.4, 0.45], 12); trip = null; drawHearts();
+  sore = 1.3; mend = 0; hearts--; settings.buzz('hurt'); playSfx('slime'); const d = Math.hypot(player.x - f.x, player.z - f.z) || 1; player.push = [(player.x - f.x) / d * 7, (player.z - f.z) / d * 7]; spawnBurst(player.x, player.y + 1, player.z, [1, 0.4, 0.45], 12); trip = null; drawHearts();
   if (hearts <= 0) { toMine(); hearts = MAX_HP; banner('💫', 'Bonked!', 'Somebody carried you back up to the mine. You kept everything you found.'); }
 }
 function bonkFoe(f) {
@@ -1305,16 +1310,17 @@ function festivalBegins() {
 
 const getPackCount = () => Object.values(state.inv.pack).reduce((a, b) => a + b, 0);
 
+const HOE = '<svg viewBox="0 0 24 24" class="w-6 h-6 sm:w-7 sm:h-7" aria-hidden="true"><path d="M4.2 20.8 16.6 6.2" stroke="#c98f56" stroke-width="2.6" stroke-linecap="round"/><path d="M13.2 3.2c3.4-.9 6.6.5 7.9 3.4.5 1.2.5 2.6 0 4.2l-1.7-.5c.2-2.2-1-3.6-3.6-3.8z" fill="#cfd6de" stroke="#8d97a5" stroke-width=".8" stroke-linejoin="round"/></svg>';
 function getHotbarSlots() {
   const tier = (lv) => ['', 'Iron', 'Copper', 'Gold'][lv], crop = CROPS[state.life.seed], seeds = state.inv[seedKey(state.life.seed)] || 0, now = crop.season === state.seasonIdx;
   const base = [
     { id: 'walk',  icon: '👣', name: 'Just walking', badge: '', hint: 'Tap anywhere to walk there' },
-    { id: 'hoe',   icon: '⛏️', name: 'Iron Hoe', badge: '', hint: 'Tap grass to make a garden bed' },
+    { id: 'hoe',   icon: HOE, name: 'Iron Hoe', badge: '', hint: 'Tap grass to make a garden bed' },
     { id: 'water', icon: '💧', name: `${tier(state.tools.canLevel)} Watering Can`, badge: `${state.waterLevel}/${state.maxWater}`, hint: 'Tap a bed to water it, or tap water to refill' },
-    { id: 'pick',  icon: '🪓', name: `${tier(state.tools.pickLevel)} Pickaxe`, badge: '', hint: 'Hold on anything to dig. Chops trees too' },
+    { id: 'pick',  icon: '⛏️', name: `${tier(state.tools.pickLevel)} Pickaxe`, badge: '', hint: 'Hold on anything to dig. Chops trees too' },
     { id: 'rod',   icon: '🎣', name: ['', 'Bamboo Rod', 'Cedar Rod', 'Silver Rod'][state.tools.rodLevel], badge: '', hint: 'Tap water to cast' },
     { id: 'net',   icon: '🥅', name: ['', 'String Net', 'Silk Net', 'Moonsilk Net'][state.tools.netLevel], badge: '', hint: 'You tiptoe with the net out. Tap a bug to catch it' },
-    { id: 'seeds', icon: seeds ? crop.icon : '🌱', name: seeds ? `${crop.name} Seeds` : 'Seeds', badge: String(seeds), hint: seeds ? (now ? 'Tap a bed to plant. Tap here again to switch' : `Grows in ${SEASONS[crop.season].name}, or under glass. Tap again to switch`) : 'Tap again to pick or buy seeds' }
+    { id: 'seeds', icon: seeds ? crop.icon : '🌱', name: seeds ? `${crop.name} Seeds` : 'Seeds', badge: String(seeds), hint: seeds ? (now ? 'Tap a bed. Tap again to switch' : `Grows in ${SEASONS[crop.season].name}, or under glass. Tap again to switch`) : 'Tap again to pick or buy seeds' }
   ];
   for (const k of Object.keys(BUILDS)) if (state.inv[k] > 0) base.push({ id: k, icon: SUPPLIES[k][0], name: SUPPLIES[k][1], badge: String(state.inv[k]), hint: HINTS[k] || 'Tap to place it' });
   return base;
@@ -1352,7 +1358,7 @@ function startFishing(bx, bz) {
   const quick = (valley.blessed('river') ? 0.5 : 1) * (state.tools.rodLevel === 3 ? 0.75 : 1) * (fair.kind === 1 ? 0.4 : 1);
   const pal = friendsHere().some(q => Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 12); fishing.big = pal && fair.kind !== 1 && fishing.fish !== 'boot' && Math.random() < 0.25; fishing.helped = 0; fishing.bigLeft = 22;
   fishing.timer = setTimeout(() => {
-    if (!fishing.active) return; fishing.biting = true; playSfx('water'); spawnBurst(fishing.bobber.x, 8.92, fishing.bobber.z, [0.95,0.99,1], 14); if (navigator.vibrate) try { navigator.vibrate(60); } catch (_) {}
+    if (!fishing.active) return; fishing.biting = true; settings.buzz('bite'); playSfx('water'); spawnBurst(fishing.bobber.x, 8.92, fishing.bobber.z, [0.95,0.99,1], 14); if (navigator.vibrate) try { navigator.vibrate(60); } catch (_) {}
     btnReel.textContent = '💦 A bite! Tap!'; btnReel.classList.add('bite-pulse', 'bg-sky-500/80');
     fishing.biteTimer = setTimeout(() => { if (fishing.active && fishing.biting && !fishing.reeling) { stopFishing(); showToast('It wandered off. Tap as soon as it bites.', 'info'); } }, 2600);
   }, (1200 + Math.random() * 2200) * quick);
@@ -1761,6 +1767,7 @@ function formatClock(mins) {
 }
 
 let touchMineMode = false;
+let bannerFor = '', bannerLeft = 4;
 function updateHUD() {
   const s = SEASONS[state.seasonIdx];
   document.getElementById('season-icon').textContent = valley.rainy() ? '🌧️' : s.icon;
@@ -1793,9 +1800,10 @@ function updateHUD() {
     </button>
   `).join('');
   hb.querySelectorAll('button').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); const n = Number(btn.dataset.slot); if (slots[n].id === 'seeds' && state.selectedId === 'seeds') life.screens.seeds(); else selectSlot(n); }));
-  document.getElementById('selected-item-banner').textContent = touchMineMode ? `🪓 Mine Mode ON — Tap any block to break (${cur.name})` : `${cur.name} — ${cur.hint}`;
+  document.getElementById('selected-item-banner').textContent = touchMineMode ? '⛏️ Digging is on: tap any block to break it' : `${cur.name}: ${cur.hint}`; if (cur.id !== bannerFor || touchMineMode) { bannerFor = cur.id; bannerLeft = 4; } btnTouchMine.classList.toggle('hidden', cur.id !== 'pick' && !touchMineMode);
 }
 
+const btnTouchMine = document.getElementById('btn-touch-mine');
 const keys = {}, joyVec = { x: 0, y: 0 };
 
 // Holding down (or holding the right mouse button) keeps digging whatever is under your finger
@@ -1945,13 +1953,12 @@ document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(1
 for (const n of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(n, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
 if (window.visualViewport) { const tag = document.querySelector('meta[name=viewport]'), usual = tag.content; let again = 0; visualViewport.addEventListener('resize', () => { if (visualViewport.scale < 1.03 || Date.now() < again) return; again = Date.now() + 700; tag.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1'; setTimeout(() => { tag.content = usual; }, 300); }); }
-function toggleMute() { muted = !muted; document.getElementById('btn-mute').textContent = muted ? '🔇' : '🔊'; const mi = document.getElementById('m-mute-icon'), ml = document.getElementById('m-mute-label'); if (mi) mi.textContent = muted ? '🔇' : '🔊'; if (ml) ml.textContent = muted ? 'Sound: OFF' : 'Sound: ON'; }
+function toggleMute() { muted = !muted; document.getElementById('btn-mute').textContent = muted ? '🔇' : '🔊'; }
 function syncTouchVisibility() {
   const autoTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 768;
   const show = touchOverride !== null ? touchOverride : autoTouch;
   document.getElementById('touch-controls').classList.toggle('hidden', !show);
   document.getElementById('touch-actions').classList.toggle('hidden', !show);
-  const mt = document.getElementById('m-touch-label'); if (mt) mt.textContent = show ? 'Touch Pad: ON' : 'Touch Pad: OFF';
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -1966,7 +1973,7 @@ window.addEventListener('pointermove', (e) => {
   if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (pinch) { if (fingers.size > 1 && !state.modalOpen) zoomTo(pinch.zoom * pinch.gap / fingerGap()); return; } }
   if (e.pointerId === lookPointerId && !state.modalOpen) {
     const dx = e.clientX - lastPtrX, dy = e.clientY - lastPtrY; lookDragDist += Math.hypot(dx, dy);
-    const sens = e.pointerType === 'touch' ? 0.0068 : 0.0055;
+    const sens = (e.pointerType === 'touch' ? 0.0068 : 0.0055) * settings.lookSpeed;
     player.yaw -= dx * sens; player.pitch = Math.max(-1.25, Math.min(0.85, player.pitch - dy*(sens*0.86)));
     lastPtrX = e.clientX; lastPtrY = e.clientY; mouseX = e.clientX; mouseY = e.clientY;
   }
@@ -2000,24 +2007,20 @@ btnTouchJump.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stop
 const endJump = (e) => { if (e.pointerId === jumpPointerId) { jumpPointerId = null; keys['Space'] = false; } };
 btnTouchJump.addEventListener('pointerup', endJump); btnTouchJump.addEventListener('pointercancel', endJump);
 
-const btnTouchMine = document.getElementById('btn-touch-mine');
 btnTouchMine.addEventListener('pointerdown', (e) => e.stopPropagation());
-btnTouchMine.addEventListener('click', (e) => { e.stopPropagation(); touchMineMode = !touchMineMode; btnTouchMine.classList.toggle('mine-active', touchMineMode); document.getElementById('touch-mine-label').textContent = touchMineMode ? 'Mine: ON' : 'Mine: OFF'; updateHUD(); });
+btnTouchMine.addEventListener('click', (e) => { e.stopPropagation(); touchMineMode = !touchMineMode; btnTouchMine.classList.toggle('mine-active', touchMineMode); document.getElementById('touch-mine-label').textContent = touchMineMode ? 'Dig: ON' : 'Dig: OFF'; updateHUD(); });
 
 const mobileMenu = document.getElementById('mobile-menu');
 function closeMobileMenu() { mobileMenu.classList.add('hidden'); }
 document.getElementById('btn-more').addEventListener('click', (e) => { e.stopPropagation(); online.menu(); mobileMenu.classList.toggle('hidden'); });
 document.getElementById('m-btn-cam').addEventListener('click', () => { toggleCamera(); closeMobileMenu(); });
-document.getElementById('m-btn-touch').addEventListener('click', () => { touchOverride = document.getElementById('touch-controls').classList.contains('hidden'); syncTouchVisibility(); closeMobileMenu(); });
-document.getElementById('m-btn-mute').addEventListener('click', () => { toggleMute(); closeMobileMenu(); });
+for (const [id, go] of [['m-btn-shop', () => life.screens.shop('seeds')], ['m-btn-sleep', () => sleepNextDay()], ['m-btn-set', () => settings.open()], ['m-btn-news', () => news.open()], ['m-btn-emote', () => emoteRow.classList.toggle('hidden')]]) document.getElementById(id).addEventListener('click', () => { closeMobileMenu(); go(); });
 document.getElementById('m-btn-help').addEventListener('click', () => { closeMobileMenu(); life.screens.help(); });
 syncTouchVisibility(); window.addEventListener('resize', syncTouchVisibility);
 
 document.getElementById('btn-sleep').addEventListener('click', sleepNextDay);
 document.getElementById('tracker').addEventListener('click', () => life.screens.journal('story'));
 document.getElementById('m-btn-look').addEventListener('click', () => { closeMobileMenu(); wardrobe(); });
-const musicLabel = () => { document.getElementById('m-music-label').textContent = `Music: ${musicOn ? 'ON' : 'OFF'}`; };
-document.getElementById('m-btn-music').addEventListener('click', () => { musicOn = !musicOn; try { localStorage.setItem('tb_music', musicOn ? '1' : '0'); } catch (_) {} musicLabel(); closeMobileMenu(); }); musicLabel();
 document.getElementById('festival-banner').addEventListener('click', openFestivalModal);
 document.getElementById('indoor-exit-btn').addEventListener('click', exitFarmhouse);
 document.getElementById('decorate-btn').addEventListener('click', () => life.screens.house());
@@ -2157,7 +2160,7 @@ function updateSimulation(dt) {
   state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = placeOf(p.x, p.z) !== state.place ? 9 : state.place === 'cove' ? world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1 : footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
   updateWild(dt, t, moving); updateReel(dt);
   const pk = state.life.perk; if (pk) { pk.left -= dt; if (pk.left <= 0) { state.life.perk = null; updateHUD(); } }
-  music.set({ on: musicOn && !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
+  music.set({ on: !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
   for (const ani of state.animals) {
     const n = Number(ani.id.slice(1)) % 1000 || 7;
     const k = ANIMALS[ani.kind] || ANIMALS.sheep, [hx, hz, rx, rz] = k.roams; if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), hx, hz, rx, rz); Object.assign(ani, { x: at[0], y: 9, z: at[1], vx: 0, vz: 0, yaw: n, look: n % k.looks, walk: 0, go: 0 }); }
@@ -2315,7 +2318,7 @@ function computeAtmosphere() {
   if (hr >= 20 && hr < 21.5) { const t = (hr-20)/1.5; return { zenith: lerp3(s.sunsetZenith,s.nightZenith,t), horizon: lerp3(s.sunsetHorizon,s.nightHorizon,t), daylight: 0.48-t*0.20, sunDir }; }
   return { zenith: s.nightZenith, horizon: s.nightHorizon, daylight: 0.28, sunDir };
 }
-function resize() { const dpr = Math.min(window.devicePixelRatio||1, 2), w = Math.floor(canvas.clientWidth*dpr), h = Math.floor(canvas.clientHeight*dpr); if (canvas.width!==w||canvas.height!==h) { canvas.width=w; canvas.height=h; } }
+function resize() { const dpr = Math.min(window.devicePixelRatio||1, sharp), w = Math.floor(canvas.clientWidth*dpr), h = Math.floor(canvas.clientHeight*dpr); if (canvas.width!==w||canvas.height!==h) { canvas.width=w; canvas.height=h; } }
 
 const DYN = new Verts(40000), DYN_ALPHA = new Verts(3000);
 // Wild finds stay put, so their shapes are stored and only redone when something changes
@@ -2325,13 +2328,23 @@ function drawFinds() {
   if (key !== findsKey) { findsKey = key; const v = new Verts(6000); for (const w of near) { const from = v.length; drawWild(SHAPES, v, w, 0); shadeFrom(v, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); } gl.bindBuffer(gl.ARRAY_BUFFER, findsBuf); gl.bufferData(gl.ARRAY_BUFFER, v.data, gl.DYNAMIC_DRAW); findsCount = v.length / 13; }
   drawWorldBuffer(findsBuf, findsCount);
 }
+// Hides what you don't need this minute: sleep until evening, waving until somebody's about, and the tool's name after a few seconds
+let hudWait = 0;
+function quietHud(dt) {
+  bannerLeft -= dt; if ((hudWait -= dt) > 0) return; hudWait = 0.4; document.getElementById('selected-item-banner').classList.toggle('faded', bannerLeft <= 0 && !touchMineMode);
+  const late = state.timeMinutes >= 1080 || state.timeMinutes < 330 || (link && [...link.people.values()].some(q => q.asleep)), near = emoteNow() || friendsHere().some(q => Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 14) || state.npcs.some(n => n.alive && Math.hypot(n.x - player.x, n.z - player.z) < 7);
+  document.getElementById('btn-sleep').parentElement.classList.toggle('hidden', !late); document.getElementById('btn-emote').classList.toggle('hidden', !near && emoteRow.classList.contains('hidden'));
+  if (state.timeMinutes > 1200 && !state.modalOpen && !fishing.active) guide.hint('night', 'It\'s getting late. Tap 🌙 Sleep when you\'re done and tomorrow starts. Your crops grow while you sleep.', '#btn-sleep');
+}
 function renderFrame(now) {
+  if (settings.v.saver && !paused && now - lastTime < 30) { requestAnimationFrame(renderFrame); return; }
+  if (!paused && !creator.on && !document.hidden && (!__TEST__ || window.__tune)) settings.feed(settings.v.saver ? (now - lastTime) / 2000 : (now - lastTime) / 1000);
   const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
   const tSec = (now * 0.001) % 628.3185;
   builtNow = 0; updateSimulation(dt); resize(); updateHomePill(dt);
   if (paused) terrain.update(18, 18, 7); else terrain.update(player.x, player.z, 7);
   if (creator.on) { drawCreator(dt, tSec); requestAnimationFrame(renderFrame); return; }      // the land keeps loading meanwhile
-  clockTickAccum += dt;
+  clockTickAccum += dt; if (!paused) { guide.update(dt); quietHud(dt); }
   if (clockTickAccum > 0.5) { clockTickAccum = 0; document.getElementById('clock-label').textContent = formatClock(state.timeMinutes); }
 
   const atm = computeAtmosphere(), s = SEASONS[viewSeasonIdx()], outside = state.place === 'valley' || paused;
@@ -2587,7 +2600,7 @@ const online = createOnline({
   startSolo() {
     const hello = () => showToast(state.seenDay || state.day > 1 ? `Welcome back to Turnip Bottom (Day ${state.day})!` : 'Welcome to Turnip Bottom! You have a letter: tap 📖, then Mail.', 'good');
     link = null; if (!soloLoaded) { valley.fresh(newSeed()); freshPlayer(); loadGame(); landChanged(); soloLoaded = true; }
-    life.start(); updateHUD(); if (isMade(state.look)) return hello(); const known = online && online.look; if (known) { setLook(known); return hello(); } creator.open({ first: true, look: state.look || NEW_LOOK, done(l) { setLook(l); hello(); } });
+    life.start(); updateHUD(); const ready = () => { const fresh = state.day === 1 && !state.seenDay && !life.started0(); if (!fresh) hello(); settledIn(); }; if (isMade(state.look)) return ready(); const known = online && online.look; if (known) { setLook(known); return ready(); } creator.open({ first: true, look: state.look || NEW_LOOK, done(l) { setLook(l); ready(); } });
   },
   enterShared(me, m) {
     stopFishing(); soloLoaded = false; const place = { ...player }, day = state.seenDay;
@@ -2597,7 +2610,8 @@ const online = createOnline({
     if (m.look) state.look = m.look;
     life.start(); if ((m.again ? day : state.seenDay) !== state.day) newDayForMe();
     landChanged();
-    if (!m.again && !m.look) creator.open({ first: true, look: state.look, done: setLook });      // someone from before there was a character creator
+    if (!m.again && m.look) settledIn();
+    if (!m.again && !m.look) creator.open({ first: true, look: state.look, done(l) { setLook(l); settledIn(); } });      // someone from before there was a character creator
   },
   creator, leftShared() { link = null; creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
 
@@ -2616,6 +2630,22 @@ const online = createOnline({
 });
 function setClock(m, shift) { clock.m = m; clock.at = Date.now(); if (shift != null) clock.shift = shift; valley.minutes = m; }
 
+const settings = createSettings({
+  modal: openModal, close: closeModal, scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; },
+  quality(l) { sharp = [1, 1.35, 1.75, 2][l]; terrain.setRadius((smallScreen ? [4, 4, 5, 5] : [4, 5, 6, 7])[l]); }, volume(m, s) { loud = s; music.volume(m); if (audioCtx) sfxOut(); },
+  touchShown: () => !document.getElementById('touch-controls').classList.contains('hidden'), toggleTouch() { touchOverride = document.getElementById('touch-controls').classList.contains('hidden'); syncTouchVisibility(); }
+});
+settings.apply();
+const news = createNews({ modal: openModal, life: () => state.life });
+// What the first-day guide points at: grass near you to dig, an empty bed, a dry bed, or a person
+function guideSpot(what) {
+  if (what === 'maren') { const n = state.npcs.find(q => q.id === 'maren'); return n && n.alive ? { x: n.x, y: n.y + 2.1, z: n.z } : { x: 24, y: 10, z: 21 }; } let best = null, far = 99;
+  for (let a = -9; a <= 9; a++) for (let b = -9; b <= 9; b++) { const x = Math.floor(player.x) + a, z = Math.floor(player.z) + b, id = getBlock(x, 8, z), bed = id === B.TILLED || id === B.WET_TILLED, has = crops.has(`${x},9,${z}`); if (getBlock(x, 9, z) !== B.AIR || x < 1 || x > 14 || z < 19 || z > 33) continue; if (what === 'grass' ? id !== B.GRASS : what === 'bed' ? !bed || has : id !== B.TILLED) continue; const d = Math.abs(Math.hypot(a, b) - 2.4); if (d < far) { far = d; best = { x: x + 0.5, y: 9.2, z: z + 0.5 }; } }
+  return best;
+}
+const guide = createGuide({ get state() { return state; }, player, slots: getHotbarSlots, spot: guideSpot, screen: (x, y, z) => projectToScreen(lastVP, x, y, z, canvas.clientWidth, canvas.clientHeight), width: () => canvas.clientWidth, height: () => canvas.clientHeight, busy: () => state.modalOpen || creator.on || map.on || fishing.active, visiting: () => !!link && !link.role, sfx: playSfx, save: saveGame });
+// Once you're in: show a new player around, or tell a returning one what changed
+function settledIn() { const fresh = guide.start(); if (!state.modalOpen) news.greet(fresh); }
 loadGame();
 landChanged();
 requestAnimationFrame(renderFrame);
@@ -2627,4 +2657,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { closeModal, settings, guide, news, ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

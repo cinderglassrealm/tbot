@@ -94,7 +94,7 @@
         <span>🎒</span><span class="hidden sm:inline">Bag</span>
         <span id="pack-badge" class="bg-emerald-400 text-slate-950 font-bold rounded-full px-1.5 text-[10px]">2</span>
       </button>
-      <button id="btn-shop" class="hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Shop, Animals, Buildings & Forge Upgrades">
+      <button id="btn-shop" class="hidden sm:flex hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium items-center gap-1 cursor-pointer" title="Shop, Animals, Buildings & Forge Upgrades">
         <span>🏪</span><span class="hidden sm:inline">Shop</span>
       </button>
       <button id="btn-town" class="hud-glass hover:bg-white/20 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer" title="Journal: story, skills, finds, friends and mail">
@@ -109,29 +109,35 @@
       <button id="btn-more" class="hud-glass hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer" title="More options">☰</button>
 
       <!-- Mobile Popover Menu -->
-      <div id="mobile-menu" class="hidden absolute top-10 right-0 hud-glass rounded-2xl p-1.5 flex flex-col gap-1 min-w-[154px] z-30">
-        <button id="m-btn-cam" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
+      <div id="mobile-menu" class="hidden absolute top-10 right-0 hud-glass rounded-2xl p-1.5 flex flex-col min-w-[210px] max-h-[74vh] overflow-y-auto z-30 !bg-slate-900/92">
+        <button id="m-btn-shop" class="sm:hidden w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
+          <span>🏪</span><span>Shop</span>
+        </button>
+        <button id="m-btn-sleep" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
+          <span>🌙</span><span>Sleep until morning</span>
+        </button>
+        <button id="m-btn-emote" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
+          <span>😊</span><span>Wave, dance or sit</span>
+        </button>
+        <button id="m-btn-cam" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
           <span>🎥</span><span id="m-cam-label">Switch to 1st person</span>
         </button>
-        <button id="m-btn-touch" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
-          <span>🕹️</span><span id="m-touch-label">Touch Pad: ON</span>
-        </button>
-        <button id="m-btn-mute" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
-          <span id="m-mute-icon">🔊</span><span id="m-mute-label">Sound: ON</span>
-        </button>
-        <button id="m-btn-music" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
-          <span>🎵</span><span id="m-music-label">Music: ON</span>
-        </button>
-        <button id="m-btn-look" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
+        <button id="m-btn-look" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
           <span>👕</span><span>Your look</span>
         </button>
-        <button id="m-btn-home" class="hidden w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
+        <button id="m-btn-home" class="hidden w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
           <span>🏡</span><span>My valleys</span>
         </button>
-        <button id="m-btn-out" class="hidden w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
+        <button id="m-btn-out" class="hidden w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
           <span>🚪</span><span id="m-out-label">Sign out</span>
         </button>
-        <button id="m-btn-help" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs hover:bg-white/15 flex items-center gap-2 cursor-pointer">
+        <button id="m-btn-set" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
+          <span>⚙️</span><span>Settings</span>
+        </button>
+        <button id="m-btn-news" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
+          <span>📰</span><span>What's new</span>
+        </button>
+        <button id="m-btn-help" class="w-full text-left px-3 py-2.5 rounded-xl text-sm hover:bg-white/15 flex items-center gap-2.5 cursor-pointer">
           <span>❓</span><span>How to play</span>
         </button>
       </div>
@@ -159,6 +165,12 @@
     <button id="reel-stop" class="absolute top-[18%] right-[14%] sm:right-[30%] text-white/80 text-xs underline p-1 cursor-pointer">Let it go</button>
   </div>
 
+  <!-- Showing a new player around -->
+  <div id="guide" class="hidden fixed top-[118px] sm:top-20 inset-x-0 mx-auto z-[25] w-[min(88vw,330px)] rounded-2xl bg-amber-50 text-stone-800 px-4 py-3 shadow-2xl border-2 border-amber-300" role="status">
+    <div id="guide-text" class="text-sm font-semibold leading-snug"></div>
+    <div class="flex justify-end mt-1.5"><button id="guide-skip" class="text-xs text-stone-600 underline px-2 py-1 cursor-pointer">Skip the tour</button><button id="guide-ok" class="hidden bg-amber-400 text-stone-900 rounded-xl px-5 py-2 text-xs font-bold cursor-pointer">Got it</button></div>
+  </div>
+  <div id="guide-finger" class="hidden fixed top-0 left-0 z-[24] text-4xl pointer-events-none" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))">👇</div>
   <!-- Wave, dance, sit -->
   <button id="btn-emote" class="fixed bottom-[100px] sm:bottom-6 right-[76px] sm:right-4 z-20 hud-glass w-12 h-12 rounded-full text-xl cursor-pointer active:scale-95 transition" title="Wave, dance, sit (G)" aria-label="Wave, dance or sit">😊</button>
   <!-- The festival game's score -->
@@ -204,7 +216,7 @@
       <button id="btn-zoom-in" class="w-11 h-10 text-lg font-bold leading-none border-l border-white/15 active:bg-white/30 cursor-pointer" aria-label="Zoom in">+</button>
     </div>
     <button id="btn-touch-mine" class="hud-glass px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95 transition cursor-pointer" style="touch-action:none">
-      <span>🪓</span><span id="touch-mine-label">Mine: OFF</span>
+      <span>⛏️</span><span id="touch-mine-label">Dig: OFF</span>
     </button>
     <div id="emote-row" class="hidden hud-glass rounded-2xl p-1 flex gap-0.5" role="group" aria-label="Wave, dance and sit"></div>
     <button id="btn-touch-jump" class="hud-glass w-14 h-14 rounded-full text-xs font-bold flex items-center justify-center active:bg-white/30 active:scale-95 transition shadow-xl cursor-pointer" style="touch-action:none">

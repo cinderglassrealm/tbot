@@ -82,3 +82,25 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fcd34d; outline-
   #chat-box { bottom: 74px; left: 132px; }
 }
 @media (max-height: 480px) and (min-width: 640px) { #tracker, #perk, #festival-banner, #home-pill { left: 288px; } }
+
+/* Settings: bigger text, left-handed, and simpler glass on phones that need the help (blur over a moving picture is slow) */
+:root { --ui: 1; }
+#modal-card, #screen-card { zoom: var(--ui); max-height: calc(85vh / var(--ui)); }
+#selected-item-banner, #toast-container, #level-banner, #map-sheet, #guide, #mobile-menu, #tracker, #hover-pill, #chat-box { zoom: var(--ui); }
+.floating-label { transform: translate(-50%, -100%) scale(var(--ui)); transform-origin: 50% 100%; }
+body.plain .hud-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(30, 26, 34, 0.86); }
+body.plain .joy-base { backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.lefty #touch-controls { left: auto; right: 0.75rem; }
+body.lefty #touch-actions { right: auto; left: 0.75rem; align-items: flex-start; }
+body.lefty #btn-emote { right: auto; left: 76px; }
+body.lefty #xp-chip { right: auto; left: 0.75rem; }
+body.lefty #chat-box { left: auto; right: 0.75rem; align-items: flex-end; }
+#selected-item-banner { transition: opacity .5s; }
+#selected-item-banner.faded { opacity: 0; }
+@keyframes guideGlow { 0%, 100% { box-shadow: 0 0 0 2px rgba(252, 211, 77, .95), 0 0 10px 2px rgba(252, 211, 77, .5); } 50% { box-shadow: 0 0 0 5px rgba(252, 211, 77, .75), 0 0 22px 8px rgba(252, 211, 77, .55); } }
+.guide-glow { animation: guideGlow 1.1s infinite; }
+body.guided #toast-container { top: 236px; }
+body.guided #hover-pill, body.guided #home-pill { display: none; }
+body.plain #modal-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+@media (max-height: 480px) { #guide { top: 48px; } body.guided #toast-container { top: 150px; } }
+@media (prefers-reduced-motion: reduce) { .guide-glow { animation: none; box-shadow: 0 0 0 3px #fcd34d; } }

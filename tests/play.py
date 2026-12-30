@@ -17,7 +17,7 @@ async def main():
         async def fresh(w=480, h=360, phone=False):
             c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=phone, is_mobile=phone); pg = await c.new_page()
             pg.on('pageerror', lambda e: check('no page errors', False, str(e))); pg.on('request', lambda r: check('no internet needed', False, r.url) if r.url.startswith('http') else None)
-            await pg.goto(PAGE); await pg.wait_for_timeout(900); await pg.click('#c-done'); await pg.wait_for_timeout(200); return pg
+            await pg.goto(PAGE); await pg.wait_for_timeout(900); await pg.click('#c-done'); await pg.wait_for_timeout(400); await pg.click('#guide-skip'); return pg
         pg = await fresh()
         G = lambda js, a=None: pg.evaluate('(a)=>{const g=__game,s=g.state,w=g.world,B=g.B,P=g.player;' + js + '}', a)
         async def spot(x, y, z): return await G('const c=document.getElementById("game-canvas");return g.projectToScreen(g.vp,a[0],a[1],a[2],c.clientWidth,c.clientHeight)', [x, y, z])
@@ -91,6 +91,16 @@ async def main():
         gold = await G('return s.gold'); await pg.click('#btn-town'); await pg.click('[data-do="journal|story"]'); await pg.click('[data-do="festival"]'); await pg.wait_for_timeout(300); check('festival booth appears', await G('return w.getBlock(24,9,20)===B.FESTIVAL_BOOTH'))
         await G('s.inv.pack.egg=3;w.setBlock(12,9,25,B.SPRINKLER)'); await pg.click('#btn-town'); await pg.click('[data-do="festival"]'); await pg.click('[onclick="window._festivalContest()"]'); check('win the prize', await G('return s.gold') >= gold + 300); await pg.keyboard.press('Escape')
         await pg.keyboard.press('n'); await pg.wait_for_timeout(400); check('sprinkler waters overnight', await G('return w.getBlock(12,8,24)===B.WET_TILLED'))
+        # the first-day guide, the settings, and what's new
+        await G('window.was=JSON.stringify([s.life.quests,s.life.done,s.life.guide]);s.life.done=[];s.life.quests={s1:[0,0,0]};s.life.guide=0;g.closeModal();Object.assign(P,{x:11.5,y:9.001,z:26.2,vy:0});'); await pg.wait_for_timeout(700); t = [await G('return document.getElementById("guide-text").textContent')]
+        for js in ('P.x+=3', 'P.yaw+=.7', 's.selectedId="hoe"', 'for(let i=0;i<3;i++)g.life.event("till")', 's.selectedId="seeds"', 'for(let i=0;i<3;i++)g.life.event("plant")', 's.selectedId="water"', 'for(let i=0;i<3;i++)g.life.event("water")', 's.life.done.push("s1")'):
+            await G(js); n0 = len(t)
+            for _ in range(20):
+                await pg.wait_for_timeout(200); x = await G('return document.getElementById("guide-text").textContent')
+                if x != t[-1]: t.append(x); break
+        check('the guide walks you through the first day', len(t) == 10 and 'Maren' in t[8], t); await pg.click('#guide-ok'); await pg.wait_for_timeout(300); check('and then leaves you alone', await G('return s.life.guide===99&&document.getElementById("guide").classList.contains("hidden")'))
+        await G('[s.life.quests,s.life.done,s.life.guide]=JSON.parse(window.was);g.settings.open()'); await pg.click('[data-s="lefty|flip"]'); await pg.click('[data-s="quality|low"]'); r = await G('return [document.body.classList.contains("lefty"),g.settings.level,document.getElementById("game-canvas").width<=innerWidth]'); await pg.click('[data-s="lefty|flip"]'); await pg.click('[data-s="quality|best"]'); await pg.click('[data-s="close|1"]'); check('settings work', r == [True, 0, True], r)
+        await pg.evaluate('()=>{localStorage.setItem("tb_news","0");__game.state.life.news=0;__game.news.greet(false)}'); r = await G('return s.modalOpen'); await G('g.closeModal();g.news.greet(false)'); check('what\'s new shows once', r and not await G('return s.modalOpen'))
         # waving, sitting, and the festival game
         await G('Object.assign(P,{x:13.5,y:9.001,z:30.5,vy:0});w.setBlock(13,9,28,B.CHAIR);while(g.collidesPlayer(P.x,P.y,P.z))P.y++'); await pg.click('#btn-emote'); await pg.click('[data-e="1"]'); r = await G('return g.emoteNow()'); await G('g.interactTarget({type:"block",x:13,y:9,z:28,nx:0,ny:1,nz:0,block:B.CHAIR})'); await pg.wait_for_timeout(300); q = await G('return [g.emoteNow(),P.x,P.z]'); await pg.keyboard.down('w'); await pg.wait_for_timeout(400); await pg.keyboard.up('w'); t = await G('return [g.emoteNow(),P.seat]'); check('wave, sit and get up', r == 1 and q == [6, 13.5, 28.5] and t == [0, None], [r, q, t])
         await G('if(!s.festivalActive)g.act({t:"festival"});s.seasonIdx=0;s.gold=100;g.fair.start()'); await pg.wait_for_timeout(300); await G('g.fair.hurry(66)')
@@ -108,7 +118,7 @@ async def main():
             await G('g.life.screens.talk(a)', who); await pg.click(f'[data-do="finish|{q}"]'); await pg.wait_for_timeout(60)
         check('finish the second story', await G('return s.life.done.includes("t8")&&s.life.title==="Friend of Both Vegetables"')); await G('g.life.screens.shop("cove")'); await pg.click('[data-do^="covebuy|shelllamps"]'); await G('g.life.screens.shop("lights")'); await pg.click('[data-do^="covebuy|torches"]'); check('buy a shell lamp', await G('return s.inv.shelllamps>=3')); await pg.keyboard.press('Escape'); await G('s.life.deep=0;g.ferry()'); await pg.wait_for_timeout(300); check('sail home', await G('return s.place==="valley"&&!g.collidesPlayer(P.x,P.y,P.z)'))
         # animals, a pet, and the Burrow
-        await G('s.gold=3000'); await pg.click('#btn-shop'); await pg.click('[data-do="animal|cow|340"]'); await pg.click('[data-do="petshop"]'); await pg.click('[data-do="petkind|cat"]'); await pg.fill('#pet-name', 'Mittens <b>'); await pg.click('[data-do="petcol|3"]'); await pg.click('[data-do="adopt"]'); await pg.wait_for_timeout(500)
+        await G('s.gold=3000'); await pg.click('#btn-more'); await pg.click('#m-btn-shop'); await pg.click('[data-do="animal|cow|340"]'); await pg.click('[data-do="petshop"]'); await pg.click('[data-do="petkind|cat"]'); await pg.fill('#pet-name', 'Mittens <b>'); await pg.click('[data-do="petcol|3"]'); await pg.click('[data-do="adopt"]'); await pg.wait_for_timeout(500)
         r = await G('return [s.life.pet.kind,s.life.pet.name,s.life.pet.col,s.gold,g.pets.size,s.animals.some(a=>a.kind==="cow"&&Number.isFinite(a.x))]'); check('a cow and a cat', r[:4] == ['cat', 'Mittens <b>', 3, 2410] and r[4] == 1 and r[5], r)
         await G('g.interactTarget({type:"block",x:31,y:3,z:2,nx:0,ny:1,nz:0,block:B.HATCH})'); await pg.click('[data-do="descend|1"]'); await pg.wait_for_timeout(600); r = await G('return [s.place,P.y,g.foes.length,s.life.deep]'); check('down into the Burrow', r[0] == 'burrow' and abs(r[1]-9) < .1 and r[2] >= 3 and r[3] == 1, r)
         await G('const f=g.foes[0];P.x=f.x+1;P.z=f.z;'); n = await G('return Object.values(s.inv.pack).reduce((a,b)=>a+b,0)+s.inv.cobble')

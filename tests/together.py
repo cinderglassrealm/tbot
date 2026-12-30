@@ -78,7 +78,7 @@ async def main():
             check('same clock', abs(await G(ann, 'return s.timeMinutes') - await G(bob, 'return s.timeMinutes')) < 2)
 
             # night: it takes both
-            await ann.click('#btn-sleep'); check('waiting for the other', await until(ann, 'document.getElementById("bed-text").textContent.includes("1 of 2")')); await ann.wait_for_timeout(300); await pic(ann, 'bed'); check('still today', await G(ann, 'return s.day') == 1)
+            await ann.click('#btn-more'); await ann.click('#m-btn-sleep'); check('waiting for the other', await until(ann, 'document.getElementById("bed-text").textContent.includes("1 of 2")')); await ann.wait_for_timeout(300); await pic(ann, 'bed'); check('still today', await G(ann, 'return s.day') == 1)
             await bob.click('#btn-sleep'); check('morning for both', await until(ann, 's.day===2') and await until(bob, 's.day===2') and await G(ann, 'return s.energy>=100&&!link.asleep'))
 
             # losing the connection: the server restarts, a phone drops off
