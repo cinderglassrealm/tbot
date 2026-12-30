@@ -9,12 +9,12 @@ import { digFloor, mayDig } from './burrow.js';
 import { buildCove, COVE_X } from './cove.js';
 import { PLACES, BURROW_STEP, BURROW_FLOORS, placeOf, floorOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, inHouse } from './places.js';
 
-export const GEN_VERSION = 4;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town. 3: the way into the Burrow. 4: the ferry post
+export const GEN_VERSION = 5;       // 2: the inn, Gil's hut, Hazel's cottage and the Old Turnip joined the town. 3: the way into the Burrow. 4: the ferry post. 5: the town plans and the guest book
 // Where version 2 put new buildings. Changes made there in older valleys are dropped so nothing pokes through the walls.
 export const NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
 
 // Later versions only touch these exact cells: [version, cell]
-export const NEW_CELLS = [[3, '31,3,2'], [4, '21,9,24'], [4, '21,8,24'], [4, '21,10,24']];
+export const NEW_CELLS = [[3, '31,3,2'], [4, '21,9,24'], [4, '21,8,24'], [4, '21,10,24'], [5, '24,9,17'], [5, '11,9,12']];
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, TILLED: 3, WET_TILLED: 4,
@@ -27,7 +27,8 @@ export const B = {
   SNOW: 30, DEEPSTONE: 31, CHEST: 32,
   CHAIR: 33, TABLE: 34, BENCH: 35, LAMP: 36, SHELF: 37, POT: 38, FENCE: 39, CAMPFIRE: 40, RUG: 41, BED: 42, HAY: 43, GNOME: 44,
   SHRINE: 50, BOARD: 51, MAILBOX: 52, STOVE: 53, FIREPLACE: 54, SOFA: 55, PICTURE: 56, PLANT: 57, CLOCK: 58, TUB: 59,
-  FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65, TROPHY: 66, SHELLLAMP: 67, RADISH: 68, ANCHOR: 69
+  FERRY: 60, HATCH: 61, LADDER: 62, TROVE: 63, CRYSTAL: 64, GLOWCAP: 65, TROPHY: 66, SHELLLAMP: 67, RADISH: 68, ANCHOR: 69,
+  BRICK: 70, PLASTER: 71, TILE: 72, PLANS: 73, GUESTBOOK: 74, BIGCLOCK: 75
 };
 
 export const CHUNK = 16;
@@ -40,8 +41,8 @@ const HOME = 36;                     // the farm and town fill x and z from 0 to
 export const NON_SOLID = new Set([B.AIR, B.WATER, B.TORCH, B.SPRINKLER, B.RUG, B.PICTURE]);
 const table = (ids) => { const t = new Uint8Array(256); ids.forEach(i => { t[i] = 1; }); return t; };
 // Drawn as whole cubes that hide what is behind them
-export const IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
-export const BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
+export const IS_CUBE = table([B.BRICK, B.PLASTER, B.TILE, B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
+export const BLOCKS_LIGHT = table([B.BRICK, B.PLASTER, B.TILE, B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
 // Land as nature made it. It is drawn as smooth ground; things people build stay square.
 export const NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 export const LIGHT_SOURCE = new Uint8Array(256);
@@ -157,7 +158,7 @@ function buildHome(seed) {
   set(27, 9, 29, B.TORCH); set(9, 9, 34, B.TORCH); set(7, 9, 3, B.TORCH); set(25, 9, 29, B.CAMPFIRE); set(25, 9, 28, B.BENCH);
   // The Old Turnip, and the path up to it
   for (let x = 9; x <= 11; x++) for (let z = 6; z <= 8; z++) set(x, 8, z, B.COBBLE); for (let z = 8; z <= 19; z++) set(12, 8, z, B.COBBLE);
-  set(10, 9, 7, B.SHRINE); set(10, 10, 7, B.SHRINE); set(21, 9, 17, B.BOARD); set(11, 9, 14, B.MAILBOX); set(21, 8, 24, B.COBBLE); set(21, 9, 24, B.FERRY);
+  set(10, 9, 7, B.SHRINE); set(10, 10, 7, B.SHRINE); set(21, 9, 17, B.BOARD); set(11, 9, 14, B.MAILBOX); set(21, 8, 24, B.COBBLE); set(21, 9, 24, B.FERRY); set(24, 9, 17, B.PLANS); set(11, 9, 12, B.GUESTBOOK);
 
   // The mine: a stair down into the hill, ending in a small cavern
   set(26, 10, 12, B.TORCH); set(30, 10, 12, B.TORCH);

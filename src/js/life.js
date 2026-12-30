@@ -4,6 +4,8 @@ import { PET_KINDS } from './critters.js';
 import { themeOf } from './burrow.js';
 import { WALLS, FLOORS, GROW } from './places.js';
 import { ANIMALS, CROPS, ITEMS, CATS, GROUPS, SUPPLIES, STOCK, SPARE, CRAFTS, DISHES, PERKS, SKILLS, MAX_LEVEL, BUNDLES, CAN_STAR, SEASON_NAMES, SEASON_DAYS, xpFor, item, plain, inGroup, bundleDone, bundlesDone, seedKey } from './content.js';
+import { createTownhall } from './townhall.js';
+import { CHEERS } from './town.js';
 import { FOLK, TOWN, COVE_FOLK, folkById } from './folk.js';
 import { STORY, STORY2, FAVORS, questById, requestsFor, COLLECT, countKinds } from './quests.js';
 import { esc } from './online.js';
@@ -60,7 +62,7 @@ export function createLife(G) {
   // Focus never stops you doing anything. While you have some, you learn half as fast again.
   function tire(n) { S().energy = Math.max(0, S().energy - n); }
   function learn(skill, xp) {
-    if (level(skill) >= MAX_LEVEL) return; const friends = G.friendsNear(), k = (S().energy > 0 ? 1.5 : 1) * (friends ? 1.2 : 1), add = Math.max(1, Math.round(xp * k));
+    if (level(skill) >= MAX_LEVEL) return; const friends = G.friendsNear(), k = (S().energy > 0 ? 1.5 : 1) * (G.valley.has('stage') ? 1.1 : 1) * (friends ? 1.2 : 1), add = Math.max(1, Math.round(xp * k));
     let have = (L().xp[skill] || 0) + add, up = false; while (level(skill) < MAX_LEVEL && have >= xpFor(level(skill))) { have -= xpFor(level(skill)); L().lv[skill] = level(skill) + 1; up = true; }
     L().xp[skill] = have; G.xpChip(SKILLS[skill].icon, SKILLS[skill].name, level(skill), have / xpFor(level(skill)), add, friends);
     if (up) {
@@ -71,13 +73,14 @@ export function createLife(G) {
   const maxFocus = () => 100 + Object.values(L().lv).reduce((a, b) => a + (b - 1) * 2, 0);
 
   // ---------------------------------------------------------------- quests
-  const prog = (q, i) => { const [ev, id, n] = q.goals[i], at = (L().quests[q.id] || [])[i] || 0; return Math.min(n, ev === 'bring' ? have(id) : ev === 'bundles' ? bundlesDone(G.valley.shrine) : ev === 'kinds' ? kinds(id) : ev === 'meet' ? (id === 'cove' ? COVE_FOLK : TOWN).filter(f => F(f.id).met).length : ev === 'deep' ? L().deep || 0 : at); };
+  const prog = (q, i) => { const [ev, id, n] = q.goals[i], at = (L().quests[q.id] || [])[i] || 0; return Math.min(n, ev === 'bring' ? have(id) : ev === 'bundles' ? (away ? 0 : bundlesDone(G.valley.shrine)) : ev === 'kinds' ? kinds(id) : ev === 'meet' ? (id === 'cove' ? COVE_FOLK : TOWN).filter(f => F(f.id).met).length : ev === 'deep' ? L().deep || 0 : at); };
   const ready = (q) => q.goals.every((g, i) => prog(q, i) >= g[2]);
   const active = () => Object.keys(L().quests).map(id => questById[id]).filter(Boolean);
   const readyFor = (id) => active().find(q => q.from === id && ready(q));
   const favorFor = (id) => FAVORS.find(q => q.from === id && !L().done.includes(q.id) && !L().quests[q.id] && hearts(id) >= q.hearts);
   let wasReady = new Set();
   function event(ev, id = null, n = 1) {
+    if (CHEERS.has(ev) && !G.valley.week.done.includes(ev) && G.valley.goals().some(g => g.k === ev)) G.act({ t: 'cheer', k: ev, n: Math.min(3, n) }, { quiet: true });
     for (const q of active()) q.goals.forEach((g, i) => { if (g[0] === ev && (!g[1] || g[1] === id)) { const at = L().quests[q.id]; at[i] = Math.min(g[2], (at[i] || 0) + n); } });
     check();
   }
@@ -109,7 +112,7 @@ export function createLife(G) {
   const FACES = { love: '😍', like: '🙂', fine: '😐', hate: '😬' };
 
   // A new morning: letters, the first one included
-  function morning() { L().taken = { day: S().day, keys: [] }; if (S().day % SEASON_DAYS === 1 && S().day > 1) post('pip', `It's ${SEASON_NAMES[S().seasonIdx]}! New seeds are in at the stall. Last season's crops will wait for next year, or grow on under glass.`, null); }
+  function morning() { if (away) return dayOff(); L().taken = { day: S().day, keys: [] }; if (S().day % SEASON_DAYS === 1 && S().day > 1) post('pip', `It's ${SEASON_NAMES[S().seasonIdx]}! New seeds are in at the stall. Last season's crops will wait for next year, or grow on under glass.`, null); }
   function start() { if (L().started) { chapterTwo(); return; } L().started = true; L().mail.unshift({ from: 'maren', text: 'Welcome to Turnip Bottom! The farmhouse is yours. The stove works if you\'re polite to it. There\'s a chicken called Clover and a sheep called Mallow, and they\'re in charge. Come and see me across the bridge when you\'ve got a bit of dirt on you. Maren', gift: { egg: 2, torches: 2 }, day: S().day, read: false }); check(); }
 
   // ---------------------------------------------------------------- screens
@@ -147,7 +150,7 @@ export function createLife(G) {
   const locked = (levels, lv, name) => { const more = levels.filter(l => l > lv); if (!more.length) return ''; const nx = Math.min(...more), n = more.filter(l => l === nx).length; return `<div class="${ROW} opacity-75"><span>🔒 ${n} more at ${name} level ${nx}</span><span class="text-[11px]">${more.length - n ? `${more.length - n} later` : ''}</span></div>`; };
   const screens = {
     journal(t, keep) { if (t && pages[t]) tab = t; const n = unread(); show('journal|' + tab, `${head('Journal')}<div class="grid grid-cols-5 gap-1 mb-3">${TABS.map(([id, ic, nm]) => `<button data-do="journal|${id}" class="relative py-1.5 rounded-xl text-[11px] font-bold cursor-pointer ${tab === id ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white/85'}"><div class="text-base leading-tight">${ic}</div>${nm}${id === 'mail' && n ? `<span class="absolute -top-1 -right-0.5 bg-rose-500 text-white rounded-full text-[10px] px-1.5">${n}</span>` : ''}</button>`).join('')}</div>${pages[tab]()}`, keep === true); },
-    about(k) { const i = ITEMS[k], n = L().found[k]; const where = i.where ? 'Found: ' + i.where.map(w => ({ meadow: 'meadows', forest: 'the woods', dunes: 'the dunes', highland: 'high hills', cave: 'caves', pond: 'the pond', river: 'the river in town', wild: 'the river out of town', cove: 'Saltbutton Cove', sea: 'the sea' })[w]).join(', ') : ''; const when = i.when && i.when.length < 4 ? i.when.map(s => SEASON_NAMES[s]).join(', ') : i.cat === 'crop' ? SEASON_NAMES[i.season] : ''; const hours = i.hours && i.hours[1] - i.hours[0] !== 24 ? (i.hours[0] > 15 ? 'After dark' : 'Daytime') : ''; show('about|' + k, `${head(n ? `${i.icon} ${i.name}` : '❔ Not found yet')}<p class="text-sm text-white/90 leading-relaxed mb-2">${n ? i.note || '' : 'You\'ll have to go and look.'}</p><div class="text-xs text-white/75 space-y-1 mb-3">${[where, when, hours, i.rain ? 'Only in the rain' : '', i.cat === 'meal' && level('cook') < i.level ? `Learned at Cooking level ${i.level}` : '', n ? `Found ${n} · Sells for ${i.sell}g` : ''].filter(Boolean).map(t2 => `<div>${t2}</div>`).join('')}</div><button data-do="journal|found" class="${SOFT} w-full">Back</button>`); },
+    about(k) { const i = ITEMS[k], n = L().found[k]; const where = i.where ? 'Found: ' + i.where.map(w => ({ meadow: 'meadows', forest: 'the woods', dunes: 'the dunes', highland: 'high hills', cave: 'caves', pond: 'the pond', river: 'the river in town', wild: 'the river out of town', cove: 'Saltbutton Cove', sea: 'the sea' })[w]).join(', ') : ''; const when = i.when && i.when.length < 4 ? i.when.map(s => SEASON_NAMES[s]).join(', ') : i.cat === 'crop' ? SEASON_NAMES[i.season] : ''; const hours = i.hours && i.hours[1] - i.hours[0] !== 24 ? (i.hours[0] > 15 ? 'After dark' : 'Daytime') : ''; show('about|' + k, `${head(n ? `${i.icon} ${i.name}` : '❔ Not found yet')}<p class="text-sm text-white/90 leading-relaxed mb-2">${n ? i.note || '' : 'You\'ll have to go and look.'}</p><div class="text-xs text-white/75 space-y-1 mb-3">${[where, when, hours, i.rain ? 'Only in the rain' : '', i.cat === 'meal' && level('cook') < i.level ? `Learned at Cooking level ${i.level}` : '', n ? `Found ${n} · Sells for ${price(k)}g` : ''].filter(Boolean).map(t2 => `<div>${t2}</div>`).join('')}</div><button data-do="journal|found" class="${SOFT} w-full">Back</button>`); },
 
     // Talking to somebody
     talk(id, line, keep) {
@@ -194,7 +197,7 @@ export function createLife(G) {
       show('shop|' + t, `${head('🛒 Shop', `<span class="text-amber-300 font-bold text-sm">🪙 ${st.gold}</span>`)}<div class="grid grid-cols-4 gap-1 mb-3">${menu.map(([id, nm]) => `<button data-do="shop|${id}" class="py-2 rounded-xl text-xs font-bold cursor-pointer ${cur === id ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white/85'}">${nm}</button>`).join('')}</div><div class="space-y-1.5 text-xs">${T[t]()}</div><button data-do="pack" class="${SOFT} w-full py-2.5 mt-3">🎒 Sell things from your bag</button>`, keep === true);
     },
     pack(keep) {
-      const st = S(), groups = Object.entries(CATS).map(([c, [ic, nm]]) => [c, ic, nm, Object.entries(pack()).filter(([k, n]) => n > 0 && item(k) && item(k).cat === c)]).filter(g => g[3].length), worth = (l) => l.reduce((a, [k, n]) => a + item(k).sell * n, 0), spare = Object.keys(SPARE).filter(k => st.inv[k] > 0);
+      const st = S(), groups = Object.entries(CATS).map(([c, [ic, nm]]) => [c, ic, nm, Object.entries(pack()).filter(([k, n]) => n > 0 && item(k) && item(k).cat === c)]).filter(g => g[3].length), worth = (l) => l.reduce((a, [k, n]) => a + price(k) * n, 0), spare = Object.keys(SPARE).filter(k => st.inv[k] > 0);
       show('pack', `${head('🎒 Your bag', `<span class="text-amber-300 font-bold text-sm">🪙 ${st.gold}</span>`)}<div class="grid grid-cols-3 gap-1.5 mb-3"><button data-do="workshop" class="${SOFT} py-2.5">🔨 Craft</button><button data-do="wardrobe" class="${SOFT} py-2.5">👕 Your look</button><button data-do="help" class="${SOFT} py-2.5">❓ How to play</button></div>
         ${groups.map(([c, ic, nm, list]) => `<div class="flex justify-between items-center text-xs font-bold text-amber-200 mt-3 mb-1.5"><span>${ic} ${nm}</span><button data-do="sellall|${c}" class="${SOFT}">Sell all ${nm.toLowerCase()} · ${worth(list)}g</button></div><div class="space-y-1 text-xs">${list.map(([k, n]) => sellRow(k, n)).join('')}</div>`).join('') || note('Nothing to sell yet. Go outside! It\'s nice out.')}
         ${spare.length ? `<div class="text-xs font-bold text-amber-200 mt-4 mb-1.5">🧱 Blocks and furniture</div><div class="space-y-1 text-xs">${spare.map(k => sellRow(k, st.inv[k])).join('')}</div>` : ''}
@@ -231,13 +234,13 @@ export function createLife(G) {
     },
     help() {
       const tip = (ic, t, x) => `<div class="flex gap-2.5 bg-white/6 rounded-2xl p-2.5"><span class="text-xl">${ic}</span><div><b class="text-white">${t}</b><div class="text-white/75">${x}</div></div></div>`;
-      show('help', `${head('How to play')}<div class="space-y-1.5 text-xs leading-relaxed">${tip('🕹️', 'Getting around', 'Tap the ground to walk there, or use the left stick. With 👣 picked, every tap walks; with a tool, taps close by use the tool. Drag to look. Pinch, or tap − and +, to zoom. JUMP to jump. With a glider, hold JUMP in the air. The Home button brings you back.')}${tip('🗺️', 'The map', 'Tap 🗺️ to see everywhere you\'ve been and who\'s where. Tap a spot to walk there, or drop a pin.')}${tip('🛋️', 'Your house', 'Tap the farmhouse door to go in. Decorate changes the walls and floor, and makes the house bigger.')}${tip('🐾', 'Animals and pets', 'Pip sells animals. Pat them each day and take what they made. You can adopt a dog or cat too: it follows you and brings presents.')}${tip('🕳️', 'The Burrow', 'The trapdoor in the back of the mine. Twenty floors, new every night. Tap creatures to bonk them, eat to get hearts back, and look for odd bits of wall.')}${tip('⛴️', 'Saltbutton Cove', 'The ferry post is by Turnip Square. There\'s an island town with its own people, fish and finds, and a second story once Dottie\'s taught you to cook.')}${tip('😊', 'With friends', 'Tap 😊 to wave, dance or sit. Tap a friend to give them something. Some big fish and giant crops need two of you pulling.')}${tip('🎪', 'Festivals', 'Day 7 of each season. There\'s a different game each time, with medals, gold and a trophy.')}${tip('🌱', 'Farming', 'Hoe, plant, water, sleep. Tap your seeds twice to switch kinds.')}${tip('🍄', 'Wild finds', 'Sparkles in the grass. Tap to pick. Everyone gets their own.')}${tip('🦋', 'Bugs', 'Take out your net and walk slowly. If you rush, they fly off.')}${tip('🎣', 'Fishing', 'Cast at water. When it bites, tap. Then hold to raise the green bar and let go to drop it. Keep the fish inside.')}${tip('⛏️', 'Digging and building', 'Hold the pickaxe on anything. Everything you dig can be placed again. Stack planks like stairs for a roof.')}${tip('🍳', 'Cooking', 'At your stove or a campfire. Eating fills your Focus, and you learn faster with Focus.')}${tip('🔨', 'Crafting', 'Open your bag, then Craft.')}${tip('🪙', 'Selling', 'Open your bag and tap Sell. Changed your mind? Tap Undo.')}${tip('❤️', 'Friends', 'Talk every day and bring gifts. Good friends write letters.')}${tip('🥬', 'The Old Turnip', 'The statue north of your house. The whole valley fills it together.')}</div>`);
+      show('help', `${head('How to play')}<div class="space-y-1.5 text-xs leading-relaxed">${tip('🕹️', 'Getting around', 'Tap the ground to walk there, or use the left stick. With 👣 picked, every tap walks; with a tool, taps close by use the tool. Drag to look. Pinch, or tap − and +, to zoom. JUMP to jump. With a glider, hold JUMP in the air. The Home button brings you back.')}${tip('🗺️', 'The map', 'Tap 🗺️ to see everywhere you\'ve been and who\'s where. Tap a spot to walk there, or drop a pin.')}${tip('🛋️', 'Your house', 'Tap the farmhouse door to go in. Decorate changes the walls and floor, and makes the house bigger.')}${tip('🐾', 'Animals and pets', 'Pip sells animals. Pat them each day and take what they made. You can adopt a dog or cat too: it follows you and brings presents.')}${tip('🕳️', 'The Burrow', 'The trapdoor in the back of the mine. Twenty floors, new every night. Tap creatures to bonk them, eat to get hearts back, and look for odd bits of wall.')}${tip('🏘️', 'Our town', 'Three team goals a week earn your valley stars. Stars unlock buildings that everyone chips in for. It\'s in the ☰ menu, or on the blue board by Turnip Square.')}${tip('🚪', 'Visiting', 'Tap 👥 Friends, then Visit a friend. Your things come with you. To let friends visit you, turn on "Friends can drop by" there.')}${tip('⛴️', 'Saltbutton Cove', 'The ferry post is by Turnip Square. There\'s an island town with its own people, fish and finds, and a second story once Dottie\'s taught you to cook.')}${tip('😊', 'With friends', 'Tap 😊 to wave, dance or sit. Tap a friend to give them something. Some big fish and giant crops need two of you pulling.')}${tip('🎪', 'Festivals', 'Day 7 of each season. There\'s a different game each time, with medals, gold and a trophy.')}${tip('🌱', 'Farming', 'Hoe, plant, water, sleep. Tap your seeds twice to switch kinds.')}${tip('🍄', 'Wild finds', 'Sparkles in the grass. Tap to pick. Everyone gets their own.')}${tip('🦋', 'Bugs', 'Take out your net and walk slowly. If you rush, they fly off.')}${tip('🎣', 'Fishing', 'Cast at water. When it bites, tap. Then hold to raise the green bar and let go to drop it. Keep the fish inside.')}${tip('⛏️', 'Digging and building', 'Hold the pickaxe on anything. Everything you dig can be placed again. Stack planks like stairs for a roof.')}${tip('🍳', 'Cooking', 'At your stove or a campfire. Eating fills your Focus, and you learn faster with Focus.')}${tip('🔨', 'Crafting', 'Open your bag, then Craft.')}${tip('🪙', 'Selling', 'Open your bag and tap Sell. Changed your mind? Tap Undo.')}${tip('❤️', 'Friends', 'Talk every day and bring gifts. Good friends write letters.')}${tip('🥬', 'The Old Turnip', 'The statue north of your house. The whole valley fills it together.')}</div>`);
     }
   };
 
   // ---------------------------------------------------------------- what the buttons do
   // Selling: from the bag, one or all of a thing. The last few sales can be undone for three minutes
-  const sales = [], price = (k) => isSupply(k) ? SPARE[k] || 0 : item(k) ? item(k).sell : 0, bagOf = (k) => isSupply(k) ? S().inv : pack();
+  const sales = [], price = (k) => isSupply(k) ? SPARE[k] || 0 : item(k) ? Math.round(item(k).sell * (G.valley.has('market') ? 1.1 : 1)) : 0, bagOf = (k) => isSupply(k) ? S().inv : pack();
   const lastSale = () => { while (sales.length && (sales[0].valley !== G.world.seed || Date.now() - sales[0].at > 180000)) sales.shift(); return sales[sales.length - 1]; };
   function sellNow(lot) {
     let gold = 0, count = 0; for (const [k, n] of Object.entries(lot)) { gold += price(k) * n; count += n; } if (!count) return; spend(lot); S().gold += gold;
@@ -245,6 +248,22 @@ export function createLife(G) {
   }
   const sellRow = (k, n) => `<div class="${ROW} py-1.5 ${!isSupply(k) && item(k).focus ? 'flex-wrap' : ''}"><span class="${!isSupply(k) && item(k).focus ? 'flex-1 basis-28' : 'min-w-0'}">${look(k)[0]} <b class="text-white">${look(k)[1]}</b> <span class="text-white/60">×${n}</span></span><span class="flex flex-wrap justify-end gap-1 shrink-0">${!isSupply(k) && item(k).focus ? `<button data-do="eat|${k}" class="${GOOD}">Eat</button>` : ''}<button data-do="sell|${k}" class="${SOFT}">Sell${n > 1 ? ' 1' : ''} · ${price(k)}g</button>${n > 1 ? `<button data-do="sell|${k}|all" class="${SOFT}">All · ${price(k) * n}g</button>` : ''}</span></div>`;
   const undoBar = () => { const l = lastSale(); return l ? `<div id="undo-sale" class="sticky -bottom-4 sm:-bottom-5 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 mt-3 px-4 py-3 flex items-center justify-between gap-3 text-xs bg-slate-900 border-t border-white/15"><span class="min-w-0 text-white">Sold ${l.said} for <b class="text-amber-300">${l.gold}g</b></span><button data-do="unsell" class="${GO}">Undo</button></div>` : ''; };
+
+  // ---------------------------------------------------------------- visiting a friend's valley
+  // You bring your own things. What only happens once a day at home stays as you left it there, so a trip can't be used to do it twice
+  let away = null; const DAILY = ['taken', 'asked', 'troves', 'soaked', 'fair', 'seen', 'pins'];
+  function dayOff() { const l = L(), day = S().day; l.taken = { day, keys: [] }; l.troves = { day, keys: [] }; l.soaked = 0; l.fair = undefined; l.asked = { day, done: requestsFor(G.world.seed, day, S().seasonIdx).map(q => q.id) }; for (const f of FOLK) Object.assign(F(f.id), { talked: day, gifted: day }); if (l.pet) l.pet.day = day; }
+  function travel() {
+    const l = L(), t = (l.trips || {})[G.world.seed]; away = { seed: G.world.seed, kept: Object.fromEntries(DAILY.map(k => [k, l[k]])), pet: l.pet && l.pet.day, folk: Object.fromEntries(FOLK.map(f => [f.id, [F(f.id).talked, F(f.id).gifted]])) };
+    dayOff(); l.seen = t ? t.seen : ''; l.pins = []; if (t && t.day === S().day) for (const k of ['taken', 'troves', 'soaked', 'fair']) if (t[k]) l[k] = t[k];
+  }
+  // Your life as it should be saved at home
+  function homeward() {
+    const l = L(); if (!away) return l; const trips = { [away.seed]: { day: S().day, taken: l.taken, troves: l.troves, soaked: l.soaked, fair: l.fair, seen: l.seen } }; for (const [k, t] of Object.entries(l.trips || {}).slice(0, 5)) if (!trips[k]) trips[k] = t;
+    return { ...l, ...away.kept, trips, pet: l.pet && { ...l.pet, day: away.pet || 0 }, folk: Object.fromEntries(Object.entries(l.folk).map(([id, f]) => [id, away.folk[id] ? { ...f, talked: away.folk[id][0], gifted: away.folk[id][1] } : f])) };
+  }
+  // The hot water in the Bathhouse, once a day
+  function soak() { if (L().soaked === S().day) return false; L().soaked = S().day; S().energy = maxFocus(); L().perk = { id: 'swift', left: 300 }; G.sfx('water'); G.toast('♨️ Ahh. Focus full, and a spring in your step.', 'good'); G.hud(); G.save(); return true; }
 
   let petting = null, handTo = null;
   const petName = () => { const i = document.getElementById('pet-name'); if (i && petting) petting.name = i.value.trim().slice(0, 14); };
@@ -301,6 +320,7 @@ export function createLife(G) {
     pick(k) { L().seed = k; G.close(); G.hud(); }, wardrobe() { G.wardrobe(); },
     gift(i) { const m = L().mail[+i]; if (!m || !m.gift) return; for (const [k, n] of Object.entries(m.gift)) if (isSupply(k)) supply(k, n); else give(k, n); m.gift = null; G.sfx('coin'); done('journal|mail'); }
   };
+  const hall = createTownhall(G, { S, L, show, head, note, bar, have, word, look, pack, isSupply, GO, SOFT, OFF, GOOD, ROW, event, redraw, done }); Object.assign(screens, hall.screens); Object.assign(DO, hall.DO);
   function pay(g) { if (S().gold < g) return false; S().gold -= g; G.sfx('coin'); return true; }
   function done(name) { check(); G.hud(); G.save(); const [s, ...a] = name.split('|'); screens[s](...a, true); }
   G.card.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (!b) return; const [name, ...a] = b.dataset.do.split('|'); if (DO[name] && !(name === 'seeds' && !a.length)) DO[name](...a); else if (screens[name]) screens[name](...a); });
@@ -309,5 +329,5 @@ export function createLife(G) {
   function upgrade(old) { const st = S(); if (old.npcs) for (const n of old.npcs) if (L().folk[n.id]) L().folk[n.id].pts = Math.max(L().folk[n.id].pts, (n.hearts || 0) * HEART); sortSeeds(st); for (const k of Object.keys(pack())) if (pack()[k] > 0 && ITEMS[k]) L().found[k] = L().found[k] || pack()[k]; }
   function sortSeeds() { const inv = S().inv; if (inv.seeds > 0) { const k = seedKey(['turnip', 'sunmelon', 'pumpkin', 'frostroot'][S().seasonIdx]); inv[k] = (inv[k] || 0) + inv.seeds; } inv.seeds = 0; if (!((inv[seedKey(L().seed)] || 0) > 0)) { const any = Object.keys(CROPS).find(k => inv[seedKey(k)] > 0 && CROPS[k].season === S().seasonIdx) || Object.keys(CROPS).find(k => inv[seedKey(k)] > 0); if (any) L().seed = any; } }
 
-  return { started0: () => !!L().done.length, trove, patPet, supplyKind: isSupply, opened: (key) => !!(L().troves && L().troves.day === S().day && L().troves.keys.includes(key)), level, hearts, have, give, supply, spend, plan, tire, learn, maxFocus, event, check, tracked, friend, post, morning, start, screens, redraw, readyFor, favorFor, unread, look, upgrade, sortSeeds, esc, closed() { open = null; petting = null; }, perk: (id) => !!(L().perk && L().perk.id === id), readyCount: () => active().filter(ready).length };
+  return { hall, travel, homeward, soak, back() { away = null; }, get away() { return !!away; }, started0: () => !!L().done.length, trove, patPet, supplyKind: isSupply, opened: (key) => !!(L().troves && L().troves.day === S().day && L().troves.keys.includes(key)), level, hearts, have, give, supply, spend, plan, tire, learn, maxFocus, event, check, tracked, friend, post, morning, start, screens, redraw, readyFor, favorFor, unread, look, upgrade, sortSeeds, esc, closed() { open = null; petting = null; }, perk: (id) => !!(L().perk && L().perk.id === id), readyCount: () => active().filter(ready).length };
 }

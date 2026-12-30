@@ -104,3 +104,6 @@ body.guided #hover-pill, body.guided #home-pill { display: none; }
 body.plain #modal-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 @media (max-height: 480px) { #guide { top: 48px; } body.guided #toast-container { top: 150px; } }
 @media (prefers-reduced-motion: reduce) { .guide-glow { animation: none; box-shadow: 0 0 0 3px #fcd34d; } }
+
+/* An open menu goes over the guide's bubble, not under it */
+body:has(#mobile-menu:not(.hidden)) #guide, body:has(#mobile-menu:not(.hidden)) #guide-finger { display: none; }

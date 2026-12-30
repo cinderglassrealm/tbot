@@ -4,7 +4,7 @@ import { B, columnAt, WORLD_LIMIT } from './world.js';
 import { placeOf, PLACES } from './places.js';
 
 const SIDE = 64, HALF = 32, NEAR = 3;                       // the valley is 64 by 64 chunks; walking uncovers this many around you
-const BLOCK_COL = { [B.PLANKS]: '#c39461', [B.COBBLE]: '#b9b2a6', [B.TILLED]: '#8a5f3f', [B.WET_TILLED]: '#6a4730', [B.HOUSE_PART]: '#c4694f', [B.GLASS]: '#cfe9f0', [B.WOOD]: '#7d5a3a', [B.SAND]: '#ead9a4', [B.DIRT]: '#a87b52', [B.STONE]: '#a5a6a4', [B.WATER]: '#5cb0d3', [B.SNOW]: '#f2f5f7', [B.CHEST]: '#a86f3c', [B.CAMPFIRE]: '#f29b4b', [B.HAY]: '#e6c35c', [B.RUG]: '#c8505a', [B.LEAVES]: '#4f8a4a' };
+const BLOCK_COL = { [B.PLANKS]: '#c39461', [B.COBBLE]: '#b9b2a6', [B.BRICK]: '#b5604a', [B.PLASTER]: '#efe4cf', [B.TILE]: '#5f8ba0', [B.TILLED]: '#8a5f3f', [B.WET_TILLED]: '#6a4730', [B.HOUSE_PART]: '#c4694f', [B.GLASS]: '#cfe9f0', [B.WOOD]: '#7d5a3a', [B.SAND]: '#ead9a4', [B.DIRT]: '#a87b52', [B.STONE]: '#a5a6a4', [B.WATER]: '#5cb0d3', [B.SNOW]: '#f2f5f7', [B.CHEST]: '#a86f3c', [B.CAMPFIRE]: '#f29b4b', [B.HAY]: '#e6c35c', [B.RUG]: '#c8505a', [B.LEAVES]: '#4f8a4a' };
 const rgb = (h) => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
 for (const k in BLOCK_COL) BLOCK_COL[k] = rgb(BLOCK_COL[k]);
 const LAND = [{ meadow: '#a3cf72', forest: '#78ad5e', highland: '#a9b48c', dunes: '#ecdba6' }, { meadow: '#b1cc62', forest: '#6da352', highland: '#b0b283', dunes: '#f0dca0' }, { meadow: '#d9b45f', forest: '#c98a4b', highland: '#bba278', dunes: '#e8d2a0' }, { meadow: '#eaf0f2', forest: '#cfdfdc', highland: '#dde3e8', dunes: '#efe9d8' }].map(o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rgb(v)])));

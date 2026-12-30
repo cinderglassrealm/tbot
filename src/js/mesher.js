@@ -117,8 +117,8 @@ function round8(i) {                                  // i = the cell on the hig
   return true;
 }
 // The same for planks and paving, but gently, unless they climb like stairs: then the steps become one slope
-const BUILT = new Uint8Array(256); BUILT[B.PLANKS] = 1; BUILT[B.COBBLE] = 2; BUILT[B.TILLED] = 3; BUILT[B.WET_TILLED] = 4; BUILT[B.GLASS] = 5;
-const isBuilt = (i) => BUILT[cells[i]] === 1 || BUILT[cells[i]] === 2;
+const BUILT = new Uint8Array(256); BUILT[B.PLANKS] = 1; BUILT[B.COBBLE] = 2; BUILT[B.TILLED] = 3; BUILT[B.WET_TILLED] = 4; BUILT[B.GLASS] = 5; BUILT[B.BRICK] = 6; BUILT[B.PLASTER] = 7; BUILT[B.TILE] = 8; const ROUNDS = new Uint8Array(256); for (const b of [B.PLANKS, B.COBBLE, B.BRICK, B.PLASTER, B.TILE]) ROUNDS[b] = 1;
+const isBuilt = (i) => ROUNDS[cells[i]] === 1;
 function roundBuilt(i) {
   let n = 0; nudge.fill(0);
   for (let k = 0; k < 8; k++) {
@@ -227,9 +227,9 @@ export function buildChunkMesh(world, cx, cz, tiles) {
         out[o++] = tile; out[o++] = CORNER_UV[v] | flags; out[o++] = suns[v] * 17; out[o++] = lamps[v] * 17;
         if (made) {
           let dx = 0, dy = 0, dz = 0, nx = side.d[0], ny = side.d[1], nz = side.d[2]; const Y = y + p[1];
-          if (made < 3 && Y > 1 && Y < HEIGHT - 1 && roundBuilt(at(x + p[0] + M, Y, z + p[2] + M))) { dx = nudge[0]; dy = nudge[1]; dz = nudge[2]; nx = nx * 1.7 + nudge[3]; ny = ny * 1.7 + nudge[4]; nz = nz * 1.7 + nudge[5]; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
+          if (ROUNDS[id] && Y > 1 && Y < HEIGHT - 1 && roundBuilt(at(x + p[0] + M, Y, z + p[2] + M))) { dx = nudge[0]; dy = nudge[1]; dz = nudge[2]; nx = nx * 1.7 + nudge[3]; ny = ny * 1.7 + nudge[4]; nz = nz * 1.7 + nudge[5]; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
           const S = cube ? solidS : clearS; out[o++] = open * 17; out[o++] = meets * 17; out[o++] = kind * 85; out[o++] = 150 + shade[v] * 35;
-          S[o++] = Math.round(dx * 127); S[o++] = Math.round(dy * 127); S[o++] = Math.round(dz * 127); S[o++] = 100; S[o++] = Math.round(nx * 127); S[o++] = Math.round(ny * 127); S[o++] = Math.round(nz * 127); S[o++] = made * 20; continue;
+          S[o++] = Math.round(dx * 127); S[o++] = Math.round(dy * 127); S[o++] = Math.round(dz * 127); S[o++] = 100; S[o++] = Math.round(nx * 127); S[o++] = Math.round(ny * 127); S[o++] = Math.round(nz * 127); S[o++] = made * 14; continue;
         }
         if (!wild) { out[o++] = 246 * vary; out[o++] = 246 * vary; out[o++] = 243 * vary; out[o++] = 132 + shade[v] * 41; for (let k = 0; k < 8; k++) out[o++] = 0; continue; }
 

@@ -342,9 +342,9 @@ function buildCove(c2, x0, z0, put) {
 }
 
 // src/js/world.js
-var GEN_VERSION = 4;
+var GEN_VERSION = 5;
 var NEW_IN_2 = [[23, 27, 32, 33], [4, 30, 9, 34], [2, 3, 7, 7], [9, 5, 12, 19], [21, 17, 21, 17], [11, 14, 11, 14]];
-var NEW_CELLS = [[3, "31,3,2"], [4, "21,9,24"], [4, "21,8,24"], [4, "21,10,24"]];
+var NEW_CELLS = [[3, "31,3,2"], [4, "21,9,24"], [4, "21,8,24"], [4, "21,10,24"], [5, "24,9,17"], [5, "11,9,12"]];
 var B = {
   AIR: 0,
   GRASS: 1,
@@ -409,7 +409,13 @@ var B = {
   TROPHY: 66,
   SHELLLAMP: 67,
   RADISH: 68,
-  ANCHOR: 69
+  ANCHOR: 69,
+  BRICK: 70,
+  PLASTER: 71,
+  TILE: 72,
+  PLANS: 73,
+  GUESTBOOK: 74,
+  BIGCLOCK: 75
 };
 var CHUNK = 16;
 var Y_MIN = -32;
@@ -427,8 +433,8 @@ var table = (ids) => {
   });
   return t;
 };
-var IS_CUBE = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
-var BLOCKS_LIGHT = table([B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
+var IS_CUBE = table([B.BRICK, B.PLASTER, B.TILE, B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE]);
+var BLOCKS_LIGHT = table([B.BRICK, B.PLASTER, B.TILE, B.GRASS, B.DIRT, B.TILLED, B.WET_TILLED, B.STONE, B.COBBLE, B.PLANKS, B.SAND, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.SNOW, B.DEEPSTONE, B.HOUSE_PART, B.DOOR]);
 var NATURAL = table([B.GRASS, B.DIRT, B.STONE, B.SAND, B.SNOW, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE]);
 var LIGHT_SOURCE = new Uint8Array(256);
 LIGHT_SOURCE[B.TORCH] = 14;
@@ -568,6 +574,8 @@ function buildHome(seed) {
   set(11, 9, 14, B.MAILBOX);
   set(21, 8, 24, B.COBBLE);
   set(21, 9, 24, B.FERRY);
+  set(24, 9, 17, B.PLANS);
+  set(11, 9, 12, B.GUESTBOOK);
   set(26, 10, 12, B.TORCH);
   set(30, 10, 12, B.TORCH);
   for (let x = 24; x <= 32; x++) for (let z = 2; z <= 6; z++) {
@@ -1036,6 +1044,9 @@ var brewable = (k) => {
 var SUPPLIES = {
   planks: ["\u{1FAB5}", "Cedar Planks"],
   cobble: ["\u{1FAA8}", "Stone Pavers"],
+  bricks: ["\u{1F9F1}", "Red Bricks"],
+  plasters: ["\u2B1C", "White Plaster"],
+  tiles: ["\u{1F7E6}", "Roof Tiles"],
   dirt: ["\u{1F7EB}", "Dirt"],
   sand: ["\u{1F3D6}\uFE0F", "Sand"],
   glass: ["\u{1FA9F}", "Window Glass"],
@@ -1059,7 +1070,7 @@ var SUPPLIES = {
   hays: ["\u{1F7E8}", "Hay Bale"],
   gnomes: ["\u{1F5FF}", "Stone Turnip"],
   stoves: ["\u{1F373}", "Iron Stove"],
-  fireplaces: ["\u{1F9F1}", "Fireplace"],
+  fireplaces: ["\u{1F56F}\uFE0F", "Fireplace"],
   sofas: ["\u{1F6CB}\uFE0F", "Squashy Sofa"],
   pictures: ["\u{1F5BC}\uFE0F", "Painting"],
   plants: ["\u{1F33F}", "Leafy Plant"],
@@ -1078,10 +1089,180 @@ var BUNDLES = {
 var bundleDone = (shrine, id) => Object.entries(BUNDLES[id].needs).every(([k, n]) => ((shrine[id] || {})[k] || 0) >= n);
 var rainOn = (hash, seed, day, season) => day > 2 && day % SEASON_DAYS !== 0 && season !== 3 && hash(day, 77, 3, seed) < 0.24;
 
+// src/js/town.js
+var GOALS = {
+  harvest: ["\u{1F33E}", "Pick crops", 30],
+  fish: ["\u{1F41F}", "Catch fish", 10],
+  forage: ["\u{1F344}", "Gather wild things", 20],
+  plant: ["\u{1F331}", "Plant seeds", 30],
+  ore: ["\u26CF\uFE0F", "Dig up ore", 15],
+  bug: ["\u{1F98B}", "Catch bugs", 8],
+  cook: ["\u{1F373}", "Cook meals", 6],
+  care: ["\u{1F414}", "Pat the animals", 8],
+  build: ["\u{1F9F1}", "Put down blocks", 40],
+  bonk: ["\u{1F573}\uFE0F", "Bonk things in the Burrow", 10]
+};
+var CHEERS = /* @__PURE__ */ new Set(["fish", "forage", "bug", "cook"]);
+var FIRST = ["harvest", "forage", "fish"];
+var weekOf = (day) => Math.floor((day - 1) / SEASON_DAYS);
+function goalsFor(seed, week, size = 1) {
+  const keys = Object.keys(GOALS), pick = week === 0 ? FIRST : [];
+  for (let i = 0; pick.length < 3; i++) {
+    const k = keys[Math.floor(hash3(week, 17, i, seed) * keys.length)];
+    if (!pick.includes(k)) pick.push(k);
+  }
+  return pick.map((k) => ({ k, icon: GOALS[k][0], text: GOALS[k][1], n: Math.round(GOALS[k][2] * (1 + 0.6 * (Math.max(1, Math.min(6, size)) - 1))) }));
+}
+var doneSoFar = (week, k) => (week && week.got[k] || []).reduce((a, [, n]) => a + n, 0);
+var site = () => {
+  const cells = /* @__PURE__ */ new Map();
+  return { cells, set(x, y, z, id, r) {
+    cells.set(`${x},${y},${z}`, [x, y, z, id, r || 0]);
+  } };
+};
+var clear = (s, x0, z0, x1, z1, top, floor) => {
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    s.set(x, 8, z, floor);
+    for (let y = 9; y <= top; y++) s.set(x, y, z, B.AIR);
+  }
+};
+var gable = (s, x0, x1, z0, z1, y, id) => {
+  for (let i = 0; x0 + i <= x1 - i; i++) for (let z = z0; z <= z1; z++) {
+    for (const x of [x0 + i, x1 - i]) {
+      s.set(x, y + i, z, id);
+      if (i) s.set(x, y + i - 1, z, id);
+    }
+  }
+};
+var PROJECTS = {
+  lamps: { name: "Lamp Lane", icon: "\u{1F4A1}", stars: 0, gift: "Quicker feet", text: "A proper street, lit all night. Everyone walks a little faster in the valley.", at: [36.5, 24.5], needs: { $: 300, planks: 40, cobble: 60, iron: 6 }, build(s) {
+    for (let x = 26; x <= 35; x++) {
+      s.set(x, 8, 24, B.COBBLE);
+      for (let y = 9; y <= 13; y++) s.set(x, y, 24, B.AIR);
+    }
+    for (let z = 13; z <= 36; z++) for (const x of [36, 37]) {
+      s.set(x, 8, z, B.COBBLE);
+      for (let y = 9; y <= 13; y++) s.set(x, y, z, B.AIR);
+    }
+    for (const [x, z] of [[29, 23], [35, 23], [35, 20], [35, 27], [35, 31], [35, 35]]) {
+      s.set(x, 8, z, B.GRASS);
+      s.set(x, 9, z, B.LAMP);
+    }
+    for (const z of [21, 29, 33]) {
+      s.set(35, 8, z, B.GRASS);
+      s.set(35, 9, z, B.BENCH, 3);
+    }
+  } },
+  market: { name: "Market Hall", icon: "\u{1F9FA}", stars: 1, gift: "Better prices", text: "Traders come from all over. Everything you sell from your bag fetches a tenth more.", at: [38.5, 24.5], needs: { $: 800, planks: 120, cobble: 60, CROP: 20 }, build(s) {
+    clear(s, 38, 21, 44, 27, 16, B.COBBLE);
+    for (const x of [39, 43]) for (const z of [21, 24, 27]) for (let y = 9; y <= 12; y++) s.set(x, y, z, B.BRICK);
+    gable(s, 38, 44, 21, 27, 12, B.TILE);
+    for (const z of [22, 23, 25, 26]) for (const x of [41, 42]) s.set(x, 9, z, B.PLANKS);
+    s.set(41, 10, 22, B.POT);
+    s.set(42, 10, 23, B.PLANT);
+    s.set(42, 10, 22, B.TORCH);
+    s.set(41, 10, 26, B.PLANT);
+    s.set(42, 10, 25, B.POT);
+    s.set(42, 10, 26, B.TORCH);
+    s.set(43, 9, 22, B.HAY);
+    s.set(43, 9, 26, B.HAY);
+    s.set(43, 9, 25, B.HAY);
+  } },
+  stage: { name: "Bandstand", icon: "\u{1F3B6}", stars: 3, gift: "A song in your head", text: "Somewhere to dance. Everyone learns their skills a tenth faster.", at: [36.5, 15.5], needs: { $: 1e3, planks: 100, honey: 4, wool: 3 }, build(s) {
+    clear(s, 31, 13, 35, 17, 16, B.PLANKS);
+    for (const [x, z] of [[31, 13], [35, 13], [31, 17], [35, 17]]) for (let y = 9; y <= 11; y++) s.set(x, y, z, B.PLASTER);
+    for (let i = 0; i <= 2; i++) for (let x = 31 + i; x <= 35 - i; x++) for (let z = 13 + i; z <= 17 - i; z++) if (i === 2 || x === 31 + i || x === 35 - i || z === 13 + i || z === 17 - i) {
+      s.set(x, 12 + i, z, B.TILE);
+      if (i) s.set(x, 11 + i, z, B.TILE);
+    }
+    s.set(32, 9, 13, B.FENCE);
+    s.set(33, 9, 13, B.FENCE);
+    s.set(34, 9, 13, B.FENCE);
+    s.set(31, 9, 14, B.FENCE);
+    s.set(31, 9, 16, B.FENCE);
+    s.set(32, 9, 14, B.LAMP);
+    s.set(32, 9, 16, B.LAMP);
+  } },
+  bath: { name: "Bathhouse", icon: "\u2668\uFE0F", stars: 5, gift: "A long soak", text: "Step into the hot water once a day. It fills your Focus and puts a spring in your step.", at: [38.5, 16], needs: { $: 1500, cobble: 150, iron: 10, glass: 12 }, build(s) {
+    clear(s, 38, 13, 44, 19, 16, B.COBBLE);
+    for (let x = 39; x <= 43; x++) for (let z = 13; z <= 19; z++) if (x === 39 || x === 43 || z === 13 || z === 19) {
+      s.set(x, 9, z, B.BRICK);
+      s.set(x, 10, z, B.PLASTER);
+      s.set(x, 11, z, B.PLASTER);
+    }
+    for (let y = 9; y <= 10; y++) for (const z of [15, 16, 17]) s.set(39, y, z, B.AIR);
+    s.set(43, 10, 15, B.GLASS);
+    s.set(43, 10, 17, B.GLASS);
+    s.set(41, 10, 13, B.GLASS);
+    s.set(41, 10, 19, B.GLASS);
+    gable(s, 38, 44, 13, 19, 12, B.TILE);
+    for (const z of [13, 19]) {
+      for (const x of [39, 40, 41, 42, 43]) s.set(x, 12, z, B.PLASTER);
+      s.set(39, 13, z, B.TILE);
+      s.set(43, 13, z, B.TILE);
+      for (const x of [40, 41, 42]) s.set(x, 13, z, B.PLASTER);
+      s.set(41, 14, z, B.PLASTER);
+    }
+    for (let x = 41; x <= 42; x++) for (let z = 15; z <= 17; z++) {
+      s.set(x, 8, z, B.WATER);
+      s.set(x, 7, z, B.STONE);
+    }
+    s.set(40, 9, 14, B.PLANT);
+    s.set(42, 9, 14, B.LAMP);
+    s.set(42, 9, 18, B.LAMP);
+    s.set(40, 9, 18, B.PLANT);
+  } },
+  glass: { name: "Glasshouse", icon: "\u{1FAB4}", stars: 7, gift: "Summer all year", text: "Eighteen beds for everyone. Any seed grows here in any season, and they water themselves.", at: [38.5, 33], needs: { $: 2e3, glass: 60, copper: 12, CROP: 30 }, build(s) {
+    clear(s, 39, 29, 43, 36, 13, B.COBBLE);
+    for (let x = 39; x <= 43; x++) for (let z = 29; z <= 36; z++) {
+      const rim = x === 39 || x === 43 || z === 29 || z === 36, post = (x === 39 || x === 43) && (z === 29 || z === 36);
+      if (rim) {
+        s.set(x, 9, z, B.BRICK);
+        for (let y = 10; y <= 11; y++) s.set(x, y, z, post ? B.PLASTER : B.GLASS);
+      } else s.set(x, 8, z, B.TILLED);
+      s.set(x, 12, z, B.GLASS);
+      if (x > 39 && x < 43) s.set(x, 13, z, B.GLASS);
+    }
+    for (const z of [32, 33]) for (let y = 9; y <= 10; y++) s.set(39, y, z, B.AIR);
+  } },
+  tower: { name: "Clock Tower", icon: "\u{1F570}\uFE0F", stars: 10, gift: "Good timing", text: "You can see it from everywhere, and it's nearly always right. Team goals pay double.", at: [31.5, 24.4], needs: { $: 4e3, cobble: 200, iron: 20, gold: 10, relic: 5 }, build(s) {
+    clear(s, 30, 25, 33, 28, 21, B.COBBLE);
+    for (let y = 9; y <= 17; y++) for (let x = 30; x <= 33; x++) for (let z = 25; z <= 28; z++) if (x === 30 || x === 33 || z === 25 || z === 28 || y === 17) s.set(x, y, z, y < 13 ? B.BRICK : B.PLASTER);
+    for (let x = 30; x <= 33; x++) for (let z = 25; z <= 28; z++) s.set(x, 18, z, B.TILE);
+    for (let x = 31; x <= 32; x++) for (let z = 26; z <= 27; z++) s.set(x, 19, z, B.TILE);
+    for (const x of [31, 32]) for (let y = 9; y <= 10; y++) s.set(x, y, 25, B.AIR);
+    s.set(31, 9, 27, B.BENCH, 0);
+    s.set(32, 9, 27, B.LAMP);
+    s.set(31, 16, 26, B.BIGCLOCK);
+  } }
+};
+for (const p of Object.values(PROJECTS)) {
+  const s = site();
+  p.build(s);
+  const all = [...s.cells.values()], first = (c2) => c2[3] === B.AIR || c2[1] <= 8;
+  p.ground = all.filter(first);
+  p.cells = all.filter((c2) => !first(c2)).sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[2] - b[2]);
+  p.columns = new Set(all.map((c2) => `${c2[0]},${c2[2]}`));
+}
+var partDone = (town, id) => {
+  const got = town && town[id] || {}, needs = Object.entries(PROJECTS[id].needs);
+  return needs.reduce((a, [k, n]) => a + Math.min(1, (got[k] || 0) / n), 0) / needs.length;
+};
+var built = (town, id) => !!(town && town[id]) && Object.entries(PROJECTS[id].needs).every(([k, n]) => (town[id][k] || 0) >= n);
+var siteAt = (town, x, z) => {
+  if (x < 26 || x > 44 || z < 13 || z > 36) return null;
+  for (const id in PROJECTS) if (town[id] && PROJECTS[id].columns.has(`${x},${z}`)) return id;
+  return null;
+};
+var STICKERS = ["\u2764\uFE0F", "\u{1F31F}", "\u{1F96C}", "\u{1F602}", "\u{1F44F}", "\u{1F414}", "\u{1F308}", "\u{1F3C6}"];
+
 // src/js/valley.js
 var BUILDS = {
   planks: B.PLANKS,
   cobble: B.COBBLE,
+  bricks: B.BRICK,
+  plasters: B.PLASTER,
+  tiles: B.TILE,
   dirt: B.DIRT,
   sand: B.SAND,
   glass: B.GLASS,
@@ -1120,7 +1301,7 @@ var inBag = (k) => !!item(k);
 var SPINS = /* @__PURE__ */ new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 var CHEST_MAX = 9999;
 var MAX_ANIMALS = 24;
-var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH]);
+var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH, B.PLANS, B.GUESTBOOK, B.BIGCLOCK]);
 var IN_BURROW = /* @__PURE__ */ new Set(["torches", "planks", "cobble", "dirt", "sand", "campfires", "lamps"]);
 var MINUTES_PER_SECOND = 2.5;
 var ANIMAL_NAMES = ["Pippin", "Buttercup", "Nutmeg", "Daisy", "Pebble", "Maple", "Waffles", "Cloud", "Dumpling", "Clementine", "Moss", "Peaches", "Button", "Marble", "Olive", "Tater"];
@@ -1147,7 +1328,7 @@ var DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 var LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] };
-var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer", "bonk", "score", "gift", "heave"]);
+var GUESTS_MAY = /* @__PURE__ */ new Set(["slime", "offer", "bonk", "score", "gift", "heave", "chip", "cheer", "sign", "water"]);
 var whole = (n) => Number.isInteger(n);
 var no = (why) => ({ ok: false, why });
 var Valley = class {
@@ -1162,6 +1343,7 @@ var Valley = class {
     this.heaves = /* @__PURE__ */ new Map();
     this.scores = { day: 0, list: [] };
     this.shrine = {};
+    this.town = {};
     this.fresh(seed);
   }
   fresh(seed) {
@@ -1171,6 +1353,11 @@ var Valley = class {
     this.world.loadEdits([]);
     for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear();
     this.shrine = {};
+    this.town = {};
+    this.stars = 0;
+    this.week = { n: 0, size: 1, got: {}, done: [] };
+    this.last = null;
+    this.book = [];
     for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
     this.day = 1;
     this.world.setDay(1);
@@ -1204,18 +1391,23 @@ var Valley = class {
       shrine: this.shrine,
       home: this.home,
       foes: [...this.foes],
-      scores: this.scores
+      scores: this.scores,
+      town: this.town,
+      stars: this.stars,
+      week: this.week,
+      last: this.last,
+      book: this.book
     };
   }
   fromSave(s, edits) {
     const gen = s.gen || 1;
     this.moved = gen < GEN_VERSION;
-    const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c2]) => c2));
+    const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c2]) => c2)), keeps = new Set(NEW_CELLS.filter(([v]) => v >= 5).map(([, c2]) => c2));
     if (this.moved) edits = (edits || []).map(([cx, cz, flat]) => {
       const keep = [];
       for (let i = 0; i < flat.length; i += 2) {
         const x = cx * 16 + (flat[i] & 15), z = cz * 16 + (flat[i] >> 4 & 15), y = (flat[i] >> 8) + Y_MIN;
-        if (!cells.has(`${x},${y},${z}`) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c2, d]) => x >= a && x <= c2 && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]);
+        if ((!cells.has(`${x},${y},${z}`) || keeps.has(`${x},${y},${z}`) && flat[i + 1] !== B.AIR) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c2, d]) => x >= a && x <= c2 && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]);
       }
       return [cx, cz, keep];
     });
@@ -1229,6 +1421,12 @@ var Valley = class {
     for (const [k, v] of s.foes || []) this.foes.set(k, v);
     if (s.scores && Array.isArray(s.scores.list)) this.scores = s.scores;
     if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
+    this.town = s.town || {};
+    this.stars = s.stars || 0;
+    if (s.week) this.week = s.week;
+    this.last = s.last || null;
+    this.book = s.book || [];
+    this.thisWeek();
     if (Array.isArray(s.animals)) this.animals = s.animals.map((a) => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) {
       map.clear();
@@ -1284,6 +1482,68 @@ var Valley = class {
     this.shrine[id] = v;
     this.note("o", [id, { ...v }]);
   }
+  // ---- the town and the week's goals
+  has(id) {
+    return built(this.town, id);
+  }
+  goals(week = this.week) {
+    return goalsFor(this.world.seed, week.n, week.size);
+  }
+  // Starts a new week when it's time. How much is asked goes by how many people helped last week
+  thisWeek() {
+    const n = weekOf(this.day);
+    if (this.week.n === n) return;
+    const names = new Set(Object.values(this.week.got).flat().map(([q]) => q));
+    this.last = this.week.n === n - 1 ? this.week : null;
+    this.week = { n, size: Math.max(1, names.size), got: {}, done: [] };
+    this.noteWeek();
+  }
+  noteWeek() {
+    (this.delta || (this.delta = {})).j = { week: this.week, last: this.last, stars: this.stars };
+  }
+  tally(k, n, name) {
+    this.thisWeek();
+    const w = this.week, g = this.goals().find((q) => q.k === k);
+    if (!g || w.done.includes(k) || !(n > 0)) return;
+    const who = name || "You", list = [...w.got[k] || []], i = list.findIndex(([q]) => q === who);
+    n = Math.min(n, g.n - doneSoFar(w, k));
+    if (i < 0) list.push([who, n]);
+    else list[i] = [who, list[i][1] + n];
+    const now = { ...w, got: { ...w.got, [k]: list } };
+    if (doneSoFar(now, k) >= g.n) {
+      now.done = [...w.done, k];
+      this.stars += now.done.length === 3 ? 2 : 1;
+    }
+    this.week = now;
+    this.noteWeek();
+  }
+  // Puts up as much of a building as has been paid for
+  raise(id) {
+    const p = PROJECTS[id], part = partDone(this.town, id);
+    for (const [x, y, z, b, r] of [...p.ground, ...p.cells.slice(0, Math.floor(part * p.cells.length + 1e-6))]) {
+      const k = `${x},${y},${z}`;
+      if (this.crops.has(k) && this.world.getBlock(x, y - 1, z) !== B.TILLED) this.setCrop(k, null);
+      if (b === B.TILLED && this.world.getBlock(x, y, z) === B.WET_TILLED) continue;
+      this.setB(x, y, z, b);
+      if (r && this.spins.get(k) !== r) this.setSpin(k, r);
+    }
+  }
+  // Has somebody built where this is meant to go?
+  inTheWay(id) {
+    const p = PROJECTS[id];
+    for (const c2 of p.columns) {
+      const [x, z] = c2.split(",").map(Number);
+      for (let y = 8; y <= 21; y++) {
+        const b = this.world.getBlock(x, y, z);
+        if (b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z];
+      }
+    }
+    return null;
+  }
+  setTown(id, v) {
+    this.town = { ...this.town, [id]: v };
+    this.note("w", [id, { ...v }]);
+  }
   blessed(id) {
     return bundleDone(this.shrine, id);
   }
@@ -1302,6 +1562,13 @@ var Valley = class {
     }
     for (const [k, v] of d.f || []) this.foes.set(k, v);
     if (d.g) this.scores = d.g;
+    for (const [id, v] of d.w || []) this.town = { ...this.town, [id]: v };
+    if (d.j) {
+      this.week = d.j.week;
+      this.last = d.j.last;
+      this.stars = d.j.stars;
+    }
+    if (d.q) this.book = d.q;
     if (d.m) {
       this.home = d.m;
       this.world.setHouse(d.m.lv);
@@ -1338,12 +1605,21 @@ var Valley = class {
     if (a.t === "slime") d.s = this.slimes.filter((q) => q.id === a.id);
     if (a.t === "bonk" && this.foes.has(a.id)) d.f = [[a.id, this.foes.get(a.id)]];
     if (a.t === "home") d.m = { ...this.home };
+    if (a.t === "chip" && Object.prototype.hasOwnProperty.call(PROJECTS, a.b)) {
+      d.w = Object.entries(this.town);
+      if (!this.town[a.b]) d.w.push([a.b, void 0]);
+      d.b = [...PROJECTS[a.b].ground, ...PROJECTS[a.b].cells].map(([x, y, z]) => [x, y, z, this.world.getBlock(x, y, z)]);
+    }
     if (a.t === "offer") d.o = Object.entries(this.shrine);
     return d;
   }
   hasNear(x, y, z, id, r) {
     for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (this.world.getBlock(x + dx, y, z + dz) === id) return true;
     return false;
+  }
+  // Where a town building stands: nothing may be dug or built there
+  townLand(x, y, z) {
+    return y >= 5 && y <= 22 && siteAt(this.town, x, z) !== null;
   }
   underGlass(x, y, z) {
     for (let dy = 1; dy <= 7; dy++) if (this.world.getBlock(x, y + dy, z) === B.GLASS) return true;
@@ -1434,6 +1710,10 @@ var Valley = class {
       if (w.topAt(x, z) === y && w.getBlock(x, y + 1, z) === B.AIR && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => [-1, 0, 1].some((dy) => w.getBlock(x + dx, y + dy, z + dz) === B.GRASS))) regrow.push([x, y, z]);
     }
     for (const [x, y, z] of regrow) this.setB(x, y, z, B.GRASS);
+    if (this.has("glass")) {
+      for (const [x, y, z, b] of PROJECTS.glass.ground) if (b === B.TILLED && w.getBlock(x, y, z) === B.TILLED) this.wet(x, y, z);
+    }
+    this.thisWeek();
     this.noteWhen();
     return report;
   }
@@ -1460,10 +1740,11 @@ var Valley = class {
   }
 };
 var ACTIONS = {
-  dig(v, { x, y, z, lv }, key) {
+  dig(v, { x, y, z, lv }, key, who) {
     const w = v.world, block = w.getBlock(x, y, z);
     if (block === B.AIR || block === B.WATER) return no("gone");
     if (!w.canEdit(x, y, z)) return no(placeOf(x, z) === "cove" ? "cove" : "bottom");
+    if (v.townLand(x, y, z)) return no("town");
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no("fixture");
     {
       const c2 = v.crops.get(`${x},${y + 1},${z}`);
@@ -1471,6 +1752,7 @@ var ACTIONS = {
     }
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null;
     let note = null;
+    if (ORE[block]) v.tally("ore", 1, who.name);
     if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed("deep") ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
     else if (block === B.CRYSTAL) got.pack[themeOf(floorOf(z)).gem] = 1;
@@ -1513,13 +1795,15 @@ var ACTIONS = {
     }
     return { ok: true, got, note, block };
   },
-  place(v, { x, y, z, i, r }, key) {
+  place(v, { x, y, z, i, r }, key, who) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
     if (!id) return no("huh");
     if (placeOf(x, z) === "burrow" && !IN_BURROW.has(i)) return no("burrow");
     if (placeOf(x, z) === "cove") return no("cove");
     if (!w.canEdit(x, y, z) || now !== B.AIR && now !== B.WATER || v.crops.has(key)) return no("taken");
+    if (v.townLand(x, y, z)) return no("town");
     v.setB(x, y, z, id);
+    v.tally("build", 1, who.name);
     let n = 0;
     if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
@@ -1533,6 +1817,7 @@ var ACTIONS = {
     return { ok: true, n, covers };
   },
   till(v, { x, y, z }) {
+    if (v.townLand(x, y, z)) return no("town");
     const b = v.world.getBlock(x, y, z);
     if (b !== B.GRASS && b !== B.DIRT) return no("gone");
     if (!v.world.canEdit(x, y, z)) return no(placeOf(x, z) === "cove" ? "cove" : "bottom");
@@ -1551,7 +1836,7 @@ var ACTIONS = {
     }
     if (!n) return no("gone");
   },
-  plant(v, { x, y, z, i }) {
+  plant(v, { x, y, z, i }, _, who) {
     const b = v.world.getBlock(x, y, z), key = `${x},${y + 1},${z}`;
     if (b !== B.TILLED && b !== B.WET_TILLED) return no("gone");
     if (v.crops.has(key) || v.world.getBlock(x, y + 1, z) !== B.AIR) return no("taken");
@@ -1559,9 +1844,10 @@ var ACTIONS = {
     if (typeof crop !== "string" || !Object.prototype.hasOwnProperty.call(CROPS, crop)) return no("huh");
     if (CROPS[crop].season !== v.seasonIdx && !v.underGlass(x, y + 1, z)) return no("season");
     v.setCrop(key, { id: crop, stage: 0, wateredToday: b === B.WET_TILLED });
+    v.tally("plant", 1, who.name);
     return { ok: true, covers: v.underGlass(x, y + 1, z) };
   },
-  harvest(v, { x, y, z }, key) {
+  harvest(v, { x, y, z }, key, who) {
     const c2 = v.crops.get(key);
     if (!c2) return no("gone");
     if (c2.giant || c2.of) return no("giant");
@@ -1569,6 +1855,7 @@ var ACTIONS = {
     if (c2.stage < def.days) return no("unripe");
     const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1;
     v.setCrop(key, def.again ? { ...c2, stage: def.days - def.again } : null);
+    v.tally("harvest", 1, who.name);
     return { ok: true, got: { pack: { [c2.id]: n } }, crop: c2.id, n };
   },
   keg(v, { x, y, z, i }, key) {
@@ -1588,7 +1875,7 @@ var ACTIONS = {
     v.setHive(key, { ready: false });
     return { ok: true, got: { pack: { honey: 1 } } };
   },
-  pet(v, { id }) {
+  pet(v, { id }, _, who) {
     const an = v.animals.find((q) => q.id === id);
     if (!an) return no("gone");
     if (!an.readyDrop && an.pettedToday) return no("petted");
@@ -1597,6 +1884,7 @@ var ACTIONS = {
     if (first) {
       an.pettedToday = true;
       an.hearts = Math.min(5, an.hearts + 1);
+      v.tally("care", 1, who.name);
     }
     v.note("a", { ...an });
     return { ok: true, got: n ? { pack: { [item2]: n } } : null, item: item2, n, first };
@@ -1647,6 +1935,7 @@ var ACTIONS = {
     v.foes.set(id, hp);
     v.note("f", [id, hp]);
     if (hp) return { ok: true, hp };
+    v.tally("bonk", 1, who.name);
     const luck = hash3(n, v.day, +m[2], v.world.seed + 71), ore = n > 12 ? "gold" : n > 5 ? "iron" : "copper", got = { slime: ["pack", "jelly", 1], mole: ["pack", ore, 2], bat: ["pack", "velvet", 1], cap: ["pack", "glowcap", 2], crab: luck < 0.4 ? ["pack", themeOf(n).gem, 1] : ["inv", "cobble", 5], wisp: ["pack", "wisplight", 1] }[foe.kind];
     return { ok: true, hp: 0, popped: true, kind: foe.kind, got: { [got[0]]: { [got[1]]: got[2] } }, item: got[1], n: got[2] };
   },
@@ -1686,6 +1975,35 @@ var ACTIONS = {
     if (n > BUNDLES[b].needs[need] - have) return no("full");
     v.setShrine(b, { ...v.shrine[b], [need]: have + n });
     return { ok: true, need, finished: v.blessed(b) ? b : null };
+  },
+  // Bringing something for one of the town's buildings. It goes up a bit more each time
+  chip(v, { b, i, n }) {
+    if (typeof b !== "string" || !Object.prototype.hasOwnProperty.call(PROJECTS, b) || typeof i !== "string" || !whole(n) || n < 1) return no("huh");
+    const p = PROJECTS[b];
+    if (v.stars < p.stars) return no("stars");
+    const was = v.town[b], need = Object.keys(p.needs).find((k) => k === i || item(i) && inGroup(i, k));
+    if (!need) return no("huh");
+    const have = (was || {})[need] || 0;
+    if (n > p.needs[need] - have) return no("full");
+    if (!was) {
+      const at = v.inTheWay(b);
+      if (at) return { ok: false, why: "intheway", at };
+    }
+    v.setTown(b, { ...was, [need]: have + n });
+    v.raise(b);
+    return { ok: true, need, finished: v.has(b) ? b : null };
+  },
+  // Your phone saying you caught, gathered or cooked something, for the team goals
+  cheer(v, { k, n }, _, who) {
+    if (!CHEERS.has(k) || !whole(n) || n < 1 || n > 3) return no("huh");
+    v.tally(k, n, who.name);
+  },
+  // A sticker in the guest book. One each a day
+  sign(v, { s }, _, who) {
+    if (!whole(s) || !STICKERS[s]) return no("huh");
+    const n = who.name || "You";
+    v.book = [{ n, s, d: v.day }, ...v.book.filter((q) => q.n !== n || q.d !== v.day)].slice(0, 40);
+    (v.delta || (v.delta = {})).q = v.book;
   },
   // Changing the farmhouse: a new wallpaper or floor, or the next size up
   home(v, { lv, wall, floor }) {
@@ -1849,7 +2167,7 @@ var ValleyRoom = class {
     for (const q of this.here()) if (q.ws !== except) this.send(q.ws, t);
   }
   card(p) {
-    return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || "" };
+    return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || "", v: p.visit ? 1 : 0 };
   }
   petOf(d) {
     const l = d && d.life && d.life.pet, q = l && readPet(`${l.kind},${l.col},${tidy(l.name, 14)}`);
@@ -1859,9 +2177,10 @@ var ValleyRoom = class {
     const h = req.headers, path = new URL(req.url).pathname;
     if (path === "/ws") {
       const p = { uid: +h.get("x-uid"), name: decodeURIComponent(h.get("x-name")), role: +h.get("x-role"), look: 0, at: null, asleep: false };
+      if (h.get("x-visit")) p.visit = true;
       this.open(+h.get("x-seed"));
       const old = this.here().filter((q) => q.p.uid === p.uid);
-      if (!old.length && this.here().length >= MAX_ONLINE) return new Response("full", { status: 409 });
+      if (!old.length && this.here().length >= (p.visit ? MAX_ONLINE - 2 : MAX_ONLINE)) return new Response("full", { status: 409 });
       for (const q of old) {
         q.ws.serializeAttachment({ ...q.p, gone: true });
         try {
@@ -1872,7 +2191,7 @@ var ValleyRoom = class {
       const pair = new WebSocketPair(), [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
       if (!this.clock.at) this.setClock(this.minutes(), true);
-      const stuff = [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0];
+      const stuff = p.visit ? null : [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0];
       const own = cleanLook(h.get("x-look") || 0);
       if (isMade(own)) p.look = own;
       else if (stuff) {
@@ -1892,7 +2211,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "dd8c537687", you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "a09fcbbe28", you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -1934,6 +2253,27 @@ var ValleyRoom = class {
         }
       }
       return new Response("ok");
+    }
+    if (path === "/shut") {
+      for (const q of this.here()) if (q.p.visit) {
+        q.ws.serializeAttachment({ ...q.p, gone: true });
+        this.send(q.ws, { t: "out" });
+        try {
+          q.ws.close(4004, "closed");
+        } catch (_) {
+        }
+        this.gone(q.p);
+      }
+      return new Response("ok");
+    }
+    if (path === "/stuff") {
+      const { uid, d } = await req.json(), was = [...this.sql.exec("SELECT d FROM people WHERE uid=?", uid)][0];
+      if (d === void 0) return Response.json({ ok: true, d: was ? JSON.parse(was.d) : null });
+      if (this.here().some((q) => q.p.uid === uid)) return Response.json({ busy: true });
+      const text = d && typeof d === "object" && !Array.isArray(d) ? JSON.stringify(d) : "";
+      if (!text || text.length > STUFF_MAX) return Response.json({ ok: false });
+      this.sql.exec("INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d", uid, text);
+      return Response.json({ ok: true });
     }
     if (path === "/online") return Response.json(this.here().map((q) => q.p.uid));
     if (path === "/delete") {
@@ -1997,6 +2337,7 @@ var ValleyRoom = class {
         keep();
         this.all({ t: "in", p: this.card(p) }, ws);
       }
+      if (p.visit) return;
       if (!m.d.life) {
         const was = [...this.sql.exec("SELECT d FROM people WHERE uid=?", p.uid)][0], old = was && JSON.parse(was.d);
         if (old && old.life) m.d.life = old.life;
@@ -2103,6 +2444,7 @@ var SCHEMA = [
   "CREATE TABLE IF NOT EXISTS members(valley INTEGER NOT NULL, user_id INTEGER NOT NULL, role INTEGER NOT NULL, joined INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(valley, user_id))",
   "CREATE INDEX IF NOT EXISTS members_user ON members(user_id)",
   "CREATE TABLE IF NOT EXISTS looks(user_id INTEGER PRIMARY KEY, look TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS open_valleys(valley INTEGER PRIMARY KEY)",
   "CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, k TEXT NOT NULL, n REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, k))",
   "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter TEXT, who TEXT, t TEXT)",
   "CREATE TABLE IF NOT EXISTS signups(k TEXT PRIMARY KEY, n INTEGER NOT NULL)"
@@ -2182,13 +2524,14 @@ var room = (env, id) => env.VALLEYS.get(env.VALLEYS.idFromName("v" + id));
 var tellRoom = (env, id, path, o) => room(env, id).fetch("https://room" + path, { method: "POST", body: JSON.stringify(o || {}) });
 async function dropValley(db, env, id) {
   await tellRoom(env, id, "/delete");
-  await db.batch([db.prepare("DELETE FROM members WHERE valley=?").bind(id), db.prepare("DELETE FROM valleys WHERE id=?").bind(id)]);
+  await db.batch([db.prepare("DELETE FROM members WHERE valley=?").bind(id), db.prepare("DELETE FROM open_valleys WHERE valley=?").bind(id), db.prepare("DELETE FROM valleys WHERE id=?").bind(id)]);
 }
+var OPEN_TO = "FROM open_valleys q JOIN valleys v ON v.id=q.valley JOIN users o ON o.id=v.owner WHERE v.owner IN (SELECT b.user_id FROM members a JOIN members b ON a.valley=b.valley WHERE a.user_id=?1) AND v.id NOT IN (SELECT valley FROM members WHERE user_id=?1)";
 async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "dd8c537687", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "a09fcbbe28", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");
@@ -2235,9 +2578,15 @@ async function api(req, env, ctx, path) {
   if (!me) return fail("Please sign in.", 401);
   if (live) {
     if ((req.headers.get("upgrade") || "").toLowerCase() !== "websocket") return fail("This address is for the game.", 426);
-    const id = +live[1], m = await db.prepare("SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
+    let visit = false;
+    const id = +live[1];
+    let m = await db.prepare("SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
+    if (!m) {
+      m = await db.prepare(`SELECT 0 AS role,v.seed,(SELECT look FROM looks WHERE user_id=?1) AS look ${OPEN_TO} AND v.id=?2`).bind(me.id, id).first();
+      visit = true;
+    }
     if (!m) return fail("You're not part of that valley.", 403);
-    ctx.waitUntil(db.prepare("UPDATE members SET seen=? WHERE valley=? AND user_id=?").bind(Date.now(), id, me.id).run());
+    if (!visit) ctx.waitUntil(db.prepare("UPDATE members SET seen=? WHERE valley=? AND user_id=?").bind(Date.now(), id, me.id).run());
     const h = new Headers(req.headers);
     h.delete("sec-websocket-protocol");
     h.set("x-uid", me.id);
@@ -2245,6 +2594,7 @@ async function api(req, env, ctx, path) {
     h.set("x-role", m.role);
     h.set("x-seed", m.seed);
     h.set("x-look", m.look || "");
+    h.set("x-visit", visit ? "1" : "");
     return room(env, id).fetch(new Request("https://room/ws", { headers: h }));
   }
   const isAdmin = async () => {
@@ -2281,6 +2631,7 @@ async function api(req, env, ctx, path) {
     const mine = await db.prepare("SELECT look FROM looks WHERE user_id=?").bind(me.id).first();
     return json({ admin: await isAdmin(), look: mine ? mine.look : null, valleys: r.results, canMake: r.results.filter((v) => v.role === 2).length < MAX_VALLEYS });
   }
+  if (path === "/api/visits" && M === "GET") return json({ valleys: (await db.prepare(`SELECT v.id,v.name,o.name AS owner,v.owner AS uid,(SELECT MAX(seen) FROM members WHERE valley=v.id) AS seen ${OPEN_TO} ORDER BY seen DESC LIMIT 40`).bind(me.id).all()).results });
   if (path === "/api/valleys" && M === "POST") {
     const b = await body(req), name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 24) || `${me.name}'s Valley`;
     if (isRude(name)) return fail("Try a different name for the valley.");
@@ -2299,14 +2650,18 @@ async function api(req, env, ctx, path) {
     await db.prepare("INSERT INTO members(valley,user_id,role,joined,seen) VALUES(?,?,0,?,?)").bind(v.id, me.id, Date.now(), Date.now()).run();
     return json({ id: v.id, name: v.name });
   }
-  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave))?$/);
+  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff))?$/);
   if (one) {
     const id = +one[1], what = one[2], mine = await db.prepare("SELECT m.role,v.name,v.code FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
     if (!mine) return fail("You're not part of that valley.", 403);
     const owner = mine.role === 2;
     if (!what && M === "GET") {
       const people = (await db.prepare("SELECT u.id,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.valley=? ORDER BY m.role DESC,m.joined").bind(id).all()).results;
-      return json({ id, name: mine.name, role: mine.role, code: owner ? mine.code : null, people });
+      return json({ id, name: mine.name, role: mine.role, code: owner ? mine.code : null, open: !!await db.prepare("SELECT 1 AS y FROM open_valleys WHERE valley=?").bind(id).first(), people });
+    }
+    if (what === "stuff") {
+      const r = await tellRoom(env, id, "/stuff", { uid: me.id, d: M === "POST" ? (await body(req)).d || null : void 0 }), o = await r.json();
+      return o.busy ? fail("That valley is open on another device.", 409) : o.ok ? json({ d: o.d }) : fail("That didn't save.");
     }
     if (what === "leave" && M === "POST") {
       if (owner) return fail("You own this valley. Delete it instead.");
@@ -2319,6 +2674,12 @@ async function api(req, env, ctx, path) {
       const code = letters(6);
       await db.prepare("UPDATE valleys SET code=? WHERE id=?").bind(code, id).run();
       return json({ code });
+    }
+    if (what === "open" && M === "POST") {
+      const on = !!(await body(req)).on;
+      await db.prepare(on ? "INSERT INTO open_valleys(valley) VALUES(?) ON CONFLICT(valley) DO NOTHING" : "DELETE FROM open_valleys WHERE valley=?").bind(id).run();
+      if (!on) await tellRoom(env, id, "/shut");
+      return json({ open: on });
     }
     if (what === "role" && M === "POST") {
       const b = await body(req), uid = +b.user, role = b.role == null ? null : b.role ? 1 : 0;

@@ -62,28 +62,28 @@ export class ValleyRoom {
   here() { return this.ctx.getWebSockets().map(ws => ({ ws, p: this.who(ws) })).filter(q => q.p && !q.p.gone && q.ws.readyState <= 1); }
   send(ws, o) { try { ws.send(typeof o === 'string' ? o : JSON.stringify(o)); } catch (_) {} }
   all(o, except) { const t = JSON.stringify(o); for (const q of this.here()) if (q.ws !== except) this.send(q.ws, t); }
-  card(p) { return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || '' }; }
+  card(p) { return { u: p.uid, n: p.name, l: p.look || 0, p: p.at || null, z: !!p.asleep, r: p.role, e: p.pet || '', v: p.visit ? 1 : 0 }; }
   petOf(d) { const l = d && d.life && d.life.pet, q = l && readPet(`${l.kind},${l.col},${tidy(l.name, 14)}`); return q ? writePet({ ...q, name: mild(q.name) }) : ''; }
 
   async fetch(req) {
     const h = req.headers, path = new URL(req.url).pathname;
     if (path === '/ws') {
-      const p = { uid: +h.get('x-uid'), name: decodeURIComponent(h.get('x-name')), role: +h.get('x-role'), look: 0, at: null, asleep: false };
+      const p = { uid: +h.get('x-uid'), name: decodeURIComponent(h.get('x-name')), role: +h.get('x-role'), look: 0, at: null, asleep: false }; if (h.get('x-visit')) p.visit = true;
       this.open(+h.get('x-seed'));
       const old = this.here().filter(q => q.p.uid === p.uid);
-      if (!old.length && this.here().length >= MAX_ONLINE) return new Response('full', { status: 409 });
+      if (!old.length && this.here().length >= (p.visit ? MAX_ONLINE - 2 : MAX_ONLINE)) return new Response('full', { status: 409 });
       for (const q of old) { q.ws.serializeAttachment({ ...q.p, gone: true }); try { q.ws.close(4001, 'elsewhere'); } catch (_) {} }
       const pair = new WebSocketPair(), [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
       if (!this.clock.at) this.setClock(this.minutes(), true);
-      const stuff = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0];
+      const stuff = p.visit ? null : [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0];
       const own = cleanLook(h.get('x-look') || 0); if (isMade(own)) p.look = own; else if (stuff) { try { p.look = cleanLook(JSON.parse(stuff.d).look); } catch (_) {} }      // one look for every valley; before that was made, the one kept here
       if (stuff) { try { p.pet = this.petOf(JSON.parse(stuff.d)); } catch (_) {} }
       server.serializeAttachment(p); this.beat();
 
       const v = this.valley; v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: 'hi', build: __BUILD__, you: p.uid, role: p.role, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter(q => q.p.uid !== p.uid).map(q => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: 'hi', build: __BUILD__, you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter(q => q.p.uid !== p.uid).map(q => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;                                          // the changed land, in pieces
       for (const e of v.world.edits.values()) { const one = [e.cx, e.cz, [...e.cells].flat()]; part.push(one); size += one[2].length; if (size > 24000) { this.send(server, { t: 'land', l: part }); part = []; size = 0; } }
       this.send(server, { t: 'land', l: part, end: true });
@@ -98,6 +98,12 @@ export class ValleyRoom {
         else { q.ws.serializeAttachment({ ...q.p, role }); this.send(q.ws, { t: 'role', role }); this.all({ t: 'in', p: this.card({ ...q.p, role }) }, q.ws); this.tellBeds(); }
       }
       return new Response('ok');
+    }
+    if (path === '/shut') { for (const q of this.here()) if (q.p.visit) { q.ws.serializeAttachment({ ...q.p, gone: true }); this.send(q.ws, { t: 'out' }); try { q.ws.close(4004, 'closed'); } catch (_) {} this.gone(q.p); } return new Response('ok'); }
+    if (path === '/stuff') {                                            // somebody's own things, while they're out visiting somewhere else
+      const { uid, d } = await req.json(), was = [...this.sql.exec('SELECT d FROM people WHERE uid=?', uid)][0]; if (d === undefined) return Response.json({ ok: true, d: was ? JSON.parse(was.d) : null });
+      if (this.here().some(q => q.p.uid === uid)) return Response.json({ busy: true }); const text = d && typeof d === 'object' && !Array.isArray(d) ? JSON.stringify(d) : ''; if (!text || text.length > STUFF_MAX) return Response.json({ ok: false });
+      this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', uid, text); return Response.json({ ok: true });
     }
     if (path === '/online') return Response.json(this.here().map(q => q.p.uid));
     if (path === '/delete') { for (const q of this.here()) { q.ws.serializeAttachment({ ...q.p, gone: true }); this.send(q.ws, { t: 'out' }); try { q.ws.close(4003, 'gone'); } catch (_) {} } this.valley = null; clearTimeout(this.timer); this.timer = null; await this.ctx.storage.deleteAll(); this.ctx.abort && setTimeout(() => this.ctx.abort('deleted'), 100); return new Response('ok'); }
@@ -123,7 +129,7 @@ export class ValleyRoom {
       this.send(ws, { t: 'r', n: m.n, r, d: d || undefined, fix: r.ok ? undefined : this.valley.truthNear(m.a || {}) });
     } else if (m.t === 'stuff') {                                       // their own bag, gold and so on
       if (!m.d || typeof m.d !== 'object') return;
-      const look = cleanLook(m.d.look); const pet = this.petOf(m.d); if (look !== p.look || pet !== (p.pet || '')) { p.look = look; p.pet = pet; keep(); this.all({ t: 'in', p: this.card(p) }, ws); }
+      const look = cleanLook(m.d.look); const pet = this.petOf(m.d); if (look !== p.look || pet !== (p.pet || '')) { p.look = look; p.pet = pet; keep(); this.all({ t: 'in', p: this.card(p) }, ws); } if (p.visit) return;      // a visitor's things are kept in their own valley
       if (!m.d.life) { const was = [...this.sql.exec('SELECT d FROM people WHERE uid=?', p.uid)][0], old = was && JSON.parse(was.d); if (old && old.life) m.d.life = old.life; }     // a tab left open from an older version doesn't know about skills and quests
       this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', p.uid, JSON.stringify(m.d));
     } else if (m.t === 'help') {                                       // lending a hand with a big fish

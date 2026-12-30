@@ -52,7 +52,7 @@ const FS = HIGH + `
   // Things people build. Boards and stones run on from block to block, so a wall reads as one wall.
   float bit(float v, float n) { return step(0.5, fract(floor(v / n) * 0.5)); }
   vec4 built(vec3 N) {
-    float what = floor(vPaint.y * 127.0 / 20.0 + 0.5), open = floor(vColor.r * 15.0 + 0.5), meets = floor(vColor.g * 15.0 + 0.5), fade = clamp(1.0 - vDist / 40.0, 0.0, 1.0);
+    float what = floor(vPaint.y * 127.0 / 14.0 + 0.5), open = floor(vColor.r * 15.0 + 0.5), meets = floor(vColor.g * 15.0 + 0.5), fade = clamp(1.0 - vDist / 40.0, 0.0, 1.0);
     vec3 A = abs(N); bool flatWay = A.y > max(A.x, A.z) * 0.98;
     vec2 g = flatWay ? vec2(vPos.x, vPos.z) : A.x > A.z ? vec2(vPos.z, vPos.y) : vec2(vPos.x, vPos.y); g += 700.0;
     vec4 edge = vec4(vSpot.x, 1.0 - vSpot.x, 1.0 - vSpot.y, vSpot.y), isOpen = vec4(bit(open, 1.0), bit(open, 2.0), bit(open, 4.0), bit(open, 8.0)), isLand = vec4(bit(meets, 1.0), bit(meets, 2.0), bit(meets, 4.0), bit(meets, 8.0));
@@ -72,6 +72,14 @@ const FS = HIGH + `
     } else if (what < 4.5) {                            // dug soil in soft, uneven rows
       float w = cloud(g * 1.1), r = sin((g.y + (w - 0.5) * 0.16) * 6.2832 * 3.0) * 0.5 + 0.5, crumb = cloud(g * 7.0);
       c = mix(vec3(0.42, 0.28, 0.18), vec3(0.66, 0.46, 0.31), r * 0.75 + 0.2 * w) * (0.92 + 0.16 * crumb * fade); if (what > 3.5) c *= vec3(0.50, 0.50, 0.54);
+    } else if (what > 7.5) {                            // roof tiles, each row lapping over the one below
+      vec2 r = A.x > A.z ? vec2(vPos.z, vPos.x) : vec2(vPos.x, vPos.z); if (A.y < 0.3) r.y = vPos.y; r += 700.0; float row = floor(r.y * 3.0), f = fract(r.y * 3.0), u = r.x * 3.2 + mod(row, 2.0) * 0.5, tone = dot2(vec2(floor(u), row)), q = fract(u) - 0.5;
+      c = mix(vec3(0.25, 0.43, 0.55), vec3(0.40, 0.60, 0.68), tone * 0.7 + 0.2) * (1.0 - 0.30 * fade * smoothstep(0.42, 0.5, abs(q))) * (1.0 - 0.32 * fade * smoothstep(0.80, 0.98, f)) * (0.94 + 0.12 * f);
+    } else if (what > 6.5) {                            // plaster, brushed on by hand
+      float w = cloud(g * 0.7), d = cloud(g * vec2(3.2, 6.0) + w * 3.0); c = mix(vec3(0.93, 0.87, 0.76), vec3(0.99, 0.95, 0.87), w * 0.6 + d * 0.4);
+    } else if (what > 5.5) {                            // bricks
+      vec2 p = g * vec2(2.0, 4.0); float row = floor(p.y); p.x += mod(row, 2.0) * 0.5; vec2 i = floor(p), q = fract(p); float seam = min(min(q.x, 1.0 - q.x) * 0.5, min(q.y, 1.0 - q.y) * 0.25), tone = dot2(i + 5.0);
+      c = mix(vec3(0.66, 0.32, 0.25), vec3(0.84, 0.50, 0.37), tone) * (0.93 + 0.12 * cloud(g * 6.0) * fade); c = mix(vec3(0.84, 0.76, 0.67), c, mix(0.82, 1.0, smoothstep(0.012, 0.028, seam) * fade + (1.0 - fade)) * smoothstep(0.010, 0.026, seam + (1.0 - fade) * 0.03));
     } else {                                            // glass: one pane, framed only round the outside
       float rim = 1.0; for (int k = 0; k < 4; k++) { float near = k == 0 ? edge.x : k == 1 ? edge.y : k == 2 ? edge.z : edge.w, on = k == 0 ? isOpen.x : k == 1 ? isOpen.y : k == 2 ? isOpen.z : isOpen.w; if (on > 0.5) rim = min(rim, near); }
       float frame = 1.0 - smoothstep(0.075, 0.095, rim), shine = smoothstep(0.80, 0.86, sin((g.x + g.y) * 2.1)) * 0.16;

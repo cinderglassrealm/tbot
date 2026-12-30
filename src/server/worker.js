@@ -11,6 +11,9 @@
 //   GET  /api/valleys/:id                    its people, and its code if you own it
 //   POST /api/valleys/:id/code               new invite code (the old one stops working)
 //   POST /api/valleys/:id/role {user, role}  owner: 1 may build, 0 may only visit, null removes them
+//   POST /api/valleys/:id/open {on}              owner: people you share a valley with may drop by
+//   GET  /api/visits                         friends' valleys that are open to you
+//   GET | POST /api/valleys/:id/stuff {d}    your own things there, fetched and saved while you're out visiting
 //   POST /api/valleys/:id/leave | DELETE /api/valleys/:id
 //   GET  /api/valleys/:id/ws                 the live connection (sign-in goes in the WebSocket protocol list, not the address)
 //   POST /api/report {who, text}             report a chat line
@@ -28,6 +31,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS members(valley INTEGER NOT NULL, user_id INTEGER NOT NULL, role INTEGER NOT NULL, joined INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(valley, user_id))',
   'CREATE INDEX IF NOT EXISTS members_user ON members(user_id)',
   'CREATE TABLE IF NOT EXISTS looks(user_id INTEGER PRIMARY KEY, look TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS open_valleys(valley INTEGER PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, k TEXT NOT NULL, n REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, k))',
   'CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter TEXT, who TEXT, t TEXT)',
   'CREATE TABLE IF NOT EXISTS signups(k TEXT PRIMARY KEY, n INTEGER NOT NULL)'
@@ -64,7 +68,10 @@ const locked = (u) => u.lock_until > Date.now() ? fail('Too many tries. Wait a f
 
 const room = (env, id) => env.VALLEYS.get(env.VALLEYS.idFromName('v' + id));
 const tellRoom = (env, id, path, o) => room(env, id).fetch('https://room' + path, { method: 'POST', body: JSON.stringify(o || {}) });
-async function dropValley(db, env, id) { await tellRoom(env, id, '/delete'); await db.batch([db.prepare('DELETE FROM members WHERE valley=?').bind(id), db.prepare('DELETE FROM valleys WHERE id=?').bind(id)]); }
+async function dropValley(db, env, id) { await tellRoom(env, id, '/delete'); await db.batch([db.prepare('DELETE FROM members WHERE valley=?').bind(id), db.prepare('DELETE FROM open_valleys WHERE valley=?').bind(id), db.prepare('DELETE FROM valleys WHERE id=?').bind(id)]); }
+
+// Friends here means people who share a valley: anyone in one of yours, or in one you've joined. An owner has to open theirs first
+const OPEN_TO = 'FROM open_valleys q JOIN valleys v ON v.id=q.valley JOIN users o ON o.id=v.owner WHERE v.owner IN (SELECT b.user_id FROM members a JOIN members b ON a.valley=b.valley WHERE a.user_id=?1) AND v.id NOT IN (SELECT valley FROM members WHERE user_id=?1)';
 
 async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method; await setup(db); countHits(db, ctx);
@@ -105,10 +112,11 @@ async function api(req, env, ctx, path) {
 
   if (live) {
     if ((req.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return fail('This address is for the game.', 426);
-    const id = +live[1], m = await db.prepare('SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
+    let visit = false; const id = +live[1]; let m = await db.prepare('SELECT m.role,v.seed,l.look FROM members m JOIN valleys v ON v.id=m.valley LEFT JOIN looks l ON l.user_id=m.user_id WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
+    if (!m) { m = await db.prepare(`SELECT 0 AS role,v.seed,(SELECT look FROM looks WHERE user_id=?1) AS look ${OPEN_TO} AND v.id=?2`).bind(me.id, id).first(); visit = true; }
     if (!m) return fail('You\'re not part of that valley.', 403);
-    ctx.waitUntil(db.prepare('UPDATE members SET seen=? WHERE valley=? AND user_id=?').bind(Date.now(), id, me.id).run());
-    const h = new Headers(req.headers); h.delete('sec-websocket-protocol'); h.set('x-uid', me.id); h.set('x-name', encodeURIComponent(me.name)); h.set('x-role', m.role); h.set('x-seed', m.seed); h.set('x-look', m.look || '');
+    if (!visit) ctx.waitUntil(db.prepare('UPDATE members SET seen=? WHERE valley=? AND user_id=?').bind(Date.now(), id, me.id).run());
+    const h = new Headers(req.headers); h.delete('sec-websocket-protocol'); h.set('x-uid', me.id); h.set('x-name', encodeURIComponent(me.name)); h.set('x-role', m.role); h.set('x-seed', m.seed); h.set('x-look', m.look || ''); h.set('x-visit', visit ? '1' : '');
     return room(env, id).fetch(new Request('https://room/ws', { headers: h }));
   }
 
@@ -131,6 +139,7 @@ async function api(req, env, ctx, path) {
     const mine = await db.prepare('SELECT look FROM looks WHERE user_id=?').bind(me.id).first();
     return json({ admin: await isAdmin(), look: mine ? mine.look : null, valleys: r.results, canMake: r.results.filter(v => v.role === 2).length < MAX_VALLEYS });
   }
+  if (path === '/api/visits' && M === 'GET') return json({ valleys: (await db.prepare(`SELECT v.id,v.name,o.name AS owner,v.owner AS uid,(SELECT MAX(seen) FROM members WHERE valley=v.id) AS seen ${OPEN_TO} ORDER BY seen DESC LIMIT 40`).bind(me.id).all()).results });
   if (path === '/api/valleys' && M === 'POST') {
     const b = await body(req), name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 24) || `${me.name}'s Valley`;
     if (isRude(name)) return fail('Try a different name for the valley.');
@@ -149,17 +158,19 @@ async function api(req, env, ctx, path) {
     return json({ id: v.id, name: v.name });
   }
 
-  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave))?$/);
+  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff))?$/);
   if (one) {
     const id = +one[1], what = one[2], mine = await db.prepare('SELECT m.role,v.name,v.code FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
     if (!mine) return fail('You\'re not part of that valley.', 403); const owner = mine.role === 2;
     if (!what && M === 'GET') {
       const people = (await db.prepare('SELECT u.id,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.valley=? ORDER BY m.role DESC,m.joined').bind(id).all()).results;
-      return json({ id, name: mine.name, role: mine.role, code: owner ? mine.code : null, people });
+      return json({ id, name: mine.name, role: mine.role, code: owner ? mine.code : null, open: !!(await db.prepare('SELECT 1 AS y FROM open_valleys WHERE valley=?').bind(id).first()), people });
     }
+    if (what === 'stuff') { const r = await tellRoom(env, id, '/stuff', { uid: me.id, d: M === 'POST' ? (await body(req)).d || null : undefined }), o = await r.json(); return o.busy ? fail('That valley is open on another device.', 409) : o.ok ? json({ d: o.d }) : fail('That didn\'t save.'); }
     if (what === 'leave' && M === 'POST') { if (owner) return fail('You own this valley. Delete it instead.'); await db.prepare('DELETE FROM members WHERE valley=? AND user_id=?').bind(id, me.id).run(); await tellRoom(env, id, '/role', { uid: me.id, role: null }); return json({ ok: true }); }
     if (!owner) return fail('Only the owner can do that.', 403);
     if (what === 'code' && M === 'POST') { const code = letters(6); await db.prepare('UPDATE valleys SET code=? WHERE id=?').bind(code, id).run(); return json({ code }); }
+    if (what === 'open' && M === 'POST') { const on = !!(await body(req)).on; await db.prepare(on ? 'INSERT INTO open_valleys(valley) VALUES(?) ON CONFLICT(valley) DO NOTHING' : 'DELETE FROM open_valleys WHERE valley=?').bind(id).run(); if (!on) await tellRoom(env, id, '/shut'); return json({ open: on }); }
     if (what === 'role' && M === 'POST') {
       const b = await body(req), uid = +b.user, role = b.role == null ? null : b.role ? 1 : 0; if (!Number.isInteger(uid) || uid === me.id) return fail('Pick somebody else.');
       await (role == null ? db.prepare('DELETE FROM members WHERE valley=? AND user_id=?').bind(id, uid) : db.prepare('UPDATE members SET role=? WHERE valley=? AND user_id=? AND role<2').bind(role, id, uid)).run();

@@ -5,14 +5,15 @@
 // What belongs to the valley lives here. What belongs to one player (gold, bag, energy, tools) stays with the player.
 // `apply()` takes one action and returns { ok, why, got, note }. `got` is what the player gets to keep.
 // Everything that changed is collected in a "delta", which other players' phones load with `load()`.
-import { World, HOUSE_SPINS, B, NON_SOLID, GEN_VERSION, NEW_IN_2, NEW_CELLS, Y_MIN, hash3 } from './world.js';
+import { World, HOUSE_SPINS, B, NATURAL, NON_SOLID, GEN_VERSION, NEW_IN_2, NEW_CELLS, Y_MIN, hash3 } from './world.js';
 import { HOUSE_SIZES, WALLS, FLOORS } from './places.js';
 import { placeOf, floorOf } from './places.js';
 import { floorPlan, damage, themeOf } from './burrow.js';
+import { PROJECTS, CHEERS, STICKERS, goalsFor, weekOf, doneSoFar, built, partDone, siteAt } from './town.js';
 import { ANIMALS, CROPS, SEASON_CROPS, SEASON_DAYS, SUPPLIES, ITEMS, BUNDLES, plain, item, brewable, inGroup, bundleDone, rainOn } from './content.js';
 
 export const BUILDS = {
-  planks: B.PLANKS, cobble: B.COBBLE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
+  planks: B.PLANKS, cobble: B.COBBLE, bricks: B.BRICK, plasters: B.PLASTER, tiles: B.TILE, dirt: B.DIRT, sand: B.SAND, glass: B.GLASS, torches: B.TORCH, sprinklers: B.SPRINKLER,
   beehives: B.BEEHIVE, scarecrows: B.SCARECROW, kegs: B.KEG, coops: B.COOP, chests: B.CHEST,
   campfires: B.CAMPFIRE, fences: B.FENCE, chairs: B.CHAIR, tables: B.TABLE, benches: B.BENCH, lamps: B.LAMP, shelves: B.SHELF, pots: B.POT, rugs: B.RUG, beds: B.BED, hays: B.HAY, gnomes: B.GNOME,
   stoves: B.STOVE, fireplaces: B.FIREPLACE, sofas: B.SOFA, pictures: B.PICTURE, plants: B.PLANT, clocks: B.CLOCK, tubs: B.TUB, trophies: B.TROPHY, shelllamps: B.SHELLLAMP, anchors: B.ANCHOR
@@ -22,7 +23,7 @@ export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!it
 export const inBag = (k) => !!item(k);          // goes in the pack rather than with the supplies
 export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
 export const CHEST_MAX = 9999, MAX_ANIMALS = 24;
-export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH]);
+export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH, B.PLANS, B.GUESTBOOK, B.BIGCLOCK]);
 const IN_BURROW = new Set(['torches', 'planks', 'cobble', 'dirt', 'sand', 'campfires', 'lamps']);          // it's all gone by morning, so nothing with anything in it
 export const MINUTES_PER_SECOND = 2.5;
 
@@ -35,16 +36,16 @@ const DIG_GIVES = {
 };
 for (const [k, id] of Object.entries(BUILDS)) if (!DIG_GIVES[id]) DIG_GIVES[id] = k;
 const LEVEL_TILES = { 1: [[0, 0]], 2: [[-1, 0], [0, 0], [1, 0]], 3: [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]] };
-const GUESTS_MAY = new Set(['slime', 'offer', 'bonk', 'score', 'gift', 'heave']);
+const GUESTS_MAY = new Set(['slime', 'offer', 'bonk', 'score', 'gift', 'heave', 'chip', 'cheer', 'sign', 'water']);
 const whole = (n) => Number.isInteger(n);
 const no = (why) => ({ ok: false, why });
 
 export class Valley {
-  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.foes = new Map(); this.heaves = new Map(); this.scores = { day: 0, list: [] }; this.shrine = {}; this.fresh(seed); }
+  constructor(seed) { this.world = new World(seed); this.crops = new Map(); this.kegs = new Map(); this.hives = new Map(); this.chests = new Map(); this.spins = new Map(); this.foes = new Map(); this.heaves = new Map(); this.scores = { day: 0, list: [] }; this.shrine = {}; this.town = {}; this.fresh(seed); }
 
   fresh(seed) {
     this.home = { lv: 1, wall: 0, floor: 0 }; this.world.houseLv = 1; this.world.reset(seed); this.world.loadEdits([]);
-    for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {}; for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
+    for (const m of [this.crops, this.kegs, this.hives, this.chests, this.spins]) m.clear(); this.shrine = {}; this.town = {}; this.stars = 0; this.week = { n: 0, size: 1, got: {}, done: [] }; this.last = null; this.book = []; for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);
     this.day = 1; this.world.setDay(1); this.foes.clear(); this.heaves.clear(); this.scores = { day: 0, list: [] }; this.seasonIdx = 0; this.minutes = 8 * 60 + 20; this.festival = false;
     this.animals = [{ id: 'a1', kind: 'chicken', name: 'Clover', hearts: 1, pettedToday: false, readyDrop: false }, { id: 'a2', kind: 'sheep', name: 'Mallow', hearts: 1, pettedToday: false, readyDrop: false }];
     this.slimes = [{ id: 's1', hp: 2, alive: true }, { id: 's2', hp: 2, alive: true }];
@@ -57,18 +58,19 @@ export class Valley {
   toSave() {
     return {
       gen: GEN_VERSION, seed: this.world.seed, day: this.day, season: this.seasonIdx, minutes: this.minutes, festival: this.festival, animals: this.animals,
-      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home, foes: [...this.foes], scores: this.scores
+      crops: [...this.crops], kegs: [...this.kegs], hives: [...this.hives], chests: [...this.chests], spins: [...this.spins], shrine: this.shrine, home: this.home, foes: [...this.foes], scores: this.scores,
+      town: this.town, stars: this.stars, week: this.week, last: this.last, book: this.book
     };
   }
   fromSave(s, edits) {
-    const gen = s.gen || 1; this.moved = gen < GEN_VERSION; const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c]) => c));                 // from before the town grew
+    const gen = s.gen || 1; this.moved = gen < GEN_VERSION; const cells = new Set(NEW_CELLS.filter(([v]) => gen < v).map(([, c]) => c)), keeps = new Set(NEW_CELLS.filter(([v]) => v >= 5).map(([, c]) => c));      // from version 5 on, anything a player put there stays, and the new thing does without                 // from before the town grew
     if (this.moved) edits = (edits || []).map(([cx, cz, flat]) => {
-      const keep = []; for (let i = 0; i < flat.length; i += 2) { const x = cx * 16 + (flat[i] & 15), z = cz * 16 + ((flat[i] >> 4) & 15), y = (flat[i] >> 8) + Y_MIN; if (!cells.has(`${x},${y},${z}`) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]); }
+      const keep = []; for (let i = 0; i < flat.length; i += 2) { const x = cx * 16 + (flat[i] & 15), z = cz * 16 + ((flat[i] >> 4) & 15), y = (flat[i] >> 8) + Y_MIN; if ((!cells.has(`${x},${y},${z}`) || (keeps.has(`${x},${y},${z}`) && flat[i + 1] !== B.AIR)) && (gen >= 2 || y < 8 || !NEW_IN_2.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d))) keep.push(flat[i], flat[i + 1]); }
       return [cx, cz, keep];
     });
     this.fresh(s.seed); if (s.home) this.home = { ...this.home, ...s.home }; this.world.houseLv = this.home.lv; this.world.loadEdits(edits); this.shrine = s.shrine || {};
     Object.assign(this, { day: s.day, seasonIdx: s.season, festival: !!s.festival }); this.world.day = s.day; for (const [k, v] of s.foes || []) this.foes.set(k, v); if (s.scores && Array.isArray(s.scores.list)) this.scores = s.scores;
-    if (Number.isFinite(s.minutes)) this.minutes = s.minutes;
+    if (Number.isFinite(s.minutes)) this.minutes = s.minutes; this.town = s.town || {}; this.stars = s.stars || 0; if (s.week) this.week = s.week; this.last = s.last || null; this.book = s.book || []; this.thisWeek();
     if (Array.isArray(s.animals)) this.animals = s.animals.map(a => ({ id: a.id, kind: a.kind, name: a.name, hearts: a.hearts || 1, pettedToday: !!a.pettedToday, readyDrop: !!a.readyDrop }));
     for (const [map, list] of [[this.crops, s.crops], [this.kegs, s.kegs], [this.hives, s.hives], [this.chests, s.chests], [this.spins, s.spins]]) { map.clear(); for (const [k, v] of list || []) map.set(k, v); }
     if (!s.home) for (const [k, r] of HOUSE_SPINS) this.spins.set(k, r);                                   // from before the farmhouse had a real inside
@@ -87,6 +89,22 @@ export class Valley {
   setSpin(k, r) { if (r) this.spins.set(k, r); else if (!this.spins.delete(k)) return; this.note('r', [k, r || 0]); }
   setHome(h) { this.home = { ...this.home, ...h }; this.world.setHouse(this.home.lv); (this.delta || (this.delta = {})).m = { ...this.home }; }
   setShrine(id, v) { this.shrine[id] = v; this.note('o', [id, { ...v }]); }
+  // ---- the town and the week's goals
+  has(id) { return built(this.town, id); }
+  goals(week = this.week) { return goalsFor(this.world.seed, week.n, week.size); }
+  // Starts a new week when it's time. How much is asked goes by how many people helped last week
+  thisWeek() { const n = weekOf(this.day); if (this.week.n === n) return; const names = new Set(Object.values(this.week.got).flat().map(([q]) => q)); this.last = this.week.n === n - 1 ? this.week : null; this.week = { n, size: Math.max(1, names.size), got: {}, done: [] }; this.noteWeek(); }
+  noteWeek() { (this.delta || (this.delta = {})).j = { week: this.week, last: this.last, stars: this.stars }; }
+  tally(k, n, name) {
+    this.thisWeek(); const w = this.week, g = this.goals().find(q => q.k === k); if (!g || w.done.includes(k) || !(n > 0)) return; const who = name || 'You', list = [...(w.got[k] || [])], i = list.findIndex(([q]) => q === who);
+    n = Math.min(n, g.n - doneSoFar(w, k)); if (i < 0) list.push([who, n]); else list[i] = [who, list[i][1] + n]; const now = { ...w, got: { ...w.got, [k]: list } }; if (doneSoFar(now, k) >= g.n) { now.done = [...w.done, k]; this.stars += now.done.length === 3 ? 2 : 1; } this.week = now; this.noteWeek();
+  }
+  // Puts up as much of a building as has been paid for
+  raise(id) { const p = PROJECTS[id], part = partDone(this.town, id); for (const [x, y, z, b, r] of [...p.ground, ...p.cells.slice(0, Math.floor(part * p.cells.length + 1e-6))]) { const k = `${x},${y},${z}`; if (this.crops.has(k) && this.world.getBlock(x, y - 1, z) !== B.TILLED) this.setCrop(k, null); if (b === B.TILLED && this.world.getBlock(x, y, z) === B.WET_TILLED) continue; this.setB(x, y, z, b); if (r && this.spins.get(k) !== r) this.setSpin(k, r); } }
+  // Has somebody built where this is meant to go?
+  inTheWay(id) { const p = PROJECTS[id]; for (const c of p.columns) { const [x, z] = c.split(',').map(Number); for (let y = 8; y <= 21; y++) { const b = this.world.getBlock(x, y, z); if (b !== B.AIR && b !== B.WATER && b !== B.WOOD && b !== B.LEAVES && !NATURAL[b] && !(b === B.COBBLE && y === 8)) return [x, y, z]; } } return null; }
+  setTown(id, v) { this.town = { ...this.town, [id]: v }; this.note('w', [id, { ...v }]); }
+
   blessed(id) { return bundleDone(this.shrine, id); }
   rainy(day = this.day) { return rainOn(hash3, this.world.seed, day, this.seasonIdx); }
   noteWhen() { const d = this.delta || (this.delta = {}); d.v = { day: this.day, season: this.seasonIdx, festival: this.festival, minutes: this.minutes }; }
@@ -94,7 +112,7 @@ export class Valley {
   // Loads changes made somewhere else. Values are complete, so loading one twice is harmless.
   load(d) {
     if (d.v && d.v.day !== this.day) { this.world.setDay(d.v.day); this.foes.clear(); }
-    for (const [k, v] of d.f || []) this.foes.set(k, v); if (d.g) this.scores = d.g;
+    for (const [k, v] of d.f || []) this.foes.set(k, v); if (d.g) this.scores = d.g; for (const [id, v] of d.w || []) this.town = { ...this.town, [id]: v }; if (d.j) { this.week = d.j.week; this.last = d.j.last; this.stars = d.j.stars; } if (d.q) this.book = d.q;
     if (d.m) { this.home = d.m; this.world.setHouse(d.m.lv); }                    // first, so there's room for what comes next
     for (const [x, y, z, id] of d.b || []) this.world.setBlock(x, y, z, id);
     for (const [kind, map] of [['c', this.crops], ['k', this.kegs], ['h', this.hives], ['x', this.chests]]) for (const [k, v] of d[kind] || []) { if (v) map.set(k, v); else map.delete(k); }
@@ -119,11 +137,14 @@ export class Valley {
     if (a.t === 'slime') d.s = this.slimes.filter(q => q.id === a.id);
     if (a.t === 'bonk' && this.foes.has(a.id)) d.f = [[a.id, this.foes.get(a.id)]];
     if (a.t === 'home') d.m = { ...this.home };
+    if (a.t === 'chip' && Object.prototype.hasOwnProperty.call(PROJECTS, a.b)) { d.w = Object.entries(this.town); if (!this.town[a.b]) d.w.push([a.b, undefined]); d.b = [...PROJECTS[a.b].ground, ...PROJECTS[a.b].cells].map(([x, y, z]) => [x, y, z, this.world.getBlock(x, y, z)]); }
     if (a.t === 'offer') d.o = Object.entries(this.shrine);
     return d;
   }
 
   hasNear(x, y, z, id, r) { for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (this.world.getBlock(x + dx, y, z + dz) === id) return true; return false; }
+  // Where a town building stands: nothing may be dug or built there
+  townLand(x, y, z) { return y >= 5 && y <= 22 && siteAt(this.town, x, z) !== null; }
   underGlass(x, y, z) { for (let dy = 1; dy <= 7; dy++) if (this.world.getBlock(x, y + dy, z) === B.GLASS) return true; return false; }
 
   // ---- one action. who = { trusted, x, y, z } (position is only checked when it's known)
@@ -181,7 +202,8 @@ export class Valley {
       if (w.topAt(x, z) === y && w.getBlock(x, y + 1, z) === B.AIR && [[1,0],[-1,0],[0,1],[0,-1]].some(([dx, dz]) => [-1, 0, 1].some(dy => w.getBlock(x + dx, y + dy, z + dz) === B.GRASS))) regrow.push([x, y, z]);
     }
     for (const [x, y, z] of regrow) this.setB(x, y, z, B.GRASS);
-    this.noteWhen();
+    if (this.has('glass')) for (const [x, y, z, b] of PROJECTS.glass.ground) if (b === B.TILLED && w.getBlock(x, y, z) === B.TILLED) this.wet(x, y, z);
+    this.thisWeek(); this.noteWhen();
     return report;
   }
 
@@ -204,14 +226,15 @@ export class Valley {
 }
 
 const ACTIONS = {
-  dig(v, { x, y, z, lv }, key) {
+  dig(v, { x, y, z, lv }, key, who) {
     const w = v.world, block = w.getBlock(x, y, z);
     if (block === B.AIR || block === B.WATER) return no('gone');
     if (!w.canEdit(x, y, z)) return no(placeOf(x, z) === 'cove' ? 'cove' : 'bottom');
+    if (v.townLand(x, y, z)) return no('town');
     if (FIXTURES.has(block) || FIXTURES.has(w.getBlock(x, y + 1, z))) return no('fixture');
     { const c = v.crops.get(`${x},${y + 1},${z}`); if (c && (c.giant || c.of)) return no('giant'); }
     const got = { inv: {}, pack: {} }, tree = block === B.WOOD ? w.treeAt(x, y, z) : null; let note = null;
-    if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed('deep') ? 1 : 0);
+    if (ORE[block]) v.tally('ore', 1, who.name); if (ORE[block]) got.pack[ORE[block]] = (lv >= 2 ? 2 : 1) + (v.blessed('deep') ? 1 : 0);
     else if (block === B.WOOD) got.inv.planks = tree ? 4 : 2;
     else if (block === B.CRYSTAL) got.pack[themeOf(floorOf(z)).gem] = 1; else if (block === B.GLOWCAP) got.pack.glowcap = 1;
     else if (DIG_GIVES[block]) got.inv[DIG_GIVES[block]] = 1;
@@ -229,11 +252,12 @@ const ACTIONS = {
     return { ok: true, got, note, block };
   },
 
-  place(v, { x, y, z, i, r }, key) {
+  place(v, { x, y, z, i, r }, key, who) {
     const w = v.world, id = Object.prototype.hasOwnProperty.call(BUILDS, i) ? BUILDS[i] : 0, now = w.getBlock(x, y, z);
     if (!id) return no('huh'); if (placeOf(x, z) === 'burrow' && !IN_BURROW.has(i)) return no('burrow'); if (placeOf(x, z) === 'cove') return no('cove');
     if (!w.canEdit(x, y, z) || (now !== B.AIR && now !== B.WATER) || v.crops.has(key)) return no('taken');
-    v.setB(x, y, z, id); let n = 0; if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
+    if (v.townLand(x, y, z)) return no('town');
+    v.setB(x, y, z, id); v.tally('build', 1, who.name); let n = 0; if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (id === B.SPRINKLER) n = v.sprinkle(x, y, z);
     if (id === B.BEEHIVE) v.setHive(key, { ready: false });
     if (id === B.KEG) v.setKeg(key, { item: null, ready: false });
@@ -243,6 +267,7 @@ const ACTIONS = {
   },
 
   till(v, { x, y, z }) {
+    if (v.townLand(x, y, z)) return no('town');
     const b = v.world.getBlock(x, y, z); if (b !== B.GRASS && b !== B.DIRT) return no('gone'); if (!v.world.canEdit(x, y, z)) return no(placeOf(x, z) === 'cove' ? 'cove' : 'bottom'); if (placeOf(x, z) === 'burrow') return no('burrow');
     if (v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
     v.setB(x, y, z, B.TILLED);
@@ -252,17 +277,17 @@ const ACTIONS = {
     for (const [dx, dz] of LEVEL_TILES[lv] || LEVEL_TILES[1]) { const b = v.world.getBlock(x + dx, y, z + dz); if (b === B.TILLED || b === B.WET_TILLED) { v.wet(x + dx, y, z + dz); n++; } }
     if (!n) return no('gone');
   },
-  plant(v, { x, y, z, i }) {                     // x, y, z is the soil; the crop grows above it
+  plant(v, { x, y, z, i }, _, who) {                     // x, y, z is the soil; the crop grows above it
     const b = v.world.getBlock(x, y, z), key = `${x},${y + 1},${z}`; if (b !== B.TILLED && b !== B.WET_TILLED) return no('gone');
     if (v.crops.has(key) || v.world.getBlock(x, y + 1, z) !== B.AIR) return no('taken');
     const crop = i == null ? SEASON_CROPS[v.seasonIdx] : i; if (typeof crop !== 'string' || !Object.prototype.hasOwnProperty.call(CROPS, crop)) return no('huh');
     if (CROPS[crop].season !== v.seasonIdx && !v.underGlass(x, y + 1, z)) return no('season');
-    v.setCrop(key, { id: crop, stage: 0, wateredToday: b === B.WET_TILLED });
+    v.setCrop(key, { id: crop, stage: 0, wateredToday: b === B.WET_TILLED }); v.tally('plant', 1, who.name);
     return { ok: true, covers: v.underGlass(x, y + 1, z) };
   },
-  harvest(v, { x, y, z }, key) {
+  harvest(v, { x, y, z }, key, who) {
     const c = v.crops.get(key); if (!c) return no('gone'); if (c.giant || c.of) return no('giant'); const def = CROPS[c.id]; if (c.stage < def.days) return no('unripe');
-    const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1; v.setCrop(key, def.again ? { ...c, stage: def.days - def.again } : null);
+    const n = v.hasNear(x, y, z, B.SCARECROW, 3) ? 2 : 1; v.setCrop(key, def.again ? { ...c, stage: def.days - def.again } : null); v.tally('harvest', 1, who.name);
     return { ok: true, got: { pack: { [c.id]: n } }, crop: c.id, n };
   },
 
@@ -277,11 +302,11 @@ const ACTIONS = {
     const h = v.hives.get(key); if (!h || !h.ready || v.world.getBlock(x, y, z) !== B.BEEHIVE) return no('gone');
     v.setHive(key, { ready: false }); return { ok: true, got: { pack: { honey: 1 } } };
   },
-  pet(v, { id }) {
+  pet(v, { id }, _, who) {
     const an = v.animals.find(q => q.id === id); if (!an) return no('gone');
     if (!an.readyDrop && an.pettedToday) return no('petted');
     const item = ANIMALS[an.kind].gives, n = an.readyDrop ? (v.world.all(B.COOP).length ? 2 : 1) : 0, first = !an.pettedToday;
-    an.readyDrop = false; if (first) { an.pettedToday = true; an.hearts = Math.min(5, an.hearts + 1); }
+    an.readyDrop = false; if (first) { an.pettedToday = true; an.hearts = Math.min(5, an.hearts + 1); v.tally('care', 1, who.name); }
     v.note('a', { ...an }); return { ok: true, got: n ? { pack: { [item]: n } } : null, item, n, first };
   },
   slime(v, { id, lv }) {
@@ -307,7 +332,7 @@ const ACTIONS = {
   bonk(v, { id, lv }, key, who) {
     const m = /^(\d{1,2}):(\d)$/.exec(String(id)), n = m ? +m[1] : 0; if (n < 1 || n > 20) return no('huh'); const foe = floorPlan(v.world.seed, v.day, n).foes[+m[2]]; if (!foe) return no('huh');
     if (Number.isFinite(who.x) && (placeOf(who.x, who.z) !== 'burrow' || floorOf(who.z) !== n)) return no('far');
-    let hp = v.foes.has(id) ? v.foes.get(id) : foe.hp; if (hp <= 0) return no('gone'); hp = Math.max(0, hp - damage(lv)); v.foes.set(id, hp); v.note('f', [id, hp]); if (hp) return { ok: true, hp };
+    let hp = v.foes.has(id) ? v.foes.get(id) : foe.hp; if (hp <= 0) return no('gone'); hp = Math.max(0, hp - damage(lv)); v.foes.set(id, hp); v.note('f', [id, hp]); if (hp) return { ok: true, hp }; v.tally('bonk', 1, who.name);
     const luck = hash3(n, v.day, +m[2], v.world.seed + 71), ore = n > 12 ? 'gold' : n > 5 ? 'iron' : 'copper', got = { slime: ['pack', 'jelly', 1], mole: ['pack', ore, 2], bat: ['pack', 'velvet', 1], cap: ['pack', 'glowcap', 2], crab: luck < 0.4 ? ['pack', themeOf(n).gem, 1] : ['inv', 'cobble', 5], wisp: ['pack', 'wisplight', 1] }[foe.kind];
     return { ok: true, hp: 0, popped: true, kind: foe.kind, got: { [got[0]]: { [got[1]]: got[2] } }, item: got[1], n: got[2] };
   },
@@ -338,6 +363,18 @@ const ACTIONS = {
     const have = (v.shrine[b] || {})[need] || 0; if (n > BUNDLES[b].needs[need] - have) return no('full');
     v.setShrine(b, { ...v.shrine[b], [need]: have + n }); return { ok: true, need, finished: v.blessed(b) ? b : null };
   },
+
+  // Bringing something for one of the town's buildings. It goes up a bit more each time
+  chip(v, { b, i, n }) {
+    if (typeof b !== 'string' || !Object.prototype.hasOwnProperty.call(PROJECTS, b) || typeof i !== 'string' || !whole(n) || n < 1) return no('huh'); const p = PROJECTS[b]; if (v.stars < p.stars) return no('stars');
+    const was = v.town[b], need = Object.keys(p.needs).find(k => k === i || (item(i) && inGroup(i, k))); if (!need) return no('huh'); const have = (was || {})[need] || 0; if (n > p.needs[need] - have) return no('full');
+    if (!was) { const at = v.inTheWay(b); if (at) return { ok: false, why: 'intheway', at }; }
+    v.setTown(b, { ...was, [need]: have + n }); v.raise(b); return { ok: true, need, finished: v.has(b) ? b : null };
+  },
+  // Your phone saying you caught, gathered or cooked something, for the team goals
+  cheer(v, { k, n }, _, who) { if (!CHEERS.has(k) || !whole(n) || n < 1 || n > 3) return no('huh'); v.tally(k, n, who.name); },
+  // A sticker in the guest book. One each a day
+  sign(v, { s }, _, who) { if (!whole(s) || !STICKERS[s]) return no('huh'); const n = who.name || 'You'; v.book = [{ n, s, d: v.day }, ...v.book.filter(q => q.n !== n || q.d !== v.day)].slice(0, 40); (v.delta || (v.delta = {})).q = v.book; },
 
   // Changing the farmhouse: a new wallpaper or floor, or the next size up
   home(v, { lv, wall, floor }) {

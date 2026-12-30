@@ -12,6 +12,7 @@ import { createLife, freshLife } from './life.js';
 import { createMusic } from './music.js';
 import { createTerrain } from './terrain.js';
 import { groundAt, cornerLift, underGround } from './mesher.js';
+import { siteAt, PROJECTS } from './town.js';
 import { createOnline, whyText, esc } from './online.js';
 import { placeOf, HOUSE_X, HOUSE_Y, HOUSE_Z, houseSize, WALLS, FLOORS } from './places.js';
 import { drawHouse, drawFurnitureMore } from './house.js';
@@ -40,7 +41,7 @@ const BLOCK_NAMES = {
   [B.STONE]: 'Mossy Limestone',
   [B.COBBLE]: 'Stone Pavers',
   [B.WOOD]: 'Timber Pillar',
-  [B.PLANKS]: 'Cedar Planks',
+  [B.PLANKS]: 'Cedar Planks', [B.BRICK]: 'Red Bricks', [B.PLASTER]: 'White Plaster', [B.TILE]: 'Roof Tiles', [B.PLANS]: 'Town Plans (Tap to See)', [B.GUESTBOOK]: 'Guest Book (Tap to Sign)', [B.BIGCLOCK]: 'The Town Clock',
   [B.LEAVES]: 'Tree Canopy',
   [B.WATER]: 'Water (Fish or Refill)',
   [B.SAND]: 'Sand',
@@ -233,7 +234,7 @@ function ownThings() {
   return {
     gold: state.gold, energy: state.energy, waterLevel: state.waterLevel, maxWater: state.maxWater, tools: state.tools, inv: state.inv, stats: state.stats,
     festivalEnteredToday: state.festivalEnteredToday, festivalTreatToday: state.festivalTreatToday, lastPrizeSeason: state.lastPrizeSeason,
-    look: state.look, seenDay: state.seenDay, life: state.life,
+    look: state.look, seenDay: state.seenDay, life: life.homeward(),
     player: { x: player.seat ? player.seat.from[0] : player.x, y: player.seat ? player.seat.from[1] : player.y, z: player.seat ? player.seat.from[2] : player.z, yaw: player.yaw, pitch: player.pitch }
   };
 }
@@ -822,8 +823,8 @@ function pushFarmObject(op, sh, b, x, y, z, s, out) {
   if (b === B.WOOD) { pushCylinder(op, x+0.5, y, z+0.5, 0.34, 0.32, 1.0, 0.56, 0.38, 0.24, 10, tl); return; }
   drawFurnitureMore(DRAW, B, b, op, sh, mx, y, mz, (x0, y0, z0, x1, y1, z1, c, glow) => box(x0, y0, z0, x1, y1, z1, T.WHITE, c, glow), (dx, dz) => !NON_SOLID.has(getBlock(x + dx, y, z + dz)));
 }
-const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY, B.SHELLLAMP, B.RADISH, B.ANCHOR]);
-const DRAW = { T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem, mended: () => state.life.done.includes('t6') };
+const FARM_OBJECTS = new Set([B.TORCH, B.SHIPPING_BIN, B.KEG, B.SPRINKLER, B.BEEHIVE, B.SCARECROW, B.COOP, B.FESTIVAL_BOOTH, B.WOOD, B.CHEST, B.CHAIR, B.TABLE, B.BENCH, B.LAMP, B.SHELF, B.POT, B.FENCE, B.CAMPFIRE, B.RUG, B.BED, B.HAY, B.GNOME, B.SHRINE, B.BOARD, B.MAILBOX, B.STOVE, B.FIREPLACE, B.SOFA, B.PICTURE, B.PLANT, B.CLOCK, B.TUB, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.CRYSTAL, B.GLOWCAP, B.TROPHY, B.SHELLLAMP, B.RADISH, B.ANCHOR, B.PLANS, B.GUESTBOOK, B.BIGCLOCK]);
+const DRAW = { minutes: () => state.timeMinutes, T, ball: pushSphere, cyl: pushCylinder, box: pushBox, quad: pushQuad, disc: pushShadowDisc, rand: sRand, opened: (x, z) => life.opened(`${x},${z}`), gem: (z) => themeOf(floorOf(z)).gem, mended: () => state.life.done.includes('t6') };
 
 function pushFlower(op, fp, s) {
   const sc = fp.scale, tl = 0, tuftC = [s.grassTop[0]*1.05, s.grassTop[1]*1.08, s.grassTop[2]*0.96];
@@ -1206,7 +1207,7 @@ function keep(r) {
   if (got.inv && got.inv.seeds) life.sortSeeds();
 }
 // Blocks redraw themselves, but crops, seasons and festivals need asking
-function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o) terrain.decorChanged(10, 7); for (const [k] of d.r || []) { const [x, , z] = k.split(',').map(Number); terrain.decorChanged(x, z); } }
+function settle(d) { if (!d) return; if (d.c || d.v) rebuildWorldMesh(); if (d.o) terrain.decorChanged(10, 7); if (d.w || d.j) life.hall.news(); for (const [k] of d.r || []) { const [x, , z] = k.split(',').map(Number); terrain.decorChanged(x, z); } }
 
 function putInHouse() { const [, d] = houseSize(valley.home.lv); Object.assign(player, { x: HOUSE_X + 4, y: HOUSE_Y + 0.001, z: HOUSE_Z + d - 1.3, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, faceTo: 0, pitch: -0.42, onGround: true, camY: null, seen: null, cam: null }); }
 // A quick dip to dark while you go from one place to another
@@ -1351,7 +1352,7 @@ function pickFish(where) {
   let at = Math.random() * pool.reduce((a, [, f]) => a + f.odds, 0); for (const [k, f] of pool) { at -= f.odds; if (at <= 0) return k; } return 'boot';
 }
 function startFishing(bx, bz) {
-  if (fishing.active) return; life.tire(2);
+  if (fishing.active) return; if (siteAt(valley.town, bx, bz) === 'bath') { showToast('It\'s a bath. The only thing in there is Gil\'s sock.', 'info'); return; } life.tire(2);
   Object.assign(fishing, { active: true, biting: false, reeling: false, bobber: { x: bx+0.5, y: 8.8, z: bz+0.5 }, fish: pickFish(waterKind(bx, bz)) });
   playSfx('splash'); spawnBurst(bx+0.5, 8.85, bz+0.5, [0.7,0.94,1.0], 8);
   btnReel.textContent = '🎣 Waiting for a bite...'; btnReel.classList.remove('bite-pulse', 'bg-sky-500/80', 'hidden'); reelBox.classList.add('hidden'); fishOverlay.classList.remove('hidden'); updateHUD();
@@ -1536,7 +1537,7 @@ function interactTarget(hit, secondaryBreak = false) {
     if (block === B.RADISH) { life.screens.radish(); return; }
     if (block === B.TROVE) { life.trove(floorOf(z), `${x},${z}`); terrain.decorChanged(x, z); return; }
     if (block === B.SHRINE) { life.screens.shrine(); return; }
-    if (block === B.BOARD) { life.screens.board(); return; }
+    if (block === B.BOARD) { life.screens.board(); return; } if (block === B.PLANS) { life.screens.town(); return; } if (block === B.GUESTBOOK) { life.screens.book(); return; }
     if (block === B.MAILBOX) { life.screens.journal('mail'); return; }
     if (block === B.CAMPFIRE || block === B.STOVE) { life.screens.kitchen(); return; }
     if (block === B.BED) { sleepNextDay(); return; }
@@ -1745,6 +1746,7 @@ const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
   scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
+  me: () => link ? link.my : 'You', badge(n) { const b = document.getElementById('town-badge'); b.textContent = n; b.classList.toggle('hidden', !n); },
   person: (uid) => link && link.people.get(uid), emote: doEmote, walkTo: (q) => walkFar({ x: q.at[0], z: q.at[2], label: q.name, who: { find: () => q.at ? { x: q.at[0], z: q.at[2] } : null } }),
   floor: goFloor, ate() { if (hearts < MAX_HP && state.place === 'burrow') { hearts = Math.min(MAX_HP, hearts + 2); drawHearts(); } },
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
@@ -1852,7 +1854,7 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---- tap to move
 // Would a tap here do something with what you're holding? If not, it means "walk there"
-const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.RADISH, B.CHAIR, B.BENCH, B.SOFA]);
+const OPENS = new Set([B.SHIPPING_BIN, B.SHRINE, B.BOARD, B.MAILBOX, B.CAMPFIRE, B.BED, B.DOOR, B.FURNACE, B.KEG, B.BEEHIVE, B.FESTIVAL_BOOTH, B.CHEST, B.STOVE, B.HATCH, B.LADDER, B.TROVE, B.FERRY, B.RADISH, B.PLANS, B.GUESTBOOK, B.CHAIR, B.BENCH, B.SOFA]);
 function useful(hit) {
   if (hit.type !== 'block' && hit.type !== 'crop') return true;
   const { x, y, z, block } = hit, id = currentSlot().id, c = crops.get(`${x},${y},${z}`) || crops.get(`${x},${y + 1},${z}`), bed = block === B.TILLED || block === B.WET_TILLED;
@@ -2014,7 +2016,7 @@ const mobileMenu = document.getElementById('mobile-menu');
 function closeMobileMenu() { mobileMenu.classList.add('hidden'); }
 document.getElementById('btn-more').addEventListener('click', (e) => { e.stopPropagation(); online.menu(); mobileMenu.classList.toggle('hidden'); });
 document.getElementById('m-btn-cam').addEventListener('click', () => { toggleCamera(); closeMobileMenu(); });
-for (const [id, go] of [['m-btn-shop', () => life.screens.shop('seeds')], ['m-btn-sleep', () => sleepNextDay()], ['m-btn-set', () => settings.open()], ['m-btn-news', () => news.open()], ['m-btn-emote', () => emoteRow.classList.toggle('hidden')]]) document.getElementById(id).addEventListener('click', () => { closeMobileMenu(); go(); });
+for (const [id, go] of [['m-btn-shop', () => life.screens.shop('seeds')], ['m-btn-sleep', () => sleepNextDay()], ['m-btn-town', () => life.screens.town()], ['m-btn-set', () => settings.open()], ['m-btn-news', () => news.open()], ['m-btn-emote', () => emoteRow.classList.toggle('hidden')]]) document.getElementById(id).addEventListener('click', () => { closeMobileMenu(); go(); });
 document.getElementById('m-btn-help').addEventListener('click', () => { closeMobileMenu(); life.screens.help(); });
 syncTouchVisibility(); window.addEventListener('resize', syncTouchVisibility);
 
@@ -2105,7 +2107,7 @@ function updateSimulation(dt) {
     if ((trip || journey) && (inputFwd || inputRight)) trip = journey = null;                       // taking the stick (or the keys) always wins
     const toward = trip && followTrip(dt); if (toward) { inputFwd = toward.x * fwdX + toward.z * fwdZ; inputRight = toward.x * rightX + toward.z * rightZ; }
     if (player.seat) { if (inputFwd || inputRight || keys['Space'] || getBlock(player.seat.x, player.seat.y, player.seat.z) !== player.seat.b) { standUp(); keys['Space'] = false; } } if (player.emote && (inputFwd || inputRight || keys['Space'] || (player.emoteLeft -= dt) <= 0)) player.emote = 0; if (player.seat || player.emote === 5) state.energy = Math.min(life.maxFocus(), state.energy + dt * 0.5);
-    const ilen = Math.hypot(inputFwd, inputRight), speed = (state.indoor ? 4.0 : 5.4) * (currentSlot().id === 'net' && !state.indoor && !journey ? 0.58 : 1) * (life.perk('swift') ? 1.2 : 1) * (player.gliding ? 1.6 : 1); moving = ilen > 0.01;
+    const ilen = Math.hypot(inputFwd, inputRight), speed = (state.indoor ? 4.0 : 5.4) * (currentSlot().id === 'net' && !state.indoor && !journey ? 0.58 : 1) * (life.perk('swift') ? 1.2 : 1) * (state.place === 'valley' && valley.has('lamps') ? 1.08 : 1) * (player.gliding ? 1.6 : 1); moving = ilen > 0.01;
     let mx = 0, mz = 0;
     if (ilen > 0.01) {
       const thr = toward ? Math.min(1, toward.left / (speed * dt)) : Math.min(1, ilen);      // stop right on the spot
@@ -2345,7 +2347,7 @@ function renderFrame(now) {
   if (paused) terrain.update(18, 18, 7); else terrain.update(player.x, player.z, 7);
   if (creator.on) { drawCreator(dt, tSec); requestAnimationFrame(renderFrame); return; }      // the land keeps loading meanwhile
   clockTickAccum += dt; if (!paused) { guide.update(dt); quietHud(dt); }
-  if (clockTickAccum > 0.5) { clockTickAccum = 0; document.getElementById('clock-label').textContent = formatClock(state.timeMinutes); }
+  if (clockTickAccum > 0.5) { clockTickAccum = 0; document.getElementById('clock-label').textContent = formatClock(state.timeMinutes); const q = Math.floor(state.timeMinutes / 10); if (q !== towerAt) { towerAt = q; if (valley.has('tower')) terrain.decorChanged(31, 26); } if (state.place === 'valley' && valley.has('bath') && siteAt(valley.town, Math.floor(player.x), Math.floor(player.z)) === 'bath' && getBlock(Math.floor(player.x), 8, Math.floor(player.z)) === B.WATER && player.y < 9) life.soak(); }
 
   const atm = computeAtmosphere(), s = SEASONS[viewSeasonIdx()], outside = state.place === 'valley' || paused;
   gl.viewport(0, 0, canvas.width, canvas.height);
@@ -2557,7 +2559,7 @@ function renderFrame(now) {
 // =========================================================================
 // Shows a different piece of land (another valley, or a fresh one)
 function landChanged() {
-  terrain.clear(); player.seat = null; if (state.place === 'burrow' && collidesPlayer(player.x, player.y, player.z)) Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, camY: null, seen: null }); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
+  life.hall.begin(); terrain.clear(); player.seat = null; if (state.place === 'burrow' && collidesPlayer(player.x, player.y, player.z)) Object.assign(player, { x: 30.2, y: 3.001, z: 4.4, camY: null, seen: null }); freePlayer(); rebuildWorldMesh(); terrain.update(player.x, player.z, 400); updateHUD();
 }
 
 // ---- the character creator
@@ -2608,15 +2610,16 @@ const online = createOnline({
     link = me; setClock(m.valley.minutes, m.offset);
     if (m.again) Object.assign(player, place); else { freshPlayer(); if (m.stuff) loadThings(m.stuff); else state.seenDay = state.day; }
     if (m.look) state.look = m.look;
+    if (m.visit && !m.again) { Object.assign(player, { x: 13.5, y: 9.001, z: 20.6, yaw: 0.5, pitch: -0.24, camY: null, seen: null }); state.seenDay = state.day; life.travel(); }
     life.start(); if ((m.again ? day : state.seenDay) !== state.day) newDayForMe();
     landChanged();
     if (!m.again && m.look) settledIn();
     if (!m.again && !m.look) creator.open({ first: true, look: state.look, done(l) { setLook(l); settledIn(); } });      // someone from before there was a character creator
   },
-  creator, leftShared() { link = null; creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
+  creator, leftShared() { link = null; life.back(); creator.close(); closeModal(); for (const id of ['btn-friends', 'chat-box', 'bed-banner', 'net-banner']) document.getElementById(id).classList.add('hidden'); },
 
   // Does an action here before the server has answered
-  gift: gotGift, helped: helpedBy, giveTo: (uid, name) => life.screens.hand(uid, name),
+  gift: gotGift, helped: helpedBy, giveTo: (uid, name) => life.screens.hand(uid, name), guestBook: () => life.screens.book(),
   guess(a, trusted, name) { const r = valley.apply(a, { trusted, guess: true, name }); if (r.ok) settle(valley.takeDelta()); return r; },
   // Loads what really happened
   changed(d) {
@@ -2645,6 +2648,7 @@ function guideSpot(what) {
 }
 const guide = createGuide({ get state() { return state; }, player, slots: getHotbarSlots, spot: guideSpot, screen: (x, y, z) => projectToScreen(lastVP, x, y, z, canvas.clientWidth, canvas.clientHeight), width: () => canvas.clientWidth, height: () => canvas.clientHeight, busy: () => state.modalOpen || creator.on || map.on || fishing.active, visiting: () => !!link && !link.role, sfx: playSfx, save: saveGame });
 // Once you're in: show a new player around, or tell a returning one what changed
+let towerAt = -1;
 function settledIn() { const fresh = guide.start(); if (!state.modalOpen) news.greet(fresh); }
 loadGame();
 landChanged();
@@ -2657,4 +2661,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', saveNow);
 
 // Test builds only: lets the browser tests see inside the game
-if (__TEST__) window.__game = { closeModal, settings, guide, news, ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };
+if (__TEST__) window.__game = { TOWN: PROJECTS, closeModal, settings, guide, news, ferry, fair, doEmote, sitOn, heave, emoteNow, goFloor, hurtTest(n) { while (n-- && state.place === "burrow") hurt(player); }, get foes() { return foesNow; }, pets, get hearts() { return hearts; }, map, walkFar, get journey() { return journey; }, enterFarmhouse, exitFarmhouse, legsOf: (look) => { const d = drawn.get(personFor(look)); return d ? d.filter(q => /^(leg|shin)/.test(q[0])).map(q => q[1]) : null; }, tapAt, zoomTo, get trip() { return trip; }, get zoom() { return zoom; }, get eyeGap() { return eyeGap; }, creator, bodies, LOOKP: { readLook, writeLook, randomLook }, groundAt, life, wild, get wildNow() { return wildNow; }, fishing, hook, pickForage, swingNet, startFishing, whereIs, CROPS, ITEMS, item, get state() { return state; }, get link() { return link; }, valley, act, player, world, terrain, crops, kegs, beehives, B, pickTarget, interactTarget, digBlock, collidesPlayer, sleepNextDay, goHome, saveNow, selectSlot, getHotbarSlots, projectToScreen, get vp() { return lastVP; }, pack: ITEMS };

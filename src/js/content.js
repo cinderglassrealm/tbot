@@ -151,22 +151,25 @@ export const brewable = (k) => { const i = item(k); return !!i && ((i.cat === 'c
 
 // ---- things you make at the workbench. needs: bag items or building supplies. level: Crafting level
 export const SUPPLIES = {
-  planks: ['🪵', 'Cedar Planks'], cobble: ['🪨', 'Stone Pavers'], dirt: ['🟫', 'Dirt'], sand: ['🏖️', 'Sand'], glass: ['🪟', 'Window Glass'], torches: ['🏮', 'Garden Lantern'],
+  planks: ['🪵', 'Cedar Planks'], cobble: ['🪨', 'Stone Pavers'], bricks: ['🧱', 'Red Bricks'], plasters: ['⬜', 'White Plaster'], tiles: ['🟦', 'Roof Tiles'], dirt: ['🟫', 'Dirt'], sand: ['🏖️', 'Sand'], glass: ['🪟', 'Window Glass'], torches: ['🏮', 'Garden Lantern'],
   sprinklers: ['💦', 'Copper Sprinkler'], beehives: ['🐝', 'Wooden Beehive'], scarecrows: ['🌾', 'Cozy Scarecrow'], kegs: ['🛢️', 'Artisan Keg'], coops: ['🏠', 'Barn Coop'], chests: ['🧰', 'Wooden Chest'],
   campfires: ['🔥', 'Campfire'], fences: ['🚧', 'Rail Fence'], chairs: ['🪑', 'Cozy Chair'], tables: ['🟤', 'Round Table'], benches: ['🪵', 'Garden Bench'], lamps: ['💡', 'Lamp Post'], shelves: ['📚', 'Bookshelf'],
   pots: ['🪴', 'Flower Pot'], rugs: ['🟥', 'Woven Rug'], beds: ['🛏️', 'Quilted Bed'], hays: ['🟨', 'Hay Bale'], gnomes: ['🗿', 'Stone Turnip'],
-  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🧱', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy'], shelllamps: ['🐚', 'Shell Lamp'], anchors: ['⚓', 'Old Anchor']
+  stoves: ['🍳', 'Iron Stove'], fireplaces: ['🕯️', 'Fireplace'], sofas: ['🛋️', 'Squashy Sofa'], pictures: ['🖼️', 'Painting'], plants: ['🌿', 'Leafy Plant'], clocks: ['🕰️', 'Tall Clock'], tubs: ['🛁', 'Bubble Bath'], trophies: ['🏆', 'Festival Trophy'], shelllamps: ['🐚', 'Shell Lamp'], anchors: ['⚓', 'Old Anchor']
 };
 // What the stall sells for building: [what, how many, price for the lot]
-export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
+export const STOCK = [['planks', 12, 30], ['cobble', 12, 30], ['glass', 6, 45], ['bricks', 12, 48], ['plasters', 12, 48], ['tiles', 12, 48], ['torches', 6, 25], ['chests', 1, 60], ['sprinklers', 1, 200], ['scarecrows', 1, 130], ['beehives', 1, 170], ['kegs', 1, 190], ['coops', 1, 300]];
 // What one spare block or piece of furniture sells for. Always less than buying it, and less than buying what it's made of (world.test.mjs checks)
 export const SPARE = {
-  planks: 1, cobble: 1, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
+  planks: 1, cobble: 1, bricks: 2, plasters: 2, tiles: 2, dirt: 1, sand: 1, glass: 3, torches: 2, sprinklers: 130, beehives: 60, scarecrows: 85, kegs: 125, coops: 180, chests: 22,
   campfires: 20, fences: 1, chairs: 12, tables: 16, benches: 26, lamps: 100, shelves: 34, pots: 18, rugs: 120, beds: 240, hays: 40, gnomes: 170,
   stoves: 60, fireplaces: 20, sofas: 130, pictures: 12, plants: 12, clocks: 90, tubs: 110, trophies: 100, shelllamps: 90, anchors: 70
 };
 export const CRAFTS = {
   torches:   { n: 4, level: 1, needs: { planks: 2, jelly: 1 }, xp: 8 },
+  bricks:    { n: 6, level: 1, needs: { dirt: 4, cobble: 2 }, xp: 8 },
+  plasters:  { n: 6, level: 2, needs: { sand: 4, cobble: 2 }, xp: 8 },
+  tiles:     { n: 6, level: 2, needs: { dirt: 4, cobble: 2 }, xp: 8 },
   chests:    { n: 1, level: 1, needs: { planks: 10 }, xp: 14 },
   fences:    { n: 6, level: 1, needs: { planks: 4 }, xp: 8 },
   chairs:    { n: 1, level: 1, needs: { planks: 6 }, xp: 14 },
