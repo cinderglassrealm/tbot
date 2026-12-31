@@ -7,10 +7,13 @@ const SPOTS = {
   farm: [12.6, 16.6], westpath: [12.6, 20.5], bridgeW: [14.4, 20.5], bridgeE: [21.4, 20.5], plaza: [22.6, 22.4], square: [25.2, 21.6], north: [23.5, 16.4], forge: [24.6, 13.4], mine: [27.6, 13.4],
   marenhome: [26.4, 20.5], stall: [25.6, 24.4], south: [23.5, 25.2], innpath: [23.5, 31.5], inn: [26.6, 31.4], garden: [13.4, 27.0], pier: [9.6, 27.6], hut: [9.8, 32.4], riverbank: [14.2, 31.6],
   northwest: [12.6, 12.4], shrine: [11.4, 9.2], cottage: [7.8, 5.4], meadow: [14.0, 3.6], pasture: [8.6, 21.4], board: [22.4, 17.2],
-  dock: [2095, 80], covesquare: [2095, 65], junes: [2100.6, 63.4], covefork: [2095, 50], lighthouse: [2110, 31], radish: [2081, 42.6], boathouse: [2089.6, 64.4], westbeach: [2082, 66]
+  dock: [2095, 80], covesquare: [2095, 65], junes: [2100.6, 63.4], covefork: [2095, 50], lighthouse: [2110, 31], radish: [2081, 42.6], boathouse: [2089.6, 64.4], westbeach: [2082, 66],
+  // the new end of town, used once there's something there
+  lane: [29.5, 24.5], corner: [36.9, 24.5], marketin: [37.6, 25.7], market: [40.0, 25.7], laneN: [36.9, 16.4], stage: [34.0, 15.6], bath: [38.4, 16.4], laneS: [36.9, 32.6], glass: [37.9, 33.0]
 };
 const ROADS = [['farm', 'westpath'], ['westpath', 'bridgeW'], ['bridgeW', 'bridgeE'], ['bridgeE', 'plaza'], ['plaza', 'square'], ['plaza', 'south'], ['square', 'marenhome'], ['square', 'north'], ['bridgeE', 'board'], ['board', 'north'], ['north', 'forge'], ['forge', 'mine'],
   ['square', 'stall'], ['south', 'stall'], ['south', 'innpath'], ['innpath', 'inn'], ['westpath', 'garden'], ['garden', 'pier'], ['pier', 'hut'], ['garden', 'riverbank'], ['riverbank', 'hut'], ['farm', 'northwest'], ['northwest', 'shrine'], ['shrine', 'cottage'], ['shrine', 'meadow'], ['westpath', 'pasture'],
+  ['stall', 'lane'], ['square', 'lane'], ['lane', 'corner'], ['corner', 'marketin'], ['marketin', 'market'], ['corner', 'laneN'], ['laneN', 'stage'], ['laneN', 'bath'], ['corner', 'laneS'], ['laneS', 'glass'],
   ['dock', 'covesquare'], ['covesquare', 'junes'], ['covesquare', 'covefork'], ['covefork', 'lighthouse'], ['covefork', 'radish'], ['covesquare', 'boathouse'], ['boathouse', 'westbeach']];
 const next = {}; for (const [a, b] of ROADS) { (next[a] || (next[a] = [])).push(b); (next[b] || (next[b] = [])).push(a); }
 const routes = new Map();
@@ -92,21 +95,33 @@ for (const f of FOLK) {
   const n = parseInt(LOOKS.eyecol.list[{ maren: 4, pip: 3, bram: 1, dottie: 0, gil: 2, hazel: 0, wren: 3, otto: 2, june: 3, marlow: 6 }[f.id]][1].slice(1), 16);
   f.person = { ...o, shirt: f.shirt, pants: f.pants, trim: f.apron, hair: f.hair, skin: f.skin, hatcol: f.hatCol, eyecol: [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255), small: f.small };
 }
+// Where people like to go once the town has it: [building, who, from, until, where]. Outside those hours they keep to their usual day
+const OUTINGS = [['market', 'dottie', 10, 12, 'market'], ['market', 'maren', 12, 14.5, 'market'], ['market', 'pip', 13, 15.5, 'market'], ['bath', 'bram', 16.5, 18.2, 'bath'], ['bath', 'gil', 13, 14.6, 'bath'], ['glass', 'hazel', 14.5, 17, 'glass'], ['glass', 'pip', 16, 18.2, 'glass'], ['stage', 'wren', 14.5, 16.5, 'stage']];
+export const BAND = [18.5, 21];                              // band night, every other evening, once there's a bandstand
+export const bandNight = (built, day) => built.includes('stage') && day % 2 === 0;
+const days = new Map();
+export function dayOf(f, built = [], day = 1) {
+  const band = bandNight(built, day) && !f.home, key = f.id + built.join() + band; if (days.has(key)) return days.get(key); let list = f.day;
+  const go = (from, to, where) => { const at = (h) => { let s = null; for (const [q, w] of list) if (h >= q) s = w; return s || list[0][1]; }, back = at(to); list = [...list.filter(([h]) => h < from || h > to), [from, where], [to, back]].sort((a, b) => a[0] - b[0]); };
+  for (const [b, who, from, to, where] of OUTINGS) if (who === f.id && built.includes(b)) go(from, to, where); if (band) go(BAND[0], BAND[1], 'stage'); if (days.size > 300) days.clear(); days.set(key, list); return list;
+}
 export const TOWN = FOLK.filter(f => !f.home), COVE_FOLK = FOLK.filter(f => f.home === 'cove');
 export const folkById = Object.fromEntries(FOLK.map(f => [f.id, f]));
 
 // Where somebody is: a place on the map worked out only from the time, so every phone agrees. Null means they're indoors asleep.
 const SPEED = 1.45, SECONDS = 1 / 2.5;                     // steps per second, and seconds in a game minute
-export function whereIs(f, i, minutes, t, fair) {
-  const hour = minutes / 60;
-  if (!fair && (hour >= 23 || hour < f.day[0][0] - 0.5)) return null;
+export function whereIs(f, i, minutes, t, fair, built = [], date = 1) {
+  const hour = minutes / 60, plan = dayOf(f, built, date);
+  if (!fair && (hour >= 23 || hour < plan[0][0] - 0.5)) return null;
   if (fair && hour > 9 && hour < 21) { const a = i / FOLK.length * 6.283, r = 2.1; return { x: 24 + Math.cos(a) * r * 1.1, z: 22.4 + Math.sin(a) * 1.5, vx: 0, vz: 0, yaw: Math.atan2(Math.cos(a), Math.sin(a)) }; }
-  let n = -1; for (let k = 0; k < f.day.length; k++) if (hour >= f.day[k][0]) n = k; if (n < 0) n = 0;
-  const to = f.day[n][1], from = n > 0 ? f.day[n - 1][1] : to, r = route(from, to), gone = (minutes - f.day[n][0] * 60) * SECONDS * SPEED;
+  let n = -1; for (let k = 0; k < plan.length; k++) if (hour >= plan[k][0]) n = k; if (n < 0) n = 0;
+  const to = plan[n][1], from = n > 0 ? plan[n - 1][1] : to, r = route(from, to), gone = (minutes - plan[n][0] * 60) * SECONDS * SPEED;
   if (gone < r.long) {
     let left = Math.max(0, gone);
     for (let k = 1; k < r.list.length; k++) { const [ax, az] = r.list[k - 1], [bx, bz] = r.list[k], d = Math.hypot(bx - ax, bz - az); if (left <= d) { const u = left / (d || 1), vx = (bx - ax) / d * SPEED, vz = (bz - az) / d * SPEED; return { x: ax + (bx - ax) * u, z: az + (bz - az) * u, vx, vz, yaw: Math.atan2(-vx, -vz) }; } left -= d; }
   }
+  // On band night they make a ring around the middle and dance
+  if (to === 'stage' && bandNight(built, date) && hour >= BAND[0]) { const a = i / 7 * 6.283 + t * 0.12, x = 34.15 + Math.cos(a) * 1.1, z = 15.6 + Math.sin(a) * 1.15; return { x, z, vx: 0, vz: 0, yaw: Math.atan2(Math.cos(a), Math.sin(a)) + Math.sin(t * 3 + i) * 0.5, dance: true }; }
   // Arrived: potter about
   const [x, z] = SPOTS[to], turn = 5, k = Math.floor(t / turn + i * 0.37), u = (t / turn + i * 0.37) - k, at = (q) => { q %= 1000000; const a = hash3(q, i, 2, 5) * 6.283, d = 0.9 * hash3(q, i, 3, 5); return [x + Math.cos(a) * d, z + Math.sin(a) * d]; };
   const [ax, az] = at(k), [bx, bz] = at(k + 1), d = Math.hypot(bx - ax, bz - az), v = Math.min(1, u * turn / Math.max(0.01, d / 0.8)), going = v < 1;

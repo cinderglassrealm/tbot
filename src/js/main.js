@@ -2,7 +2,7 @@
 import { B, NATURAL, NON_SOLID, WORLD_LIMIT, Y_MIN, hash3 } from './world.js';
 import { Valley, BUILDS, SPRAYS, SPINS, FIXTURES, MINUTES_PER_SECOND } from './valley.js';
 import { ANIMALS, CROPS, ITEMS, FISH, SUPPLIES, SEASON_DAYS, PERKS, item, plain, brewable, seedKey, bundlesDone, BUNDLES, isTree, waterAt } from './content.js';
-import { FOLK, whereIs } from './folk.js';
+import { FOLK, whereIs, bandNight, BAND } from './folk.js';
 import { NEW_LOOK, personFor, isMade, readLook, writeLook, randomLook } from './looks.js';
 import { createPeople } from './person.js';
 import { findWay } from './walk.js';
@@ -62,7 +62,7 @@ const BLOCK_NAMES = {
   [B.KEG]: 'Artisan Keg (Brew 2.2× Goods!)',
   [B.BEEHIVE]: 'Wooden Beehive (Produces Honey Daily!)',
   [B.SCARECROW]: 'Cozy Scarecrow (2× Crop Yield nearby!)',
-  [B.COOP]: 'Nest House (One More of Everything the Animals Make!)',
+  [B.COOP]: 'Nest House (Patted Animals Give Two)',
   [B.FESTIVAL_BOOTH]: '🎉 Seasonal Festival Booth (Tap to Celebrate!)',
   [B.CHEST]: 'Wooden Chest (Tap to Open)', [B.CHAIR]: 'Cozy Chair', [B.TABLE]: 'Round Table', [B.BENCH]: 'Garden Bench', [B.LAMP]: 'Lamp Post', [B.SHELF]: 'Bookshelf', [B.POT]: 'Flower Pot',
   [B.FENCE]: 'Rail Fence', [B.CAMPFIRE]: 'Campfire (Tap to Cook)', [B.RUG]: 'Woven Rug', [B.BED]: 'Quilted Bed (Tap to Sleep)', [B.HAY]: 'Hay Bale', [B.GNOME]: 'Stone Turnip',
@@ -1643,7 +1643,7 @@ const SEATS = new Set([B.CHAIR, B.BENCH, B.SOFA]);
 const PUT_DOWN = {
   planks: { col: [0.82, 0.62, 0.38] }, dirt: { col: [0.60, 0.43, 0.29] }, sand: { col: [0.88, 0.80, 0.60] }, cobble: { col: [0.76, 0.72, 0.66] }, glass: { col: [0.76, 0.93, 0.98] }, sprinklers: { col: [0.92, 0.64, 0.30] }, sprinklers2: { col: [0.70, 0.74, 0.80] }, sprinklers3: { col: [0.98, 0.80, 0.30] }, traps: { col: [0.7, 0.94, 1.0], say: 'Set! Come back in the morning.' },
   beehives: { col: [1.0, 0.84, 0.32], say: 'The bees are moving in. Honey every morning!' }, scarecrows: { col: [0.92, 0.78, 0.42], say: 'Crops within 3 steps now come in twos!' }, kegs: { col: [0.72, 0.48, 0.24], say: 'Tap the keg to brew something.' },
-  coops: { col: [0.92, 0.44, 0.36], say: 'The animals approve. One more egg and wool a day!' }, torches: { col: [1.0, 0.86, 0.36] }, chests: { col: [0.86, 0.62, 0.40], say: 'Tap the chest to put things in.' }
+  coops: { col: [0.92, 0.44, 0.36], say: 'The animals approve. Pat them yourself and each gives two!' }, torches: { col: [1.0, 0.86, 0.36] }, chests: { col: [0.86, 0.62, 0.40], say: 'Tap the chest to put things in.' }
 };
 
 const TIRING = new Set([B.STONE, B.DEEPSTONE, B.COPPER_ORE, B.IRON_ORE, B.GOLD_ORE, B.WOOD]);
@@ -1699,6 +1699,7 @@ function morningNews({ traps, fruit, grown, watered, kegs: brews, honey, frosted
     if (grown > 0) msg += ` ${grown} crop${grown>1?'s':''} grew.`; if (dew) msg += ` 💧 The Old Turnip watered ${dew}.`;
     if (watered > 0) msg += ` 💦 ${watered} auto-watered!`;
     if (fruit) msg += ` 🍎 Fresh fruit on ${fruit} tree${fruit > 1 ? 's' : ''}.`; if (traps) msg += ` 🪤 ${traps} trap${traps > 1 ? 's' : ''} full.`;
+    if (bandNight(townBuilt(), state.day)) msg += ' 🎶 Band night at 6:30!';
     if (brews > 0) msg += ` 🍾 Keg ready!`;
     if (honey > 0) msg += ` 🍯 Honey ready!`;
     if (frosted > 0) msg += ` (${frosted} waiting for their season)`;
@@ -1774,7 +1775,7 @@ const life = createLife({
   get state() { return state; }, valley, world, act, card: modalCard, toast: showToast, sfx: playSfx, banner, xpChip, tracker: () => drawTracker(), modal: openModal, close: closeModal, hud: updateHUD, save: saveGame,
   scroll(v) { if (v != null) modalCard.scrollTop = v; return modalCard.scrollTop; }, link: () => link, raining: () => valley.rainy(), season: () => SEASONS[state.seasonIdx], wardrobe: () => wardrobe(), canDoor: () => online.server, door: () => window._toDoor(), reset: () => window._resetSave(), festival: () => startFestivalNow(),
   friendsNear: () => !!link && [...link.people.values()].some(q => q.at && Math.hypot(q.at[0] - player.x, q.at[2] - player.z) < 22),
-  placeShed: (k) => startPlacing(k), me: () => link ? link.my : 'You', badge(n) { const b = document.getElementById('town-badge'); b.textContent = n; b.classList.toggle('hidden', !n); },
+  band: () => bandOn(), placeShed: (k) => startPlacing(k), me: () => link ? link.my : 'You', badge(n) { const b = document.getElementById('town-badge'); b.textContent = n; b.classList.toggle('hidden', !n); },
   person: (uid) => link && link.people.get(uid), emote: doEmote, walkTo: (q) => walkFar({ x: q.at[0], z: q.at[2], label: q.name, who: { find: () => q.at ? { x: q.at[0], z: q.at[2] } : null } }),
   floor: goFloor, ate() { if (hearts < MAX_HP && state.place === 'burrow') { hearts = Math.min(MAX_HP, hearts + 2); drawHearts(); } },
   blessing(id) { playSfx('festival'); banner(BUNDLES[id].icon, BUNDLES[id].gift, BUNDLES[id].text); terrain.decorChanged(10, 7); }
@@ -2201,10 +2202,10 @@ function updateSimulation(dt) {
 
   // Villagers and animals wander to the same spots at the same moments on everyone's screen
   const t = (Date.now() + clock.shift) / 1000;
-  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive); npc.alive = !!p; if (p) { Object.assign(npc, p); npc.y = placeOf(p.x, p.z) !== state.place ? 9 : state.place === 'cove' ? world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1 : footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
+  state.npcs.forEach((npc, i) => { const p = whereIs(npc, i, state.timeMinutes, t, state.festivalActive, townBuilt(), state.day); npc.alive = !!p; if (p) { npc.dance = false; Object.assign(npc, p); npc.y = placeOf(p.x, p.z) !== state.place ? 9 : state.place === 'cove' ? world.topAt(Math.floor(p.x), Math.floor(p.z)) + 1 : footingAt(p.x, p.z, 9) ?? 9; if (npc.heyLeft > 0) { npc.heyLeft -= dt; npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z)); } } });
   updateWild(dt, t, moving); updateReel(dt);
   const pk = state.life.perk; if (pk) { pk.left -= dt; if (pk.left <= 0) { state.life.perk = null; updateHUD(); } }
-  music.set({ on: !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
+  music.set({ band: bandOn() && state.place === 'valley' ? Math.max(0, 1 - Math.hypot(player.x - 33.5, player.z - 15.6) / 26) : 0, on: !muted, night: state.timeMinutes > 1170 || state.timeMinutes < 330, rain: !muted && raining() });
   for (const ani of state.animals) {
     const n = Number(ani.id.slice(1)) % 1000 || 7;
     const k = ANIMALS[ani.kind] || ANIMALS.sheep, shed = ani.home && valley.sheds.find(q => q.id === ani.home), [hx, hz, rx, rz] = shed ? [...yardOf(shed), 1.9, 1.9] : k.roams, hy = shed ? shed.y : 9; if (ani.x == null) { const at = roam(100 + n, Math.floor(t / 3.4), hx, hz, rx, rz); Object.assign(ani, { x: at[0], y: hy, z: at[1], vx: 0, vz: 0, yaw: n, look: n % k.looks, walk: 0, go: 0 }); }
@@ -2472,7 +2473,7 @@ function renderFrame(now) {
 
     const inView = (e) => (e.x - eye[0]) * lookDir[0] + (e.z - eye[2]) * lookDir[2] > -2;      // not behind the camera
     const close = (e, d) => Math.hypot(e.x - player.x, e.z - player.z) < d;
-    if (nearHome || atSea) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue, act: npc.heyLeft > 0 ? npc.hey : 0 }, lightShade(npc.x, npc.y + 1, npc.z)); }
+    if (nearHome || atSea) for (const npc of state.npcs) { if (!npc.alive || !close(npc, 48) || !inView(npc)) continue; drawPerson(dynAlpha, npc.x, groundAt(world, npc.x, npc.y, npc.z), npc.z, npc.yaw, npc.person, { walk: now * 0.008, go: Math.min(1, Math.hypot(npc.vx, npc.vz) / 1.1), bob: Math.sin(tSec*2.5 + npc.hue)*0.008, t: tSec + npc.hue, act: npc.heyLeft > 0 ? npc.hey : npc.dance ? 2 : 0 }, lightShade(npc.x, npc.y + 1, npc.z)); }
     drawFinds();
     for (const w of wildNow) if (w.at && Math.hypot(w.x - player.x, w.z - player.z) < 34 && inView(w.at)) { const from = dyn.length; drawWild(SHAPES, dyn, w, tSec); shadeFrom(dyn, from, Math.floor(w.x), Math.floor(w.y + 0.5), Math.floor(w.z)); }
     drawFriends(dyn, dynAlpha, tSec);
@@ -2676,6 +2677,9 @@ const online = createOnline({
   },
   morning
 });
+// Which buildings the town has, in a list that only changes when one is finished
+let builtList = [], builtFor = null; function townBuilt() { if (builtFor !== valley.town) { builtFor = valley.town; builtList = Object.keys(PROJECTS).filter(id => valley.has(id)); } return builtList; }
+const bandOn = () => { const h = state.timeMinutes / 60; return !state.festivalActive && h >= BAND[0] && h < BAND[1] && bandNight(townBuilt(), state.day); };
 function setClock(m, shift) { clock.m = m; clock.at = Date.now(); if (shift != null) clock.shift = shift; valley.minutes = m; }
 
 const settings = createSettings({

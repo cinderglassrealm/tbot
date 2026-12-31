@@ -1393,6 +1393,8 @@ var SPINS = /* @__PURE__ */ new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, 
 var CHEST_MAX = 9999;
 var MAX_ANIMALS = 24;
 var MAX_TRAPS = 8;
+var MAX_HIVES = 16;
+var MAX_KEGS = 20;
 var SPRAYS = { [B.SPRINKLER]: 1, [B.SPRINKLER2]: 2, [B.SPRINKLER3]: 3 };
 var FIXTURES = /* @__PURE__ */ new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH, B.PLANS, B.GUESTBOOK, B.BIGCLOCK, B.NESTBOX]);
 var IN_BURROW = /* @__PURE__ */ new Set(["torches", "planks", "cobble", "dirt", "sand", "campfires", "lamps"]);
@@ -1996,6 +1998,7 @@ var ACTIONS = {
       if (v.traps.size >= MAX_TRAPS) return no("traps");
       v.setTrap(key, { item: null, n: 0 });
     }
+    if (id === B.BEEHIVE && v.hives.size >= MAX_HIVES || id === B.KEG && v.kegs.size >= MAX_KEGS) return no(id === B.KEG ? "kegs" : "hives");
     v.setB(x, y, z, id);
     v.tally("build", 1, who.name);
     let n = 0;
@@ -2109,11 +2112,11 @@ var ACTIONS = {
     v.note("a", { ...an });
     return { ok: true, got: n ? { pack: { [item2]: n } } : null, item: item2, n, first };
   },
-  // Everything a coop or barn's animals made overnight, all at once
+  // Everything a coop or barn's animals made overnight, all at once. Quick, but the extra one from a Nest House is only for patting them yourself
   gather(v, { id }) {
     const s = v.sheds.find((q) => q.id === id);
     if (!s) return no("gone");
-    const each = v.world.all(B.COOP).length ? 2 : 1, pack = {};
+    const each = 1, pack = {};
     for (const an of v.animals) if (an.home === id && an.readyDrop) {
       an.readyDrop = false;
       const k = ANIMALS[an.kind].gives;
@@ -2314,6 +2317,10 @@ var writePet = (p) => p ? `${p.kind},${p.col},${p.name}` : "";
 
 // src/server/room.js
 var MAX_ONLINE = 9;
+var DAY = 864e5;
+var PART = 6e5;
+var KEEP_NEW = 6;
+var KEEP_DAYS = 7;
 var FLUSH_MS = 3e3;
 var STUFF_MAX = 4e4;
 var CHAT_KEEP = 25;
@@ -2335,6 +2342,8 @@ var ValleyRoom = class {
     this.sql.exec("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS edits(k TEXT PRIMARY KEY, d TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS people(uid INTEGER PRIMARY KEY, d TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS backups(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, day INTEGER, season INTEGER, why TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS backup_parts(id INTEGER, n INTEGER, d TEXT, PRIMARY KEY(id, n))");
   }
   // ---- storage
   get(k) {
@@ -2344,10 +2353,80 @@ var ValleyRoom = class {
   set(k, v) {
     this.sql.exec("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, JSON.stringify(v));
   }
+  // ---- copies of the whole valley (land, chests, animals, town, and everyone's own things), so a bad day can be undone.
+  // Taken each morning, when nobody's been in for a day, and just before going back to an older one. Made from what's stored, so they're exact
+  backup(why) {
+    const valley = this.get("valley");
+    if (!valley) return 0;
+    const text = JSON.stringify({ valley, clock: this.get("clock"), edits: [...this.sql.exec("SELECT k,d FROM edits")].map((r) => [r.k, r.d]), people: [...this.sql.exec("SELECT uid,d FROM people")].map((r) => [r.uid, r.d]) });
+    this.sql.exec("INSERT INTO backups(at,day,season,why) VALUES(?,?,?,?)", Date.now(), valley.day, valley.season, why);
+    const id = [...this.sql.exec("SELECT MAX(id) AS id FROM backups")][0].id;
+    for (let at = 0, n = 0; at < text.length; n++) {
+      let to = Math.min(text.length, at + PART);
+      const c2 = text.charCodeAt(to);
+      if (c2 >= 56320 && c2 <= 57343) to--;
+      this.sql.exec("INSERT INTO backup_parts(id,n,d) VALUES(?,?,?)", id, n, text.slice(at, to));
+      at = to;
+    }
+    const all = this.backups(), days = /* @__PURE__ */ new Set();
+    all.forEach((b, i) => {
+      const d = Math.floor(b.at / DAY), last = !days.has(d);
+      days.add(d);
+      if (i >= KEEP_NEW && !(last && Date.now() - b.at < KEEP_DAYS * DAY)) {
+        this.sql.exec("DELETE FROM backups WHERE id=?", b.id);
+        this.sql.exec("DELETE FROM backup_parts WHERE id=?", b.id);
+      }
+    });
+    return id;
+  }
+  backups() {
+    return [...this.sql.exec("SELECT id,at,day,season,why FROM backups ORDER BY id DESC")].map((r) => ({ id: r.id, at: r.at, day: r.day, season: r.season, why: r.why }));
+  }
+  // Puts the valley back as it was. Everyone keeps their own bag and gold unless `bags` is set. Everybody comes back in fresh
+  rollBack(id, bags) {
+    const parts = [...this.sql.exec("SELECT d FROM backup_parts WHERE id=? ORDER BY n", id)].map((r) => r.d);
+    if (!parts.length) return false;
+    let old;
+    try {
+      old = JSON.parse(parts.join(""));
+    } catch (_) {
+      return false;
+    }
+    if (!old.valley || !Array.isArray(old.edits)) return false;
+    if (this.valley) this.flush();
+    this.backup("before");
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.dirty.clear();
+    this.stateDirty = false;
+    this.sql.exec("DELETE FROM edits WHERE 1");
+    for (const [k, d] of old.edits) this.sql.exec("INSERT INTO edits(k,d) VALUES(?,?)", k, d);
+    this.set("valley", old.valley);
+    this.set("clock", { minutes: old.clock && old.clock.minutes || old.valley.minutes || 480, at: 0 });
+    if (bags) for (const [uid, d] of old.people || []) this.sql.exec("INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d", uid, d);
+    for (const q of this.here()) {
+      q.ws.serializeAttachment({ ...q.p, gone: true });
+      this.send(q.ws, { t: "back", bags: !!bags });
+      try {
+        q.ws.close(4005, "back");
+      } catch (_) {
+      }
+    }
+    this.valley = null;
+    return true;
+  }
   // Brings the valley into memory (the first time, or after Cloudflare put a quiet valley to sleep)
   open(seed) {
     if (this.valley) return;
-    const saved = this.get("valley"), v = new Valley(saved ? saved.seed : seed);
+    const saved = this.get("valley"), last = saved && this.backups()[0];
+    if (saved && (!last || Date.now() - last.at > DAY * 0.8)) {
+      try {
+        this.backup("open");
+      } catch (e) {
+        console.error("backup", e);
+      }
+    }
+    const v = new Valley(saved ? saved.seed : seed);
     if (saved) v.fromSave(saved, [...this.sql.exec("SELECT d FROM edits")].map((r) => JSON.parse(r.d)));
     if (v.moved) {
       for (const e of v.world.edits.values()) this.dirty.add(e.cx + "," + e.cz);
@@ -2480,7 +2559,7 @@ var ValleyRoom = class {
       const v = this.valley;
       v.minutes = this.minutes();
       const { seed, gen, ...rest } = v.toSave();
-      this.send(server, { t: "hi", build: "3e2b929952", you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
+      this.send(server, { t: "hi", build: "ed7aeed7be", you: p.uid, role: p.role, visit: !!p.visit, now: Date.now(), seed, gen, valley: rest, stuff: stuff ? JSON.parse(stuff.d) : null, look: isMade(own) ? own : null, slimes: v.slimes, people: this.here().filter((q) => q.p.uid !== p.uid).map((q) => this.card(q.p)), chat: this.chat });
       let part = [], size = 0;
       for (const e of v.world.edits.values()) {
         const one = [e.cx, e.cz, [...e.cells].flat()];
@@ -2543,6 +2622,11 @@ var ValleyRoom = class {
       if (!text || text.length > STUFF_MAX) return Response.json({ ok: false });
       this.sql.exec("INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d", uid, text);
       return Response.json({ ok: true });
+    }
+    if (path === "/backups") {
+      const { id, bags } = await req.json();
+      if (id === void 0) return Response.json({ list: this.backups() });
+      return Response.json({ ok: this.rollBack(id, bags) });
     }
     if (path === "/online") return Response.json(this.here().map((q) => q.p.uid));
     if (path === "/delete") {
@@ -2665,6 +2749,11 @@ var ValleyRoom = class {
     for (const q of this.here()) if (q.p.asleep) q.ws.serializeAttachment({ ...q.p, asleep: false });
     this.all({ t: "day", d, report });
     this.flush();
+    try {
+      this.backup("morning");
+    } catch (e) {
+      console.error("backup", e);
+    }
   }
   tooFast(uid) {
     const now = Date.now(), b = (this.pace || (this.pace = /* @__PURE__ */ new Map())).get(uid) || { n: 40, at: now };
@@ -2800,7 +2889,7 @@ async function api(req, env, ctx, path) {
   const db = env.DB, M = req.method;
   await setup(db);
   countHits(db, ctx);
-  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "3e2b929952", live: !!env.VALLEYS });
+  if (path === "/api/health") return json({ ok: true, game: "turnip-bottom", build: "ed7aeed7be", live: !!env.VALLEYS });
   if (path === "/api/register" && M === "POST") {
     const b = await body(req), user = String(b.user || "").trim(), pass = String(b.pass || "");
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(user)) return fail("Pick a name of 3 to 16 letters or numbers.");
@@ -2919,9 +3008,18 @@ async function api(req, env, ctx, path) {
     await db.prepare("INSERT INTO members(valley,user_id,role,joined,seen) VALUES(?,?,0,?,?)").bind(v.id, me.id, Date.now(), Date.now()).run();
     return json({ id: v.id, name: v.name });
   }
-  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff))?$/);
+  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff|backups))?$/);
   if (one) {
     const id = +one[1], what = one[2], mine = await db.prepare("SELECT m.role,v.name,v.code FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?").bind(id, me.id).first();
+    if (what === "backups") {
+      if (!(mine && mine.role === 2) && !await isAdmin()) return fail("Only the owner can do that.", 403);
+      if (!mine && !await db.prepare("SELECT 1 AS y FROM valleys WHERE id=?").bind(id).first()) return fail("No such valley.", 404);
+      if (M === "GET") return json(await (await tellRoom(env, id, "/backups")).json());
+      if (M !== "POST") return fail("Not found.", 404);
+      const b = await body(req);
+      if (!Number.isInteger(b.id)) return fail("Pick a day.");
+      return (await (await tellRoom(env, id, "/backups", { id: b.id, bags: !!b.bags })).json()).ok ? json({ ok: true }) : fail("That copy isn't there any more. Nothing was changed.", 404);
+    }
     if (!mine) return fail("You're not part of that valley.", 403);
     const owner = mine.role === 2;
     if (!what && M === "GET") {
@@ -2973,6 +3071,7 @@ async function api(req, env, ctx, path) {
   if (path.startsWith("/api/admin/")) {
     if (!await isAdmin()) return fail("Not allowed.", 403);
     if (path === "/api/admin/usage") return json({ days: (await db.prepare("SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60").all()).results, free: { req: 1e5, dor: 1e5, dos: 13e3 }, players: (await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n, valleys: (await db.prepare("SELECT COUNT(*) AS n FROM valleys").first()).n, played: (await db.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM members WHERE seen>?").bind(Date.now() - 864e5).first()).n });
+    if (path === "/api/admin/valleys") return json({ valleys: (await db.prepare("SELECT v.id,v.name,o.name AS owner FROM valleys v JOIN users o ON o.id=v.owner WHERE o.name=? ORDER BY v.id").bind(new URL(req.url).searchParams.get("owner") || "").all()).results });
     if (path === "/api/admin/reports") return json({ reports: (await db.prepare("SELECT at,reporter,who,t FROM reports ORDER BY id DESC LIMIT 200").all()).results });
   }
   return fail("Not found.", 404);

@@ -127,6 +127,8 @@ export const ANIMALS = {
   goat:    { name: 'Goat',    icon: '🐐', gives: 'goatmilk', price: 280, roams: [2.8, 14.4, 2.2, 4.6], speed: 1.1, looks: 1 },
   cow:     { name: 'Cow',     icon: '🐄', gives: 'milk',     price: 340, roams: [2.8, 14.4, 2.0, 4.2], speed: .6, looks: 1 }
 };
+// Each animal past the first eight costs a bit more than the last, so a full barnyard is something to work up to
+export const animalPrice = (kind, have) => Math.round(ANIMALS[kind].price * (1 + 0.08 * Math.max(0, have - 7)) / 10) * 10;
 // ---- cooking. needs: item, or a group in capitals (CROP, FISH, BERRY, SHROOM). focus: how much Focus it fills. perk: a short boost
 export const PERKS = { swift: { name: 'Quick Feet', icon: '👟', text: 'You move faster' }, lucky: { name: 'Lucky', icon: '🍀', text: 'More starred finds' }, angler: { name: 'Steady Hands', icon: '🎣', text: 'Fish and bugs are easier to catch' }, floaty: { name: 'Floaty', icon: '🪂', text: 'You glide further' } };
 export const DISHES = {

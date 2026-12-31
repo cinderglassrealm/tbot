@@ -14,6 +14,8 @@
 //   POST /api/valleys/:id/open {on}              owner: people you share a valley with may drop by
 //   GET  /api/visits                         friends' valleys that are open to you
 //   GET | POST /api/valleys/:id/stuff {d}    your own things there, fetched and saved while you're out visiting
+//   GET  /api/valleys/:id/backups            owner or admin: saved copies     POST {id, bags}   go back to one
+//   GET  /api/admin/valleys?owner=name       admin: whose valleys, to put one right for somebody
 //   POST /api/valleys/:id/leave | DELETE /api/valleys/:id
 //   GET  /api/valleys/:id/ws                 the live connection (sign-in goes in the WebSocket protocol list, not the address)
 //   POST /api/report {who, text}             report a chat line
@@ -158,9 +160,14 @@ async function api(req, env, ctx, path) {
     return json({ id: v.id, name: v.name });
   }
 
-  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff))?$/);
+  const one = path.match(/^\/api\/valleys\/(\d+)(?:\/(code|role|leave|open|stuff|backups))?$/);
   if (one) {
     const id = +one[1], what = one[2], mine = await db.prepare('SELECT m.role,v.name,v.code FROM members m JOIN valleys v ON v.id=m.valley WHERE m.valley=? AND m.user_id=?').bind(id, me.id).first();
+    if (what === 'backups') {
+      if (!(mine && mine.role === 2) && !await isAdmin()) return fail('Only the owner can do that.', 403); if (!mine && !await db.prepare('SELECT 1 AS y FROM valleys WHERE id=?').bind(id).first()) return fail('No such valley.', 404);
+      if (M === 'GET') return json(await (await tellRoom(env, id, '/backups')).json()); if (M !== 'POST') return fail('Not found.', 404); const b = await body(req); if (!Number.isInteger(b.id)) return fail('Pick a day.');
+      return (await (await tellRoom(env, id, '/backups', { id: b.id, bags: !!b.bags })).json()).ok ? json({ ok: true }) : fail('That copy isn\'t there any more. Nothing was changed.', 404);
+    }
     if (!mine) return fail('You\'re not part of that valley.', 403); const owner = mine.role === 2;
     if (!what && M === 'GET') {
       const people = (await db.prepare('SELECT u.id,u.name,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.valley=? ORDER BY m.role DESC,m.joined').bind(id).all()).results;
@@ -187,6 +194,7 @@ async function api(req, env, ctx, path) {
   if (path.startsWith('/api/admin/')) {
     if (!await isAdmin()) return fail('Not allowed.', 403);
     if (path === '/api/admin/usage') return json({ days: (await db.prepare('SELECT day,k,n FROM usage ORDER BY day DESC LIMIT 60').all()).results, free: { req: 100000, dor: 100000, dos: 13000 }, players: (await db.prepare('SELECT COUNT(*) AS n FROM users').first()).n, valleys: (await db.prepare('SELECT COUNT(*) AS n FROM valleys').first()).n, played: (await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM members WHERE seen>?').bind(Date.now() - 864e5).first()).n });
+    if (path === '/api/admin/valleys') return json({ valleys: (await db.prepare('SELECT v.id,v.name,o.name AS owner FROM valleys v JOIN users o ON o.id=v.owner WHERE o.name=? ORDER BY v.id').bind(new URL(req.url).searchParams.get('owner') || '').all()).results });
     if (path === '/api/admin/reports') return json({ reports: (await db.prepare('SELECT at,reporter,who,t FROM reports ORDER BY id DESC LIMIT 200').all()).results });
   }
   return fail('Not found.', 404);

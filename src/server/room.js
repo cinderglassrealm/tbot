@@ -7,6 +7,7 @@ import { isRude } from './names.js';
 
 /* global __BUILD__ */
 export const MAX_ONLINE = 9;                       // the owner and eight friends
+const DAY = 864e5, PART = 600000, KEEP_NEW = 6, KEEP_DAYS = 7;      // copies: the newest few, and the last one from each of the past seven days
 const FLUSH_MS = 3000, STUFF_MAX = 40000, CHAT_KEEP = 25;
 const tidy = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
 const mild = (t) => t.split(' ').map(w => isRude(w) ? '*'.repeat(w.length) : w).join(' ');
@@ -19,16 +20,37 @@ export class ValleyRoom {
     this.sql.exec('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS edits(k TEXT PRIMARY KEY, d TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS people(uid INTEGER PRIMARY KEY, d TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS backups(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, day INTEGER, season INTEGER, why TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS backup_parts(id INTEGER, n INTEGER, d TEXT, PRIMARY KEY(id, n))');
   }
 
   // ---- storage
   get(k) { const r = [...this.sql.exec('SELECT v FROM kv WHERE k=?', k)][0]; return r ? JSON.parse(r.v) : null; }
   set(k, v) { this.sql.exec('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v)); }
 
+  // ---- copies of the whole valley (land, chests, animals, town, and everyone's own things), so a bad day can be undone.
+  // Taken each morning, when nobody's been in for a day, and just before going back to an older one. Made from what's stored, so they're exact
+  backup(why) {
+    const valley = this.get('valley'); if (!valley) return 0; const text = JSON.stringify({ valley, clock: this.get('clock'), edits: [...this.sql.exec('SELECT k,d FROM edits')].map(r => [r.k, r.d]), people: [...this.sql.exec('SELECT uid,d FROM people')].map(r => [r.uid, r.d]) });
+    this.sql.exec('INSERT INTO backups(at,day,season,why) VALUES(?,?,?,?)', Date.now(), valley.day, valley.season, why); const id = [...this.sql.exec('SELECT MAX(id) AS id FROM backups')][0].id;
+    for (let at = 0, n = 0; at < text.length; n++) { let to = Math.min(text.length, at + PART); const c = text.charCodeAt(to); if (c >= 0xDC00 && c <= 0xDFFF) to--; this.sql.exec('INSERT INTO backup_parts(id,n,d) VALUES(?,?,?)', id, n, text.slice(at, to)); at = to; }      // never cut through the middle of an emoji
+    const all = this.backups(), days = new Set(); all.forEach((b, i) => { const d = Math.floor(b.at / DAY), last = !days.has(d); days.add(d); if (i >= KEEP_NEW && !(last && Date.now() - b.at < KEEP_DAYS * DAY)) { this.sql.exec('DELETE FROM backups WHERE id=?', b.id); this.sql.exec('DELETE FROM backup_parts WHERE id=?', b.id); } }); return id;
+  }
+  backups() { return [...this.sql.exec('SELECT id,at,day,season,why FROM backups ORDER BY id DESC')].map(r => ({ id: r.id, at: r.at, day: r.day, season: r.season, why: r.why })); }
+  // Puts the valley back as it was. Everyone keeps their own bag and gold unless `bags` is set. Everybody comes back in fresh
+  rollBack(id, bags) {
+    const parts = [...this.sql.exec('SELECT d FROM backup_parts WHERE id=? ORDER BY n', id)].map(r => r.d); if (!parts.length) return false; let old; try { old = JSON.parse(parts.join('')); } catch (_) { return false; } if (!old.valley || !Array.isArray(old.edits)) return false;
+    if (this.valley) this.flush(); this.backup('before'); clearTimeout(this.timer); this.timer = null; this.dirty.clear(); this.stateDirty = false;
+    this.sql.exec('DELETE FROM edits WHERE 1'); for (const [k, d] of old.edits) this.sql.exec('INSERT INTO edits(k,d) VALUES(?,?)', k, d); this.set('valley', old.valley); this.set('clock', { minutes: (old.clock && old.clock.minutes) || old.valley.minutes || 480, at: 0 });
+    if (bags) for (const [uid, d] of old.people || []) this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', uid, d);
+    for (const q of this.here()) { q.ws.serializeAttachment({ ...q.p, gone: true }); this.send(q.ws, { t: 'back', bags: !!bags }); try { q.ws.close(4005, 'back'); } catch (_) {} } this.valley = null; return true;
+  }
+
   // Brings the valley into memory (the first time, or after Cloudflare put a quiet valley to sleep)
   open(seed) {
     if (this.valley) return;
-    const saved = this.get('valley'), v = new Valley(saved ? saved.seed : seed);
+    const saved = this.get('valley'), last = saved && this.backups()[0]; if (saved && (!last || Date.now() - last.at > DAY * 0.8)) { try { this.backup('open'); } catch (e) { console.error('backup', e); } }
+    const v = new Valley(saved ? saved.seed : seed);
     if (saved) v.fromSave(saved, [...this.sql.exec('SELECT d FROM edits')].map(r => JSON.parse(r.d)));
     if (v.moved) { for (const e of v.world.edits.values()) this.dirty.add(e.cx + ',' + e.cz); this.stateDirty = true; this.later(); }     // the town grew: save it the new way
     this.valley = v; this.chat = this.get('chat') || [];
@@ -105,6 +127,7 @@ export class ValleyRoom {
       if (this.here().some(q => q.p.uid === uid)) return Response.json({ busy: true }); const text = d && typeof d === 'object' && !Array.isArray(d) ? JSON.stringify(d) : ''; if (!text || text.length > STUFF_MAX) return Response.json({ ok: false });
       this.sql.exec('INSERT INTO people(uid,d) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET d=excluded.d', uid, text); return Response.json({ ok: true });
     }
+    if (path === '/backups') { const { id, bags } = await req.json(); if (id === undefined) return Response.json({ list: this.backups() }); return Response.json({ ok: this.rollBack(id, bags) }); }
     if (path === '/online') return Response.json(this.here().map(q => q.p.uid));
     if (path === '/delete') { for (const q of this.here()) { q.ws.serializeAttachment({ ...q.p, gone: true }); this.send(q.ws, { t: 'out' }); try { q.ws.close(4003, 'gone'); } catch (_) {} } this.valley = null; clearTimeout(this.timer); this.timer = null; await this.ctx.storage.deleteAll(); this.ctx.abort && setTimeout(() => this.ctx.abort('deleted'), 100); return new Response('ok'); }
     return new Response('?', { status: 404 });
@@ -157,7 +180,7 @@ export class ValleyRoom {
     const report = this.valley.newDay(), d = this.valley.takeDelta(); this.sql.exec("DELETE FROM edits WHERE CAST(k AS INTEGER) >= 188");       // the Burrow starts over
     this.setClock(this.valley.minutes, true); this.stateDirty = true;
     for (const q of this.here()) if (q.p.asleep) q.ws.serializeAttachment({ ...q.p, asleep: false });
-    this.all({ t: 'day', d, report }); this.flush();
+    this.all({ t: 'day', d, report }); this.flush(); try { this.backup('morning'); } catch (e) { console.error('backup', e); }
   }
 
   tooFast(uid) {

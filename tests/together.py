@@ -84,6 +84,10 @@ async def main():
             await ann.click('#btn-more'); await ann.click('#m-btn-sleep'); check('waiting for the other', await until(ann, 'document.getElementById("bed-text").textContent.includes("1 of 2")')); await ann.wait_for_timeout(300); await pic(ann, 'bed'); check('still today', await G(ann, 'return s.day') == 1)
             await bob.click('#btn-sleep'); check('morning for both', await until(ann, 's.day===2') and await until(bob, 's.day===2') and await G(ann, 'return s.energy>=100&&!link.asleep'))
 
+            # going back to this morning: the owner picks a copy, everybody lands back in it with their own bags
+            await G(ann, 's.gold=333;w.within(0,0);g.act({t:"place",x:12,y:9,z:35,i:"planks"},{});s.inv.planks=5'); await until(bob, 'w.getBlock(12,9,35)===B.PLANKS'); await ann.click('#btn-friends'); await ann.click('#p-old'); await ann.wait_for_selector('.b-pick'); await pic(ann, 'copies'); await ann.locator('.b-pick').first.click(); await pic(ann, 'copies2'); await ann.click('#b-go'); await ann.click('#b-go')
+            check('back to this morning, for both', await until(ann, 'link&&link.online&&w.getBlock(12,9,35)===B.AIR&&s.day===2&&s.gold===333') and await until(bob, 'link&&link.online&&w.getBlock(12,9,35)===B.AIR&&s.day===2')); await ann.wait_for_timeout(500); check('and playing on', not await ann.evaluate('()=>!document.getElementById("screen").classList.contains("hidden")') and await until(ann, 'link.people.size===1')); await until(bob, 'link.people.size===1')
+
             # losing the connection: the server restarts, a phone drops off
             await bob.evaluate('()=>fetch("/__sleep",{method:"POST"})'); await G(ann, 'g.act({t:"animal",kind:"sheep"})'); check('server naps are not noticed', await until(bob, 's.animals.length===3'))
             await bob.context.set_offline(True); await bob.evaluate('()=>{}'); await G(ann, 'Object.assign(P,{x:13.5,y:9.001,z:29.5});'); await ann.wait_for_timeout(300); await G(ann, 'g.digBlock(14,8,31,w.getBlock(14,8,31))'); await bob.context.set_offline(False)

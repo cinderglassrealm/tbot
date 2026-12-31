@@ -23,7 +23,7 @@ export const BUILDS = {
 export const chestable = (k) => typeof k === 'string' && k.length < 24 && ((!!item(k)) || k === 'seeds' || (k.startsWith('s_') && Object.prototype.hasOwnProperty.call(CROPS, k.slice(2))) || (Object.prototype.hasOwnProperty.call(SUPPLIES, k) && k !== 'chests'));
 export const inBag = (k) => !!item(k);          // goes in the pack rather than with the supplies
 export const SPINS = new Set([B.CHAIR, B.BENCH, B.SHELF, B.BED, B.CHEST, B.STOVE, B.FIREPLACE, B.SOFA, B.CLOCK]);
-export const CHEST_MAX = 9999, MAX_ANIMALS = 24, MAX_TRAPS = 8;
+export const CHEST_MAX = 9999, MAX_ANIMALS = 24, MAX_TRAPS = 8, MAX_HIVES = 16, MAX_KEGS = 20;
 export const SPRAYS = { [B.SPRINKLER]: 1, [B.SPRINKLER2]: 2, [B.SPRINKLER3]: 3 };          // how far each sprinkler reaches
 export const FIXTURES = new Set([B.SHIPPING_BIN, B.DOOR, B.HOUSE_PART, B.FESTIVAL_BOOTH, B.FURNACE, B.SHRINE, B.BOARD, B.MAILBOX, B.FERRY, B.HATCH, B.LADDER, B.TROVE, B.RADISH, B.PLANS, B.GUESTBOOK, B.BIGCLOCK, B.NESTBOX]);
 const IN_BURROW = new Set(['torches', 'planks', 'cobble', 'dirt', 'sand', 'campfires', 'lamps']);          // it's all gone by morning, so nothing with anything in it
@@ -285,6 +285,7 @@ const ACTIONS = {
     if (!w.canEdit(x, y, z) || (now !== B.AIR && now !== B.WATER) || v.crops.has(key)) return no('taken');
     if (v.townLand(x, y, z)) return no('town');
     if (id === B.TRAP) { if (now !== B.AIR || w.getBlock(x, y - 1, z) !== B.WATER || placeOf(x, z) !== 'valley') return no('dry'); if (siteAt(v.town, x, z)) return no('town'); if (v.traps.size >= MAX_TRAPS) return no('traps'); v.setTrap(key, { item: null, n: 0 }); }
+    if ((id === B.BEEHIVE && v.hives.size >= MAX_HIVES) || (id === B.KEG && v.kegs.size >= MAX_KEGS)) return no(id === B.KEG ? 'kegs' : 'hives');      // older valleys may have more, and keep them
     v.setB(x, y, z, id); v.tally('build', 1, who.name); let n = 0; if (SPINS.has(id) && (r === 1 || r === 2 || r === 3)) v.setSpin(key, r);
     if (SPRAYS[id]) n = v.sprinkle(x, y, z, SPRAYS[id]);
     if (id === B.BEEHIVE) v.setHive(key, { ready: false });
@@ -347,9 +348,9 @@ const ACTIONS = {
     an.readyDrop = false; if (first) { an.pettedToday = true; an.hearts = Math.min(5, an.hearts + 1); v.tally('care', 1, who.name); }
     v.note('a', { ...an }); return { ok: true, got: n ? { pack: { [item]: n } } : null, item, n, first };
   },
-  // Everything a coop or barn's animals made overnight, all at once
+  // Everything a coop or barn's animals made overnight, all at once. Quick, but the extra one from a Nest House is only for patting them yourself
   gather(v, { id }) {
-    const s = v.sheds.find(q => q.id === id); if (!s) return no('gone'); const each = v.world.all(B.COOP).length ? 2 : 1, pack = {}; for (const an of v.animals) if (an.home === id && an.readyDrop) { an.readyDrop = false; const k = ANIMALS[an.kind].gives; pack[k] = (pack[k] || 0) + each; v.note('a', { ...an }); }
+    const s = v.sheds.find(q => q.id === id); if (!s) return no('gone'); const each = 1, pack = {}; for (const an of v.animals) if (an.home === id && an.readyDrop) { an.readyDrop = false; const k = ANIMALS[an.kind].gives; pack[k] = (pack[k] || 0) + each; v.note('a', { ...an }); }
     if (!Object.keys(pack).length) return no('basket'); return { ok: true, got: { pack }, all: pack };
   },
   // Putting up a coop or barn, and taking one down again (half the wood and stone comes back)
